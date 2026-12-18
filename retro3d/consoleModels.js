@@ -540,15 +540,38 @@
     const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     g.position.set(-c.x, -box.min.y, -c.z);
     const out = new THREE.Group(); out.add(g); out.scale.setScalar(.001);
-    out.userData = { id, size: size.multiplyScalar(.001), info: LIST.find(e => e.id === id) };
+    out.userData = { id, size: size.multiplyScalar(.001), base: .001, source: 'procedural', info: LIST.find(e => e.id === id) };
+    return out;
+  }
+
+  /* Modelo do próprio usuário (.glb gerado a partir de foto, baixado etc.). Nunca vai para o repositório: fica na pasta
+     de modelos do usuário. O arquivo pode vir em qualquer escala e virado para qualquer lado; aqui ele é:
+       - girado por opts.girar (graus, em torno do eixo vertical) para a frente apontar para +z;
+       - centralizado e apoiado na base (y = 0);
+       - ajustado ao tamanho real do console (a maior medida do modelo procedural correspondente).
+     opts.controle = true usa o tamanho do controle como referência. opts.escala multiplica o resultado (ajuste fino). */
+  async function loadGLB(url, id, THREE, RB, GLTFLoader, opts = {}) {
+    const gltf = await new GLTFLoader().loadAsync(url);
+    const scene = gltf.scene || gltf.scenes[0];
+    scene.rotation.y = (opts.girar || 0) * Math.PI / 180;
+    scene.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
+    scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(scene), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    if (!(size.x > 0 && size.y > 0 && size.z > 0)) throw new Error('o arquivo .glb não tem malha visível');
+    scene.position.set(-c.x, -box.min.y, -c.z);
+    const ref = opts.controle ? buildController(id, THREE, RB) : (B[id] ? build(id, THREE, RB) : null);
+    const target = ref ? Math.max(ref.userData.size.x, ref.userData.size.y, ref.userData.size.z) : .3;
+    const f = target / Math.max(size.x, size.y, size.z) * (opts.escala || 1);
+    const out = new THREE.Group(); out.add(scene); out.scale.setScalar(f);
+    out.userData = { id, size: size.multiplyScalar(f), base: f, source: 'glb', info: LIST.find(e => e.id === id) };
     return out;
   }
 
   // encaixa o modelo numa caixa (largura, altura, profundidade) mantendo a proporção; útil para o espaço do console no Museu
   function fit(model, w, h, d) {
     const s = model.userData.size, f = Math.min(w / s.x, h / s.y, d / s.z);
-    model.scale.setScalar(.001 * f); return f;
+    model.scale.setScalar(model.userData.base * f); return f;
   }
 
-  root.ConsoleModels = { LIST, build, buildController, fit };
+  root.ConsoleModels = { LIST, build, buildController, loadGLB, fit };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -44,7 +44,8 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Scanner inicial e incremental, monitoramento de pastas e "Escanear agora" (4.17).
 - Estante estilo BoxShelf com caixas no plástico e área própria por console (identidade por console) (4.17).
 - **Estante = o Museu do BoxShelf adaptado** (`renderer/museum.js`, three.js, GPL-3.0, com crédito): estante de madeira com uma prateleira por console, jogos de lombada, placa com nome e contagem, zoom na prateleira, caixa que sai e vira de frente com a ficha do jogo.
-- **Consoles 3D próprios** no lugar do console genérico do Museu: `retro3d/consoleModels.js` (26 modelos procedurais sem logos — PS1 ao PS5, PSP, Vita, Xbox ao Series X/S, NES ao Switch 2, Game Boy ao 3DS). Galeria de conferência em `retro3d/gallery.html`.
+- **Consoles 3D próprios** no lugar do console genérico do Museu: `retro3d/consoleModels.js` (26 modelos procedurais sem logos — PS1 ao PS5, PSP, Vita, Xbox ao Series X/S, NES ao Switch 2, Game Boy ao 3DS) e 19 controles. Galeria de conferência em `retro3d/gallery.html`.
+- **Modelos .glb do usuário** têm prioridade sobre os procedurais (`ConsoleModels.loadGLB`: ajusta ao tamanho real, apoia na base, `girar`/`escala` por `<id>.json`). No launcher, a pasta será `userData/modelos/` (`<id>.glb`, `<id>-controle.glb`, `<id>.json`), com tela nas Configurações para importar. Esses arquivos nunca vão para o repositório (podem ter logos).
 - Lançamento via emulador com retorno ao launcher.
 - Ports e Recomps: seção própria, sempre no Retrô, nunca no PC (4.17).
 

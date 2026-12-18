@@ -11,10 +11,19 @@
   #ui button{all:unset;cursor:pointer;padding:5px 10px;border-radius:6px;color:#ccc}
   #ui button:hover,#ui button.on{background:#2a2a35;color:#fff}
   #name{position:absolute;left:0;right:0;bottom:28px;text-align:center;font-size:28px;font-weight:700}
+  #tools{position:absolute;right:16px;top:16px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+  .adj{display:flex;gap:4px;align-items:center;background:#1c1b24cc;padding:5px 8px;border-radius:8px}
+  .adj span{width:64px;color:#aaa;font-size:12px}
+  .adj button{all:unset;cursor:pointer;padding:3px 8px;border-radius:5px;background:#2a2a35;color:#ddd}
+  .adj button:hover{background:#3a3a48}
+  #info{position:absolute;right:16px;bottom:72px;max-width:560px;white-space:pre-wrap;text-align:right;color:#bbb;font-size:12px;background:#1c1b24cc;padding:6px 10px;border-radius:8px}
+  #hint{color:#888;font-size:11px;max-width:260px;text-align:right}
 </style>
 </head>
 <body>
 <div id="ui"><h1>CONSOLES 3D</h1></div>
+<div id="tools"><div id="hint">Arraste um .glb aqui para o console selecionado (nome com "controle" vai para o controle) ou coloque em modelos/&lt;id&gt;.glb</div></div>
+<div id="info"></div>
 <div id="name"></div>
 <script src="consoleModels.js"></script>
 <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
@@ -23,6 +32,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
@@ -39,12 +49,37 @@ const wood = new THREE.MeshStandardMaterial({ color: '#4a2f1c', roughness: .7 })
 const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.4, .03, .5), wood); shelf.position.y = -.015; shelf.receiveShadow = true; scene.add(shelf);
 const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, .6, .02), new THREE.MeshStandardMaterial({ color: '#211611', roughness: .9 })); back.position.set(0, .3, -.26); scene.add(back);
 
-let cur = null;
+let cur = null, curId = null, seq = 0;
 const ui = document.getElementById('ui'), btns = {};
-function show(id, onlyPad) {
+/* Seus modelos: coloque em retro3d/modelos/ (pasta fora do Git)
+     <id>.glb            console        ex.: ps1.glb, xsx.glb, n64.glb
+     <id>-controle.glb   controle       ex.: ps1-controle.glb
+     <id>.json           ajustes        ex.: {"girar": 90, "escala": 1, "controle": {"girar": 180}}
+   Ou arraste um .glb para esta página (vale para o console selecionado; nome com "controle" vai para o controle). */
+const dropped = {}, opts = {};
+async function tryUrl(u) { try { const r = await fetch(u, { method: 'HEAD', cache: 'no-store' }); return r.ok ? u : null; } catch { return null; } }
+async function getOpts(id) {
+  if (!opts[id]) { opts[id] = {}; try { const r = await fetch(`modelos/${id}.json`, { cache: 'no-store' }); if (r.ok) opts[id] = await r.json(); } catch {} }
+  return opts[id];
+}
+async function piece(id, controle) {
+  const o = await getOpts(id), oo = controle ? (o.controle || (o.controle = {})) : o;
+  const url = dropped[id]?.[controle ? 'controle' : 'console'] || await tryUrl(`modelos/${id}${controle ? '-controle' : ''}.glb`);
+  if (url) try { return await ConsoleModels.loadGLB(url, id, THREE, RoundedBoxGeometry, GLTFLoader, { ...oo, controle }); }
+    catch (e) { console.warn('glb com problema', url, e); setInfo(`Não consegui abrir ${controle ? 'o controle' : 'o console'}: ${e.message}`); }
+  return controle ? ConsoleModels.buildController(id, THREE, RoundedBoxGeometry) : ConsoleModels.build(id, THREE, RoundedBoxGeometry);
+}
+const info = document.getElementById('info');
+function setInfo(t) { info.textContent = t; }
+async function show(id, onlyPad) {
+  const my = ++seq; curId = id;
+  const con = await piece(id, false), pad = await piece(id, true);
+  if (my !== seq) return;
   if (cur) scene.remove(cur);
-  const con = ConsoleModels.build(id, THREE, RoundedBoxGeometry), pad = ConsoleModels.buildController(id, THREE, RoundedBoxGeometry);
   cur = new THREE.Group(); if (!onlyPad) cur.add(con); scene.add(cur);
+  const o = opts[id] || {};
+  setInfo(`Console: ${con.userData.source === 'glb' ? 'seu .glb' : 'modelo do launcher'}` + (pad ? ` · Controle: ${pad.userData.source === 'glb' ? 'seu .glb' : 'modelo do launcher'}` : '') +
+    (con.userData.source === 'glb' || pad?.userData.source === 'glb' ? `\nAjustes (salve como modelos/${id}.json): ${JSON.stringify({ girar: o.girar || 0, escala: o.escala || 1, controle: { girar: o.controle?.girar || 0, escala: o.controle?.escala || 1 } })}` : ''));
   if (pad) { // controle deitado na frente, um pouco à direita (como nas fotos)
     const cs = con.userData.size, ps = pad.userData.size;
     if (!onlyPad) { pad.position.set(cs.x * .2, 0, cs.z / 2 + ps.z / 2 + .01); pad.rotation.y = -.25; } cur.add(pad);
@@ -63,6 +98,24 @@ for (const c of ConsoleModels.LIST) {
 }
 show(location.hash.slice(1) || 'ps1');
 window.show = show;
+// girar / tamanho do seu .glb (para a frente apontar para você); o texto embaixo mostra o .json para salvar
+const adj = (part, key, d) => { const o = opts[curId] || (opts[curId] = {}), t = part === 'controle' ? (o.controle || (o.controle = {})) : o; t[key] = +((t[key] ?? (key === 'escala' ? 1 : 0)) + d).toFixed(2); if (key === 'girar') t[key] = ((t[key] % 360) + 360) % 360; show(curId); };
+for (const [part, label] of [['console', 'Console'], ['controle', 'Controle']]) {
+  const row = document.createElement('div'); row.className = 'adj'; row.innerHTML = `<span>${label}</span>`;
+  for (const [txt, key, d] of [['⟲ 90°', 'girar', -90], ['⟳ 90°', 'girar', 90], ['−', 'escala', -.1], ['+', 'escala', .1]]) {
+    const b = document.createElement('button'); b.textContent = txt; b.onclick = () => adj(part, key, d); row.append(b);
+  }
+  document.getElementById('tools').append(row);
+}
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => {
+  e.preventDefault();
+  for (const f of e.dataTransfer.files) {
+    if (!/\.(glb|gltf)$/i.test(f.name)) { setInfo(`${f.name} não é .glb`); continue; }
+    (dropped[curId] || (dropped[curId] = {}))[/controle|controller|pad/i.test(f.name) ? 'controle' : 'console'] = URL.createObjectURL(f);
+  }
+  show(curId);
+});
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
 </script>
