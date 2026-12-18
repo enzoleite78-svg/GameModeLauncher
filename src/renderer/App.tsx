@@ -12,7 +12,7 @@ import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
 import { activate, move } from './lib/nav';
 import { sfx } from './lib/sound';
-import { loadCatalog, useUserData } from './lib/store';
+import { catalogReadOnly, loadCatalog, useUserData } from './lib/store';
 import { GamePage } from './screens/GamePage';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
@@ -30,6 +30,7 @@ const api = window.api;
 export function App() {
   const [lib, setLib] = useState<LibraryPayload | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [motion, setMotion] = useState(true);
   const [sections, setSections] = useState<HomeSection[]>(defaultSections);
   const [avatar, setAvatar] = useState<Avatar>('steam');
   const [mode, setModeState] = useState<Mode>('pc');
@@ -121,7 +122,8 @@ export function App() {
       setData(saved.collections);
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
-      if (!saved.onboardingDone) setPanel('avatar');
+      setMotion(saved.homeMotion ?? true);
+      if (!saved.onboardingDone && !saved.readOnly) setPanel('avatar');
       if (saved.library) showLibrary({ ...saved.library, runningAppId: 0, steamFound: true });
       showLibrary(await api.refreshLibrary());
     }).catch(() => {
@@ -322,9 +324,11 @@ export function App() {
 
   if (!lib) return <div className="boot" />;
 
+  const warning = catalogReadOnly && <div className="catalog-warning" role="status">Catálogo somente leitura</div>;
   if (panel) return (
     <div className="app mode-pc">
-      <Setup sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
+      {warning}
+      <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
         library={lib} update={setLib} toast={toast} />
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       <Toasts items={toasts} />
@@ -360,7 +364,7 @@ export function App() {
   } else if (current) {
     screen = (
       <GamePage
-        key={current.id}
+        key={current.id + '/' + (lib.steamId64 ?? '')}
         game={current}
         onArtwork={art => setArtwork(prev => ({ ...prev, [current.appId]: art }))}
         runningId={runningId}
@@ -376,7 +380,7 @@ export function App() {
     ];
   } else {
     screen = (
-      <Home launching={!!launching}
+      <Home motion={motion} launching={!!launching}
         pinned={folders.filter(f => data.pinned.includes(f.id))} openFolder={openFolder}
         sections={sections}
         key="home"
@@ -396,6 +400,7 @@ export function App() {
 
   return (
     <div className={`app mode-${mode}`}>
+      {warning}
       {!lib.steamFound && <div className="banner-warn">Steam não encontrada neste computador.</div>}
       <Header
         avatar={avatar}

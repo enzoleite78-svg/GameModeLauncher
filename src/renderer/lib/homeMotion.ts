@@ -1,13 +1,10 @@
 import { useEffect, useState } from 'react';
 
-export const motionKey = 'home-ken-burns';
-export const motionEnabled = () => localStorage.getItem(motionKey) !== 'off';
-
 export function useHomeMotion(hero: string | undefined, paused: boolean) {
   const [idle, setIdle] = useState(false);
   useEffect(() => {
     setIdle(false);
-    if (!hero || paused || !motionEnabled()) return;
+    if (!hero || paused) return;
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     let timer: number | undefined;
     const reset = () => {

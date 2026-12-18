@@ -84,7 +84,7 @@ export class ImageService {
       headers: {
         'content-type': file.endsWith('.png') ? 'image/png' : 'image/jpeg',
         'access-control-allow-origin': '*',
-        'cache-control': url.searchParams.has('art') ? 'no-store' : 'max-age=86400',
+        'cache-control': url.host === 'avatar' || url.searchParams.has('art') ? 'no-store' : 'max-age=86400',
       },
     });
   }

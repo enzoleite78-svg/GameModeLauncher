@@ -1,3 +1,4 @@
+import { catalogReadOnly } from '../lib/store';
 import { useEffect, useState } from 'react';
 import { guideURL, type Backlog, type Guide, type Journal, type PlaySession } from '../../shared/backlog';
 import { Modal, nav, TextPad } from './Modal';
@@ -60,7 +61,7 @@ function Editor({ initial, guide, busy, error, close, save }: {
     setPad(undefined);
   };
   const invalid = guide && (!draft.title.trim() || !guideURL(draft.url.trim()));
-  return <Modal close={back} initial={pad ? 'key-0' : focus}>
+  return <Modal close={back} initial={catalogReadOnly ? 'backlog-close' : pad ? 'key-0' : focus}>
     <h2 id="folder-title">{pad ? fields[pad] : guide ? 'Guia ou link' : 'Anotações'}</h2>
     {pad ? <TextPad pad={pad === 'url' ? 'url' : 'note'} value={draft[pad]}
       change={text => change(pad, text)} cancel={back} /> : <>
@@ -72,15 +73,15 @@ function Editor({ initial, guide, busy, error, close, save }: {
           <span>{draft[k].length} / {limit(k)}</span>
           {guide ? <input {...props} id={k} placeholder={k === 'url' ? 'https://…' : 'Nome do guia'}
             onChange={e => change(k, e.target.value)} /> :
-            <textarea {...props} id={k} rows={3} onChange={e => change(k, e.target.value)} />}
-          <button {...nav(prefix + k)} data-nav-up={'field-' + k} onClick={() => setPad(k)}>Teclado</button>
+            <textarea readOnly={catalogReadOnly} {...props} id={k} rows={3} onChange={e => change(k, e.target.value)} />}
+          <button disabled={catalogReadOnly} {...nav(prefix + k)} data-nav-up={'field-' + k} onClick={() => setPad(k)}>Teclado</button>
         </div>;
       })}
       {guide && <p>Use um título e um endereço começando com http:// ou https://.</p>}
       {error && <p role="alert">{error}</p>}
       <footer>
-        <button {...nav('backlog-close')} onClick={back}>Cancelar</button>
-        <button {...nav('journal-save')} className="folder-primary" disabled={invalid} aria-busy={busy}
+        <button {...nav('backlog-close')} onClick={back}>{catalogReadOnly ? 'Voltar' : 'Cancelar'}</button>
+        <button {...nav('journal-save')} className="folder-primary" disabled={catalogReadOnly || invalid} aria-busy={busy}
           onClick={() => save(draft)}>{busy ? 'Salvando…' : 'Salvar'}</button>
       </footer>
     </>}
@@ -133,7 +134,7 @@ export function PersonalPanel({ appId }: { appId: number }) {
       <h2>Minha avaliação</h2>
       <div className="rating">
         {[1, 2, 3, 4, 5].map(n =>
-          <button key={n} {...nav('rate-' + n)} aria-pressed={n === rating}
+          <button key={n} disabled={catalogReadOnly} {...nav('rate-' + n)} aria-pressed={n === rating}
             aria-label={rating === n ? 'Remover avaliação' : n + (n === 1 ? ' estrela' : ' estrelas')}
             onClick={() => save({ rating: rating === n ? null : n })}>{n <= (rating ?? 0) ? '★' : '☆'}</button>)}
       </div>
@@ -157,7 +158,7 @@ export function PersonalPanel({ appId }: { appId: number }) {
         updated[editing] = { title: draft.title.trim(), url: draft.url.trim() };
         return save({ guides: updated }, 'guides');
       }} />}
-    {screen === 'guides' && editing === undefined && <Modal initial={removing === undefined ? 'guide-add' : 'backlog-close'}
+    {screen === 'guides' && editing === undefined && <Modal initial={removing === undefined && !catalogReadOnly ? 'guide-add' : 'backlog-close'}
       close={() => show(removing === undefined ? undefined : 'guides')}>
       <h2 id="folder-title">{removing === undefined ? 'Guias e links' : 'Excluir este guia?'}</h2>
       {removing === undefined ? <>
@@ -167,12 +168,12 @@ export function PersonalPanel({ appId }: { appId: number }) {
             setError('');
             void window.api.openGuide(appId, i).catch(() => setError('Não foi possível abrir o guia.'));
           }}>{g.title}<small>{g.url}</small></button>
-          <button {...nav('guide-edit-' + i)} onClick={() => edit(i)}>Editar</button>
-          <button {...nav('guide-delete-' + i)} onClick={() => { setError(''); setRemoving(i); }}>Excluir</button>
+          <button disabled={catalogReadOnly} {...nav('guide-edit-' + i)} onClick={() => edit(i)}>Editar</button>
+          <button disabled={catalogReadOnly} {...nav('guide-delete-' + i)} onClick={() => { setError(''); setRemoving(i); }}>Excluir</button>
         </div>)}
         <footer>
           <button {...nav('backlog-close')} onClick={() => show()}>Voltar</button>
-          <button {...nav('guide-add')} className="folder-primary" aria-disabled={guides.length >= 100}
+          <button disabled={catalogReadOnly} {...nav('guide-add')} className="folder-primary" aria-disabled={guides.length >= 100}
             onClick={() => { if (guides.length < 100) edit(guides.length); }}>
             {guides.length >= 100 ? 'Limite de 100 guias' : 'Adicionar guia'}</button>
         </footer>

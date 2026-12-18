@@ -6,6 +6,7 @@ export interface Journal {
   guides: Guide[];
 }
 export interface PlaySession {
+  steamId64?: string;
   start: number;
   end: number;
   durationMs: number;
@@ -37,7 +38,8 @@ export function validJournal(data: Journal) {
 }
 
 export function validSession(s: PlaySession) {
-  return !!s && Number.isSafeInteger(s.start) && s.start > 0 && Number.isSafeInteger(s.end) &&
+  return !!s && (s.steamId64 === undefined || (typeof s.steamId64 === 'string' && /^\d{17}$/.test(s.steamId64))) &&
+    Number.isSafeInteger(s.start) && s.start > 0 && Number.isSafeInteger(s.end) &&
     s.end >= s.start && s.end <= 8640000000000000 && s.durationMs === s.end - s.start &&
     (s.partial === undefined || typeof s.partial === 'boolean');
 }

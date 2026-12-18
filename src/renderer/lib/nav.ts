@@ -6,7 +6,7 @@
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
 
-const groupMemory = new Map<string, HTMLElement>();
+const groupMemory = new Map<string, string>();
 
 export function navRoot(): ParentNode {
   const layers = document.querySelectorAll('[data-nav-layer]');
@@ -20,7 +20,7 @@ export function focusables(root: ParentNode = navRoot()): HTMLElement[] {
 }
 
 export function focusEl(el: HTMLElement | null | undefined, smooth = true) {
-  if (!el) return false;
+  if (!el || el.hasAttribute('disabled')) return false;
   el.focus({ preventScroll: true });
   revealEl(el, smooth);
   return true;
@@ -130,7 +130,7 @@ export function move(dir: Dir): boolean {
   const group = best.dataset.navGroup;
   if (group && cur.dataset.navGroup !== group) {
     const remembered = groupMemory.get(group);
-    if (remembered && remembered.isConnected && list.includes(remembered)) best = remembered;
+    if (remembered) best = list.find(el => el.dataset.navGroup === group && el.dataset.navKey === remembered) ?? best;
   }
   return focusEl(best);
 }
@@ -146,5 +146,5 @@ export function activate() {
 document.addEventListener('focusin', (e) => {
   const el = e.target as HTMLElement;
   const group = el?.dataset?.navGroup;
-  if (group) groupMemory.set(group, el);
+  if (group && el.dataset.navKey) groupMemory.set(group, el.dataset.navKey);
 });

@@ -137,7 +137,7 @@ interface SteamUser {
   name: string | null;
 }
 
-async function currentUser(steamPath: string): Promise<SteamUser | null> {
+export async function currentUser(steamPath: string): Promise<SteamUser | null> {
   try {
     const users = vobj(await readVdf(path.join(steamPath, 'config', 'loginusers.vdf')), 'users') ?? {};
     let best: { id: string; ts: number; recent: boolean; name: string | null } | null = null;
@@ -149,7 +149,8 @@ async function currentUser(steamPath: string): Promise<SteamUser | null> {
         best = { id, ts, recent, name: vstr(u, 'PersonaName') ?? null };
       }
     }
-    if (!best) return null;
+    if (!best || !/^\d{17}$/.test(best.id) || BigInt(best.id) <= STEAM_ID64_BASE ||
+        BigInt(best.id) > STEAM_ID64_BASE + 0xffffffffn) return null;
     return {
       steamId64: best.id,
       accountId: String(BigInt(best.id) - STEAM_ID64_BASE),

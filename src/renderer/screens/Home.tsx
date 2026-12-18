@@ -18,6 +18,7 @@ export function Home({
   sections,
   runningId,
   launching,
+  motion,
   onOpen,
   onPlay,
   onLibrary,
@@ -30,6 +31,7 @@ export function Home({
   sections: HomeSection[];
   runningId: number;
   launching: boolean;
+  motion: boolean;
   onOpen: (g: Game) => void;
   onPlay: (g: Game) => void;
   onLibrary: () => void;
@@ -52,7 +54,7 @@ export function Home({
   const [focused, setFocused] = useState<{ id?: string }>({});
   const hero = games.find((g) => g.id === focused.id) ?? rows[0]?.games[0] ?? games[0];
   const [roulette, setRoulette] = useState(false);
-  const idle = useHomeMotion(hero?.id, roulette || launching);
+  const idle = useHomeMotion(hero?.id, !motion || roulette || launching);
   const target = (index: number) => {
     const row = rows[index];
     if (!row) return undefined;

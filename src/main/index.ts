@@ -5,13 +5,13 @@ import { validCaptureStep, captureLibrary, captureGridSource } from './captureLi
 import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { GameState, LibraryPayload } from '../shared/types';
+import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
 import { saveSteamKey, steamKeySuffix } from './steamKey';
 import { GridArt } from './gridArt';
 import { GameDetails } from './details';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
-import { findSteamPath, getRunningAppId, scanSteam } from './steam';
+import { currentUser, findSteamPath, getRunningAppId, scanSteam } from './steam';
 
 const args = process.argv.slice(1);
 const windowed = args.includes('--windowed');
@@ -48,7 +48,7 @@ let win: BrowserWindow | null = null;
 let discovery: Promise<string | null> | undefined;
 let avatarPath: string | null = null;
 let catalog: CatalogStore;
-let steamId64: string | null = null;
+let steamId64: string | null = simulated ? '76561197960265729' : null;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
 
@@ -56,17 +56,51 @@ function refreshLibrary() {
   return refreshing ??= scanLibrary().finally(() => { refreshing = undefined; });
 }
 
+// Mesmo em um scan parcial, só reaproveitar horas e perfil com proprietário confirmado.
+function forPlayer(saved: SavedLibrary): SavedLibrary {
+  if (steamId64 && saved.steamId64 === steamId64) return saved;
+  return { steamId64, profile: null, games: saved.games.map(g => ({ ...g, playtimeMin: 0, lastPlayed: 0 })) };
+}
+
+function setPlayer(id: string | null) {
+  if (id === steamId64) return;
+  steamId64 = id;
+  avatarPath = null;
+  if (playing) {
+    const appId = playing.appId;
+    void finishSession(true);
+    // O jogo pode já ter fechado durante a troca. Só contar para a nova conta
+    // se o próximo poll confirmar que continua em execução.
+    playing = { appId, start: Date.now(), partial: true, player: id, awaitingConfirmation: true };
+  }
+}
+
+async function checkPlayer() {
+  if (simulated || refreshing || !win) return;
+  const root = await discovery;
+  const player = root ? await currentUser(root) : null;
+  if (!refreshing && win && (player?.steamId64 ?? null) !== steamId64) {
+    setPlayer(player?.steamId64 ?? null);
+    const updated = await refreshLibrary();
+    win?.webContents.send('library:updated', updated);
+  }
+}
+
 async function scanLibrary(): Promise<LibraryPayload> {
   const snapshot = catalog.snapshot();
-  const saved = snapshot.library ?? { games: [], profile: null };
+  const cached = snapshot.library ?? { games: [], profile: null };
   try {
     discovery = findSteamPath();
     const steamPath = await discovery;
     images.setSteamPath(steamPath);
-    if (!steamPath) return { ...saved, steamFound: false, runningAppId: 0 };
+    if (!steamPath) {
+      setPlayer(null);
+      return { ...forPlayer(cached), steamFound: false, runningAppId: 0 };
+    }
 
     const scan = await scanSteam(steamPath);
-    steamId64 = scan.steamId64;
+    setPlayer(scan.steamId64);
+    const saved = forPlayer(cached);
     avatarPath = scan.avatarPath;
     const runningAppId = await getRunningAppId() ?? 0;
     if (runningAppId && !session && !captureDir) watchGame(runningAppId, true);
@@ -83,11 +117,11 @@ async function scanLibrary(): Promise<LibraryPayload> {
     }
     if (scan.partial) scan.games.push(...previous.values());
     const library = {
-      games: scan.games,
-      profile: scan.profileName ? { name: scan.profileName, hasAvatar: !!avatarPath } : saved.profile,
+      steamId64, games: scan.games,
+      profile: scan.profileName ? { steamId64: steamId64 ?? undefined, name: scan.profileName, hasAvatar: !!avatarPath } : saved.profile,
     };
     const result: LibraryPayload = { ...library, steamFound: true, hasHistory: scan.hasHistory, runningAppId };
-    if (!snapshot.readOnly && JSON.stringify(library) !== JSON.stringify(snapshot.library)) {
+    if (!snapshot.readOnly && (steamId64 || !cached.steamId64) && JSON.stringify(library) !== JSON.stringify(snapshot.library)) {
       try {
         await catalog.saveLibrary(library);
       } catch {
@@ -96,7 +130,8 @@ async function scanLibrary(): Promise<LibraryPayload> {
     }
     return result;
   } catch {
-    return { ...saved, steamFound: false, runningAppId: 0, error: 'Não foi possível atualizar a Steam.' };
+    setPlayer(null);
+    return { ...forPlayer(cached), steamFound: false, runningAppId: 0, error: 'Não foi possível atualizar a Steam.' };
   }
 }
 
@@ -104,16 +139,24 @@ async function scanLibrary(): Promise<LibraryPayload> {
 let session: { appId: number; running: boolean } | null = null;
 
 // O pedido de abertura não inicia uma partida. A Steam precisa confirmar o jogo.
-let playing: { appId: number; start: number; missingSince?: number; partial?: boolean } | undefined;
+let playing: {
+  player: string | null;
+  appId: number;
+  start: number;
+  missingSince?: number;
+  partial?: boolean;
+  awaitingConfirmation?: boolean;
+} | undefined;
 
 async function finishSession(partial = false) {
   const active = playing;
   if (!active) return true;
   playing = undefined;
+  if (active.awaitingConfirmation) return true;
   const { appId, start } = active;
   const end = Math.max(start, active.missingSince ?? Date.now());
   try {
-    await catalog.recordSession(appId, { start, end, durationMs: end - start, partial: partial || !!active.partial });
+    await catalog.recordSession(appId, { steamId64: active.player ?? undefined, start, end, durationMs: end - start, partial: partial || !!active.partial });
     return true;
   } catch {
     return false;
@@ -142,7 +185,7 @@ function watchGame(appId: number, seen = false) {
   const current = { appId, running: seen };
   session = current;
   const started = Date.now();
-  if (seen && playing?.appId !== appId) playing = { appId, start: started, partial: true };
+  if (seen && playing?.appId !== appId) playing = { appId, player: steamId64, start: started, partial: true };
   sendState({ appId, phase: seen ? 'running' : 'launching' });
 
   async function poll() {
@@ -153,6 +196,10 @@ function watchGame(appId: number, seen = false) {
     const absent = playing && running !== null && running !== playing.appId;
     const stopped = absent && playing?.missingSince !== undefined;
     if (playing) {
+      if (playing.awaitingConfirmation && running === playing.appId) {
+        playing.start = now;
+        playing.awaitingConfirmation = false;
+      }
       if (!absent) playing.missingSince = undefined;
       else playing.missingSince ??= now;
       if (!current.running && (stopped || (running === appId && absent))) {
@@ -163,7 +210,7 @@ function watchGame(appId: number, seen = false) {
       }
     }
     if (running === appId && !current.running) {
-      playing ??= { appId, start: now };
+      playing ??= { appId, player: steamId64, start: now };
       current.running = true;
       sendState({ appId, phase: 'running' });
     }
@@ -221,7 +268,14 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => {
     if (url !== rendererURL) e.preventDefault();
   });
-  if (!capture) win.once('ready-to-show', () => win?.show());
+  if (!capture) win.once('ready-to-show', () => {
+    if (!win) return;
+    win.show();
+    const check = () => { void checkPlayer(); };
+    win.on('focus', check);
+    const timer = setInterval(check, 10000);
+    win.once('closed', () => clearInterval(timer));
+  });
 
   if (devUrl) win.loadURL(devUrl);
   else win.loadFile(rendererFile);
@@ -281,7 +335,7 @@ async function start() {
       guides: [{ title: 'Calendário de plantio', url: 'https://example.org/plantio' }] });
     for (const minutes of [315, 289, 261, 227, 190, 153, 108, 82, 46, 35]) {
       const end = Date.now() - minutes * 3600000;
-      await catalog.recordSession(id, { start: end - minutes * 60000, end, durationMs: minutes * 60000, partial: minutes === 46 });
+      await catalog.recordSession(id, { steamId64: steamId64!, start: end - minutes * 60000, end, durationMs: minutes * 60000, partial: minutes === 46 });
     }
   }
   images = new ImageService(null, path.join(app.getPath('userData'), 'imgcache'), () => avatarPath);
@@ -289,6 +343,11 @@ async function start() {
   const grid = new GridArt(catalog, images.cache, preview ? captureGridSource(images) : undefined);
   // Descobre a Steam já na abertura: as capas do catálogo salvo pedem imagens antes do primeiro scan.
   discovery = findSteamPath().then((p) => { images.setSteamPath(p); return p; }, () => null);
+  // Confirmar o proprietário antes de mostrar as horas do catálogo na abertura.
+  if (!simulated && catalog.snapshot().library?.steamId64) {
+    const root = await discovery;
+    if (root) setPlayer((await currentUser(root))?.steamId64 ?? null);
+  }
   protocol.handle('gameimg', async (req) => {
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -297,13 +356,23 @@ async function start() {
 
   const details = new GameDetails(app.getPath('userData'), catalog);
   handle('game:achievements', async (_, id, refresh) => {
-    if (!steamId64 && refreshing) await refreshing;
-    return details.achievements(id, steamId64, refresh === true);
+    await checkPlayer();
+    await refreshing;
+    const player = steamId64;
+    const result = await details.achievements(id, player, refresh === true);
+    await checkPlayer();
+    await refreshing;
+    return player === steamId64 ? result : { status: 'no-player' };
   });
-  handle('backlog:get', (_, id) => catalog.backlog(id));
+  async function readBacklog(id: number) {
+    await checkPlayer();
+    await refreshing;
+    return catalog.playerBacklog(id, steamId64);
+  }
+  handle('backlog:get', (_, id) => readBacklog(id));
   handle('backlog:save', async (_, id, data) => {
     await catalog.saveJournal(id, data);
-    return catalog.backlog(id);
+    return readBacklog(id);
   });
   handle('backlog:open', async (_, id, index) => {
     const url = catalog.guide(id, index);
@@ -312,9 +381,13 @@ async function start() {
     catch { throw new Error('Não foi possível abrir o guia.'); }
   });
   handle('game:trailer', (_, id) => details.trailer(id));
-  handle('catalog:get', () => simulated
-    ? { ...catalog.snapshot(), ...simulated, onboardingDone: true, migrated: true }
-    : catalog.snapshot());
+  handle('catalog:get', () => {
+    const snapshot = catalog.snapshot();
+    if (simulated) return { ...snapshot, ...simulated, onboardingDone: true, migrated: true };
+    if (snapshot.library) snapshot.library = forPlayer(snapshot.library);
+    return snapshot;
+  });
+  handle('catalog:motion', (_, enabled, migrate) => catalog.saveHomeMotion(enabled, migrate));
   handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
   handle('library:refresh', () => simulated?.library ?? refreshLibrary());
   handle('game:launch', async (_e, appId: number) => {

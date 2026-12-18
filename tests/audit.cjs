@@ -91,6 +91,8 @@ async function main(lock = true, capture = false, env = {}) {
   let now = 1700000000000;
   const dir = temp(), handlers = {}, timers = [], states = [], readings = [];
   fs.mkdirSync(path.join(dir, 'steamapps'));
+  fs.mkdirSync(path.join(dir, 'config'));
+  fs.writeFileSync(path.join(dir, 'config', 'loginusers.vdf'), '"users" { "76561197960265729" { "MostRecent" "1" } }');
   const paths = {};
   const app = Object.assign(new EventEmitter(), {
     requestSingleInstanceLock: () => lock, quit: () => app.quitCalled = true,
@@ -129,7 +131,8 @@ async function main(lock = true, capture = false, env = {}) {
   }, { electron, 'node:child_process': { execFile } });
   for (let i = 0; lock && !app.options && i < 100; i++) await new Promise(r => setTimeout(r, 5));
   const event = { sender: web, senderFrame: web.mainFrame };
-  return { app, event, handlers, states, shell, tick: async (value, queued = 1) => {
+  if (lock && !capture) await handlers['library:refresh'](event);
+  return { app, dir, event, handlers, states, shell, tick: async (value, queued = 1) => {
     now += 2500;
     readings.push(value);
     assert.equal(timers.length, queued);
@@ -149,7 +152,7 @@ test('#5 e #6 falha ao abrir, duplicata, Registro indisponível e duas ausência
   const launch = () => handlers['game:launch'](event, 42);
   shell.openExternal = async () => { throw Error(); };
   await assert.rejects(launch);
-  assert.deepEqual(handlers['backlog:get'](event, 42).sessions, []);
+  assert.deepEqual((await handlers['backlog:get'](event, 42)).sessions, []);
   let calls = 0;
   shell.openExternal = async () => { calls++; };
   const pending = launch();
@@ -158,9 +161,9 @@ test('#5 e #6 falha ao abrir, duplicata, Registro indisponível e duas ausência
   assert.equal(calls, 1);
   for (const reading of [42, 0, null, 0, 42, 0]) await tick(reading);
   assert.deepEqual(states, ['launching', 'running']);
-  assert.deepEqual(handlers['backlog:get'](event, 42).sessions, []);
+  assert.deepEqual((await handlers['backlog:get'](event, 42)).sessions, []);
   await tick(0);
-  const history = handlers['backlog:get'](event, 42).sessions;
+  const history = (await handlers['backlog:get'](event, 42)).sessions;
   assert.equal(history.length, 1);
   assert.equal(history[0].durationMs, history[0].end - history[0].start);
   assert.equal(history[0].partial, false);
@@ -170,7 +173,7 @@ test('#5 e #6 falha ao abrir, duplicata, Registro indisponível e duas ausência
 
 test('troca de jogo preserva a sessão anterior e não duplica partidas', async () => {
   const { handlers, event, tick } = await main();
-  const sessions = id => handlers['backlog:get'](event, id).sessions;
+  const sessions = async id => (await handlers['backlog:get'](event, id)).sessions;
   await handlers['game:launch'](event, 42);
   await tick(42);
   await tick(42);
@@ -178,11 +181,11 @@ test('troca de jogo preserva a sessão anterior e não duplica partidas', async 
   await tick(42, 2); // descarta o poll antigo
   await tick(42);
   await tick(43);
-  assert.equal(sessions(42).length, 1);
-  assert.equal(sessions(42)[0].durationMs, 10000);
+  assert.equal((await sessions(42)).length, 1);
+  assert.equal((await sessions(42))[0].durationMs, 10000);
   await tick(0);
   await tick(0);
-  assert.equal(sessions(43)[0].durationMs, 2500);
+  assert.equal((await sessions(43))[0].durationMs, 2500);
 });
 
 test('histórico registra só a parte observada ao sair durante o jogo', async () => {
@@ -192,7 +195,7 @@ test('histórico registra só a parte observada ao sair durante o jogo', async (
   app.emit('before-quit', { preventDefault() {} });
   for (let i = 0; i < 100 && !app.quitCalled; i++) await new Promise(r => setTimeout(r, 5));
   assert.ok(app.quitCalled);
-  assert.equal(handlers['backlog:get'](event, 42).sessions[0].partial, true);
+  assert.equal((await handlers['backlog:get'](event, 42)).sessions[0].partial, true);
 });
 
 test('IPC só abre o endereço HTTP(S) de um guia salvo para o jogo', async () => {
@@ -279,3 +282,101 @@ test('#15 janela iniciada em tela cheia mantém a moldura nativa', async () => {
   assert.equal(app.options.frame, true);
 });
 
+
+test('#4 troca de conta, histórico parcial, sessão local e identidade ausente', async () => {
+  const { dir, handlers, event, tick } = await main();
+  const refresh = () => handlers['library:refresh'](event);
+  const sessions = async () => (await handlers['backlog:get'](event, 42)).sessions;
+  const login = path.join(dir, 'config/loginusers.vdf');
+  const config = path.join(dir, 'userdata/1/config/localconfig.vdf');
+  const manifest = path.join(dir, 'steamapps/appmanifest_42.acf');
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(manifest, '"AppState" { "appid" "42" "name" "Exemplo" }');
+  fs.writeFileSync(config, '"UserLocalConfigStore" { "Software" { "Valve" { "Steam" { "apps" { "42" { "Playtime" "90" "LastPlayed" "1200" } } } } } }');
+  assert.equal((await refresh()).games[0].playtimeMin, 90);
+  await handlers['game:launch'](event, 42);
+  await tick(42);
+  await tick(0);
+  await tick(0);
+  assert.equal((await sessions()).length, 1);
+  fs.unlinkSync(config);
+  assert.equal((await refresh()).games[0].lastPlayed, 1200);
+  fs.unlinkSync(manifest);
+  fs.writeFileSync(login, '"users" { "76561197960265730" { "MostRecent" "1" "PersonaName" "B" } }');
+  const second = await refresh();
+  assert.equal(second.profile.name, 'B');
+  assert.equal(second.games[0].playtimeMin, 0);
+  assert.equal(second.games[0].lastPlayed, 0);
+  assert.equal((await sessions()).length, 0);
+  fs.unlinkSync(login);
+  assert.equal((await refresh()).profile, null);
+  assert.equal((await sessions()).length, 0);
+  fs.writeFileSync(login, '"users" { "76561197960265729" { "MostRecent" "1" } }');
+  assert.equal((await sessions()).length, 1);
+});
+
+test('#4 cache de conquistas isolado por SteamID, sem chamadas externas', async () => {
+  const dir = temp();
+  const { GameDetails } = load('main/details', {}, { electron: {} });
+  const details = new GameDetails(dir, { encryptedSteamKey: true });
+  fs.mkdirSync(path.join(dir, 'game-details'));
+  for (const id of ['76561197960265729','76561197960265730']) {
+    const data = { status: 'ok', items: [{ name: id, description: '', unlocked: true, icon: null }] };
+    fs.writeFileSync(path.join(dir, 'game-details', 'achievements-' + id + '-42.json'),
+      JSON.stringify({ time: Date.now(), data }));
+  }
+  for (const id of ['76561197960265729','76561197960265730']) {
+    assert.equal((await details.achievements(42, id, false)).items[0].name, id);
+  }
+  assert.equal((await details.achievements(42, null, false)).status, 'no-player');
+});
+
+test('#13 grupo encontra o novo elemento pela chave e ignora alvos desabilitados', () => {
+  const handlers = [];
+  const document = {
+    querySelectorAll: selector => selector === '[data-nav-layer]' ? [] : list,
+    addEventListener: (_, cb) => handlers.push(cb),
+  };
+  function button(group, key, x, y, disabled = false) {
+    return {
+      dataset: { navGroup: group, navKey: key }, closest() {}, getAttribute() {},
+      hasAttribute: name => name === 'data-nav' || (disabled && name === 'disabled'),
+      getClientRects: () => [1],
+      getBoundingClientRect: () => ({ left: x, top: y, width: 10, height: 10, bottom: y+10, right: x+10 }),
+      focus() { document.activeElement = this; handlers.forEach(cb => cb({ target: this })); },
+      scrollIntoView() {},
+    };
+  }
+  const { move } = load('renderer/lib/nav', { document });
+  const first = button('a', 'start', 0, 0);
+  const near = button('b', 'near', 0, 30);
+  const replacement = button('b', 'saved', 50, 30);
+  const list = [first, near, replacement];
+  button('b', 'saved', 60, 30).focus();
+  first.focus();
+  move('down');
+  assert.equal(document.activeElement, replacement);
+  list[2] = button('b', 'saved', 50, 30, true);
+  first.focus();
+  move('down');
+  assert.equal(document.activeElement, near);
+});
+
+test('#4 troca enquanto o jogo fecha não atribui uma sessão à nova conta', async () => {
+  const { dir, event, handlers, tick } = await main();
+  const account = async id => {
+    fs.writeFileSync(path.join(dir, 'config/loginusers.vdf'), '"users" { "' + id + '" { "MostRecent" "1" } }');
+    return (await handlers['backlog:get'](event, 42)).sessions;
+  };
+  await handlers['game:launch'](event, 42);
+  await tick(42);
+  await tick(42);
+  assert.deepEqual(await account('76561197960265730'), []);
+  await tick(0);
+  await tick(0);
+  assert.deepEqual(await account('76561197960265730'), []);
+  const old = await account('76561197960265729');
+  assert.equal(old.length, 1);
+  assert.equal(old[0].partial, true);
+  assert.equal(old[0].durationMs, 2500);
+});

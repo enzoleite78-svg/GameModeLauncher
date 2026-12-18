@@ -4,7 +4,7 @@ import type { Avatar, LibraryPayload } from '../../shared/types';
 import { AvatarImage } from '../components/Header';
 import { hoverFocus, type ToastMsg } from '../components/ui';
 import { enterScreen, focusByKey } from '../lib/nav';
-import { motionEnabled, motionKey } from '../lib/homeMotion';
+import { catalogReadOnly } from '../lib/store';
 import { sfx } from '../lib/sound';
 
 const steps = ['avatar', 'accounts', 'play'] as const;
@@ -12,6 +12,8 @@ const titles = { avatar: 'Avatar', accounts: 'Contas', play: 'Jogar', settings: 
 export type Panel = keyof typeof titles;
 
 interface Props {
+  motion: boolean;
+  changeMotion: (enabled: boolean) => void;
   sections: HomeSection[];
   changeSections: (sections: HomeSection[]) => void;
   panel: Panel;
@@ -70,7 +72,7 @@ function ApiKey({ toast, next, grid = false }: Pick<Props, 'toast'> & { next?: (
       </div>
       <p>{grid ? 'Escolha capas, fundos e logos na página do jogo.' : 'A biblioteca local funciona sem chave.'} A chave fica protegida neste computador.</p>
       <div className="setup-line">
-        <input type="password" ref={input} data-nav data-nav-key={prefix + '-input'} data-nav-down={prefix + '-save'}
+        <input disabled={catalogReadOnly} type="password" ref={input} data-nav data-nav-key={prefix + '-input'} data-nav-down={prefix + '-save'}
           autoComplete="off" spellCheck={false} aria-label={'Chave da ' + provider}
           placeholder={suffix ? 'Inserir outra chave' : 'Digite ou cole a chave'} readOnly={busy}
           onKeyDown={(e) => {
@@ -80,7 +82,7 @@ function ApiKey({ toast, next, grid = false }: Pick<Props, 'toast'> & { next?: (
               void save();
             }
           }} />
-        <button data-nav data-nav-key={prefix + '-save'} data-nav-left={prefix + '-input'} data-nav-up={prefix + '-input'} data-nav-right={!grid && !next ? 'grid-input' : undefined} data-nav-down={next ? 'continue' : 'setup-back'}
+        <button disabled={catalogReadOnly} data-nav data-nav-key={prefix + '-save'} data-nav-left={prefix + '-input'} data-nav-up={prefix + '-input'} data-nav-right={!grid && !next ? 'grid-input' : undefined} data-nav-down={next ? 'continue' : 'setup-back'}
           onMouseEnter={hoverFocus} onClick={save}>{busy ? 'Salvando…' : next ? 'Salvar e continuar' : 'Salvar'}</button>
       </div>
       {error && <div role="alert">{error}</div>}
@@ -119,7 +121,7 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
         onMouseEnter={hoverFocus} onClick={() => { sfx.setEnabled(!sound); setSound(!sound); }}>
         Sons da interface <i />
       </button>
-      <button data-nav data-nav-key="fullscreen" className="setup-line" role="switch" aria-checked={full}
+      <button data-nav disabled={catalogReadOnly} data-nav-key="fullscreen" className="setup-line" role="switch" aria-checked={full}
         onMouseEnter={hoverFocus} onClick={() => void window.api.toggleFullscreen(true).then(setFull)
           .catch(() => toast('Não foi possível alternar a tela cheia.', 'warn'))}>
         Tela cheia <i />
@@ -140,23 +142,27 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
   );
 }
 
-function HomePreferences({ sections, changeSections, toast }: Pick<Props, 'sections' | 'changeSections' | 'toast'>) {
-  const [motion, setMotion] = useState(motionEnabled);
+function HomePreferences({ motion, changeMotion, sections, changeSections, toast }:
+  Pick<Props, 'motion' | 'changeMotion' | 'sections' | 'changeSections' | 'toast'>) {
+  const pending = useRef(false);
   async function edit(index: number, direction: -1 | 0 | 1) {
     const next = [...sections];
     const other = index + direction;
-    if (!next[other]) return;
+    if (pending.current || !next[other]) return;
     if (direction) [next[index], next[other]] = [next[other], next[index]];
     else next[index] = { ...next[index], enabled: !next[index].enabled };
-    changeSections(next);
-    if (direction) {
-      const key = `order-${sections[index].id}-${direction}`;
-      requestAnimationFrame(() => focusByKey(key, false));
-    }
+    pending.current = true;
     try {
       await window.api.saveSections(next);
+      changeSections(next);
+      if (direction) {
+        const key = `order-${sections[index].id}-${direction}`;
+        requestAnimationFrame(() => focusByKey(key, false));
+      }
     } catch {
       toast('Não foi possível salvar as seções do Início.', 'warn');
+    } finally {
+      pending.current = false;
     }
   }
 
@@ -165,21 +171,21 @@ function HomePreferences({ sections, changeSections, toast }: Pick<Props, 'secti
       <h2>Seções do Início</h2>
       {sections.map(({ id, enabled }, i) => (
         <div key={id} className="section-setting">
-          <button data-nav data-nav-key={`section-${id}`} role="switch" aria-checked={enabled}
+          <button data-nav disabled={catalogReadOnly} data-nav-key={`section-${id}`} role="switch" aria-checked={enabled}
             className="setup-line" onClick={() => edit(i, 0)} onMouseEnter={hoverFocus}>
             {sectionNames[id]} <i />
           </button>
           {([-1, 1] as const).map((dir) => (
-            <button key={dir} data-nav data-nav-key={`order-${id}-${dir}`} aria-disabled={!sections[i + dir]}
+            <button key={dir} data-nav disabled={catalogReadOnly} data-nav-key={`order-${id}-${dir}`} aria-disabled={!sections[i + dir]}
               aria-label={`${dir < 0 ? 'Subir' : 'Descer'} ${sectionNames[id]}`}
               onClick={() => edit(i, dir)} onMouseEnter={hoverFocus}>{dir < 0 ? '↑' : '↓'}</button>
           ))}
         </div>
       ))}
-      <button data-nav data-nav-key="home-motion" className="setup-line" role="switch" aria-checked={motion}
+      <button data-nav disabled={catalogReadOnly} data-nav-key="home-motion" className="setup-line" role="switch" aria-checked={motion}
         onMouseEnter={hoverFocus} onClick={() => {
-          localStorage.setItem(motionKey, motion ? 'off' : 'on');
-          setMotion(!motion);
+          void window.api.saveHomeMotion(!motion).then(changeMotion)
+            .catch(() => toast('Não foi possível salvar o movimento do Início.', 'warn'));
         }}>
         Animar fundo do Início após 2 s <i />
       </button>
@@ -218,7 +224,7 @@ function CacheSettings({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
-export function Setup({ sections, changeSections, panel, go, avatar, choose, library, update, toast }: Props) {
+export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast }: Props) {
   const settings = panel === 'settings';
   const [finishing, setFinishing] = useState(false);
   const step = settings ? -1 : steps.indexOf(panel);
@@ -232,7 +238,8 @@ export function Setup({ sections, changeSections, panel, go, avatar, choose, lib
     try {
       await window.api.completeOnboarding(avatar);
     } catch {
-      toast('Não foi possível salvar. A configuração pode reaparecer ao abrir.', 'warn');
+      choose((await window.api.getCatalog().catch(() => null))?.avatar ?? 'steam');
+      toast('Não foi possível salvar o perfil. A configuração anterior foi mantida.', 'warn');
     }
     go(null);
   }
@@ -252,7 +259,7 @@ export function Setup({ sections, changeSections, panel, go, avatar, choose, lib
             <Preferences library={library} update={update} toast={toast} />
             <CacheSettings toast={toast} />
           </div>
-          <HomePreferences sections={sections} changeSections={changeSections} toast={toast} />
+          <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
         </div>}
         {panel === 'avatar' && <div className="portraits">
           {(['steam', 'planet', 'bolt'] as const).map((id) => (

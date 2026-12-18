@@ -1719,3 +1719,17 @@ html[data-mode='retro'] #root {
 @keyframes wheel-title { from { opacity: 0; transform: translateY(.5rem); } }
 .wheel footer { justify-content: center; margin-top: 1rem; }
 .wheel [aria-disabled=true] { opacity: .55; }
+
+.catalog-warning {
+  position: fixed;
+  right: 1.5rem;
+  bottom: 1rem;
+  z-index: 35;
+  pointer-events: none;
+  padding: .55rem 1rem;
+  border-radius: .75rem;
+  background: #38271c;
+  color: #ffca80;
+  font-weight: 600;
+}
+[data-nav]:disabled { opacity: .48; cursor: not-allowed; }

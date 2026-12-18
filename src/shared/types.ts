@@ -24,11 +24,13 @@ export interface Game {
 }
 
 export interface Profile {
+  steamId64?: string;
   name: string;
   hasAvatar: boolean;
 }
 
 export interface LibraryPayload {
+  steamId64?: string | null;
   games: Game[];
   profile: Profile | null;
   steamFound: boolean;
@@ -54,7 +56,7 @@ export interface UserData {
   progress: Record<string, Progress>;
 }
 
-export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
+export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile' | 'steamId64'>;
 
 export type Avatar = 'steam' | 'planet' | 'bolt';
 
@@ -63,6 +65,7 @@ export interface CatalogSnapshot {
   organization: Organization;
   collections: Collections;
   homeSections: HomeSection[];
+  homeMotion?: boolean;
   onboardingDone: boolean;
   avatar: Avatar;
   library: SavedLibrary | null;
@@ -102,6 +105,7 @@ export interface LauncherApi {
   quit(): Promise<void>;
   isFullscreen(): Promise<boolean>;
   toggleFullscreen(persist?: boolean): Promise<boolean>;
+  saveHomeMotion(enabled: boolean, migrate?: boolean): Promise<boolean>;
   saveSections(sections: HomeSection[]): Promise<void>;
   imageCacheSize(): Promise<number>;
   clearImageCache(): Promise<number>;

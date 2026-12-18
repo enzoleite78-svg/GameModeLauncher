@@ -45,13 +45,14 @@ async function exercise(win, test) {
   return test({ js, key, catalog, click, press, insertText, pad, capture, before, wait });
 }
 
-module.exports = function run(file, test) {
+module.exports = function run(file, test, prepare) {
   if (process.type === 'browser') {
     const { app } = electron;
     const dir = process.env.UI_PROFILE;
     assert.ok(dir);
     app.setPath('userData', dir);
     app.setPath('sessionData', dir);
+    prepare?.(dir);
     app.once('browser-window-created', (_, win) => {
       win.once('ready-to-show', () => setTimeout(() => {
         exercise(win, test).then(() => app.quit(), error => { console.error(error); app.exit(1); });

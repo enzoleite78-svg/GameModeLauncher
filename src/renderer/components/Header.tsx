@@ -13,10 +13,10 @@ const PAD_LABEL: Record<string, string> = {
 };
 
 export function AvatarImage({ avatar, profile }: { avatar: Avatar; profile: Profile | null }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<Profile>();
   if (avatar === 'steam') {
-    return profile?.hasAvatar && !failed
-      ? <img src="gameimg://avatar/self" draggable={false} alt="" onError={() => setFailed(true)} />
+    return profile?.hasAvatar && failed !== profile
+      ? <img src={'gameimg://avatar/self?player=' + (profile.steamId64 ?? '')} draggable={false} alt="" onError={() => setFailed(profile)} />
       : <span>{profile?.name[0]?.toUpperCase() || 'J'}</span>;
   }
   return (

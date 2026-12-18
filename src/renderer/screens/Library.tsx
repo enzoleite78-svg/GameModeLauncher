@@ -1,3 +1,4 @@
+import { catalogReadOnly } from '../lib/store';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Game } from '../../shared/types';
@@ -258,7 +259,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
           <h1>{series?.name ?? folder?.name ?? 'Biblioteca'}</h1>
           {series && <>
             <button className="btn-ghost" {...nav('folder-back')} onClick={back}>Voltar</button>
-            <button className="btn-ghost" {...nav('series-edit')} onClick={() => setDialog('edit')}>Editar franquia</button>
+            <button className="btn-ghost" disabled={catalogReadOnly} {...nav('series-edit')} onClick={() => setDialog('edit')}>Editar franquia</button>
           </>}
           {folder && <FolderActions folder={folder} back={back} />}
         </div>
@@ -281,10 +282,10 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
           </>}
         </div>
         <div className="toolbar-right">
-          <button className="select glass" {...nav('filters')} onClick={() => setDialog('filters')}>
+          <button className="select glass" disabled={catalogReadOnly} {...nav('filters')} onClick={() => setDialog('filters')}>
             Filtros{active > 0 && <b>({active})</b>}
           </button>
-          <button className="select glass" {...nav('layout')} onClick={changeLayout}>Layout <b>{layouts[layout]}</b></button>
+          <button className="select glass" disabled={catalogReadOnly} {...nav('layout')} onClick={changeLayout}>Layout <b>{layouts[layout]}</b></button>
           <button className="select glass" data-nav data-nav-key="sort" onClick={nextSort} onMouseEnter={hoverFocus}>
             Ordem <b>{sorts.find(([s]) => s === sort)![1]}</b>
           </button>

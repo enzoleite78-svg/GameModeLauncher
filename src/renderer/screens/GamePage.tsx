@@ -12,7 +12,7 @@ import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
 import { DEFAULT_GLOW, extractColor, getColor, invalidateColor } from '../lib/color';
 import { img, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
-import { PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
+import { catalogReadOnly, PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
 import { PlayIcon, SteamIcon } from './Home';
 
 export function GamePage({
@@ -60,7 +60,7 @@ export function GamePage({
         <div className="gp-info">
           <GameLogo game={game} className="gp-logo" />
           <div className="gp-meta">
-            <button className="art-link" data-nav data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play"
+            <button className="art-link" data-nav disabled={catalogReadOnly} data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play"
               onClick={() => setPicking(true)} onMouseEnter={hoverFocus}>Personalizar arte</button>
             <span className="store-badge small">
               <SteamIcon /> Steam
@@ -87,15 +87,18 @@ export function GamePage({
               className={`btn-ghost${fav ? ' on' : ''}`}
               data-nav
               data-nav-group="gp-actions"
-              data-nav-key="game-fav"
-              onClick={() => onToast(toggleFavorite(game.id) ? 'Adicionado aos favoritos' : 'Removido dos favoritos')}
+              disabled={catalogReadOnly} data-nav-key="game-fav"
+              onClick={async () => {
+                const added = await toggleFavorite(game.id);
+                if (added !== undefined) onToast(added ? 'Adicionado aos favoritos' : 'Removido dos favoritos');
+              }}
               onMouseEnter={hoverFocus}
             >
               {fav ? '★' : '☆'} Favorito
             </button>
-            <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-folders"
+            <button className="btn-ghost" data-nav data-nav-group="gp-actions" disabled={catalogReadOnly} data-nav-key="game-folders"
               onMouseEnter={hoverFocus} onClick={() => setChoosing(true)}>Coleções</button>
-            <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-organize"
+            <button className="btn-ghost" data-nav data-nav-group="gp-actions" disabled={catalogReadOnly} data-nav-key="game-organize"
               onClick={() => setEditing(true)} onMouseEnter={hoverFocus}>Organizar</button>
             <button
               className="btn-ghost"
@@ -141,7 +144,7 @@ export function GamePage({
                 key={p}
                 data-nav
                 data-nav-group="progress"
-                data-nav-key={`progress-${p}`}
+                disabled={catalogReadOnly} data-nav-key={`progress-${p}`}
                 className={`chip-btn${progress === p ? ' active' : ''}`}
                 onClick={() => setProgress(game.id, p)}
                 onMouseEnter={hoverFocus}

@@ -1,3 +1,4 @@
+import { catalogReadOnly } from '../lib/store';
 import { createContext, useContext, useLayoutEffect, useState, type CSSProperties } from 'react';
 import { withoutFolder, type Collection, type Collections, type Folder } from '../../shared/collections';
 import type { Game } from '../../shared/types';
@@ -49,7 +50,7 @@ export function FolderList({ open, back }: { open: (id: string) => void; back: (
     <div className="lib-head folder-head">
       <h1>Coleções</h1>
       <button className="btn-ghost" {...nav('folders-back')} onClick={back}>Voltar</button>
-      <button className="btn-ghost folder-primary" {...nav('folder-new')} onClick={() => setCreate(true)}>＋ Nova coleção</button>
+      <button className="btn-ghost folder-primary" disabled={catalogReadOnly} {...nav('folder-new')} onClick={() => setCreate(true)}>＋ Nova coleção</button>
     </div>
     {['Automáticas', 'Minhas coleções'].map((title, i) => {
       const items = folders.filter(f => f.id.startsWith('smart:') === (i === 0));
@@ -57,7 +58,7 @@ export function FolderList({ open, back }: { open: (id: string) => void; back: (
         <h2>{title}</h2>
         <div className="folder-grid">
           {items.map(f => <FolderCard key={f.id} folder={f} open={open} />)}
-          {i === 1 && <button className="folder-add" {...nav('folder-add')} onClick={() => setCreate(true)}>
+          {i === 1 && <button className="folder-add" disabled={catalogReadOnly} {...nav('folder-add')} onClick={() => setCreate(true)}>
             <span>＋</span>Nova coleção</button>}
         </div>
       </section>;
@@ -74,13 +75,13 @@ export function FolderActions({ folder, back }: { folder: Folder; back: () => vo
   const manual = data.folders.find(f => f.id === folder.id);
   return <>
     <button className="btn-ghost" {...nav('folder-back')} onClick={back}>Voltar</button>
-    <button className="btn-ghost" {...nav('folder-pin')} onClick={async () => {
+    <button className="btn-ghost" disabled={catalogReadOnly} {...nav('folder-pin')} onClick={async () => {
       setError(false);
       const ids = pinned ? data.pinned.filter(id => id !== folder.id) : [...data.pinned, folder.id];
       try { await save({ ...data, pinned: ids }); } catch { setError(true); }
     }}>{pinned ? 'Desafixar do Início' : 'Fixar no Início'}</button>
     {error && <span role="alert">Falha ao salvar.</span>}
-    {manual && <button className="btn-ghost" {...nav('folder-edit')} onClick={() => setEdit(true)}>Editar coleção</button>}
+    {manual && <button className="btn-ghost" disabled={catalogReadOnly} {...nav('folder-edit')} onClick={() => setEdit(true)}>Editar coleção</button>}
     {edit && <Editor existing={manual} close={() => setEdit(false)} deleted={back} />}
   </>;
 }

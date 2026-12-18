@@ -1,3 +1,4 @@
+import { catalogReadOnly } from '../lib/store';
 import { useState } from 'react';
 import { choices, noFilters, type Filters, type Franchise, type Organization } from '../../shared/organization';
 import type { Game } from '../../shared/types';
@@ -98,7 +99,7 @@ export function SeriesMenu({ close, open, game }: {
   const [error, setError] = useState(false);
   const ids = new Set(visible.map(g => g.id));
   if (create) return <SeriesEditor close={() => setCreate(false)} game={game} />;
-  return <Modal close={close} initial={data.franchises.length ? 'series-0' : 'series-new'}>
+  return <Modal close={close} initial={data.franchises.length ? 'series-0' : catalogReadOnly ? 'cancel' : 'series-new'}>
     <h2 id="folder-title">Franquias</h2>
     <p>{game?.name ?? 'Agrupe jogos e escolha a sequência em que aparecem.'}</p>
     <div className="membership">
@@ -116,7 +117,7 @@ export function SeriesMenu({ close, open, game }: {
     </div>
     {error && <p role="alert">Não foi possível salvar a franquia.</p>}
     <footer>
-      <button {...nav('series-new')} className="folder-primary" onClick={() => setCreate(true)}>＋ Nova franquia</button>
+      <button disabled={catalogReadOnly} {...nav('series-new')} className="folder-primary" onClick={() => setCreate(true)}>＋ Nova franquia</button>
       <button {...nav('cancel')} onClick={close}>Voltar</button>
     </footer>
   </Modal>;

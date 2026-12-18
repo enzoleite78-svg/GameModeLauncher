@@ -15,6 +15,7 @@ interface Catalog {
   organization?: Organization;
   collections?: Collections;
   homeSections?: HomeSection[];
+  homeMotion?: boolean;
   fullscreen?: boolean;
   onboardingDone?: boolean;
   avatar?: Avatar;
@@ -34,14 +35,16 @@ function validGame(g: Game) {
 }
 
 function validLibrary(lib: SavedLibrary) {
-  return lib && Array.isArray(lib.games) && lib.games.every(validGame) &&
+  return lib && (lib.steamId64 == null || (typeof lib.steamId64 === 'string' && /^\d{17}$/.test(lib.steamId64))) &&
+    Array.isArray(lib.games) && lib.games.every(validGame) &&
     (lib.profile === null || (typeof lib.profile?.name === 'string' && typeof lib.profile.hasAvatar === 'boolean'));
 }
 
 async function read(file: string): Promise<Catalog | null> {
   try {
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (data?.version !== 1 || (data.backlogs !== undefined && !validBacklogs(data.backlogs)) ||
+    if (data?.version !== 1 || (data.homeMotion !== undefined && typeof data.homeMotion !== 'boolean') ||
+        (data.backlogs !== undefined && !validBacklogs(data.backlogs)) ||
         (data.selections !== undefined && !validSelections(data.selections)) ||
         (data.encryptedGridKey !== undefined && typeof data.encryptedGridKey !== 'string') || (data.organization !== undefined && !validOrganization(data.organization)) ||
         (data.collections !== undefined && !validCollections(data.collections)) ||
@@ -86,6 +89,7 @@ export class CatalogStore {
       organization: this.data.organization ?? defaults,
       collections: this.data.collections ?? emptyCollections,
       library, userData, migrated, readOnly: this.readOnly,
+      homeMotion: this.data.homeMotion,
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
       avatar: avatar === 'planet' || avatar === 'bolt' ? avatar : 'steam',
@@ -112,6 +116,13 @@ export class CatalogStore {
       ({ id, name: name.trim(), color, opacity, gameIds: [...gameIds] }));
     const pinned = [...data.pinned];
     return this.update(current => ({ ...current, collections: { folders, pinned } }));
+  }
+
+  async saveHomeMotion(enabled: boolean, migrate = false) {
+    if (typeof enabled !== 'boolean' || typeof migrate !== 'boolean') throw new Error('Preferência inválida.');
+    await this.update(current => migrate && current.homeMotion !== undefined
+      ? current : { ...current, homeMotion: enabled });
+    return this.data.homeMotion!;
   }
 
   saveSections(sections: HomeSection[]) {
@@ -162,6 +173,11 @@ export class CatalogStore {
 
   backlog(appId: number): Backlog {
     return this.data.backlogs?.[gameId(appId)] ?? emptyBacklog();
+  }
+
+  playerBacklog(appId: number, player: string | null): Backlog {
+    const data = this.backlog(appId);
+    return { ...data, sessions: player ? data.sessions.filter(s => s.steamId64 === player) : [] };
   }
 
   guide(appId: number, index: number) {

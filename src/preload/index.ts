@@ -24,6 +24,7 @@ const api: LauncherApi = {
   toggleFullscreen: (persist) => ipcRenderer.invoke('app:toggleFullscreen', persist),
   saveOrganization: data => ipcRenderer.invoke('catalog:organization', data),
   saveCollections: data => ipcRenderer.invoke('catalog:collections', data),
+  saveHomeMotion: (enabled, migrate) => ipcRenderer.invoke('catalog:motion', enabled, migrate),
   saveSections: (sections) => ipcRenderer.invoke('catalog:sections', sections),
   imageCacheSize: () => ipcRenderer.invoke('images:size'),
   clearImageCache: () => ipcRenderer.invoke('images:clear'),
