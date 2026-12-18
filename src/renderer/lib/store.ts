@@ -1,39 +1,41 @@
-// Dados pessoais do usuário (favoritos e progresso). Por enquanto em
-// localStorage; depois migram para o banco local do processo principal.
 import { useSyncExternalStore } from 'react';
+import type { Progress, UserData } from '../../shared/types';
+import { isUserData } from '../../shared/userData';
 
-export type Progress = 'none' | 'playing' | 'paused' | 'beaten' | 'completed' | 'abandoned';
-
-export const PROGRESS_LABEL: Record<Progress, string> = {
-  none: 'Não iniciado',
-  playing: 'Jogando',
-  paused: 'Pausado',
-  beaten: 'Zerado',
-  completed: '100%',
-  abandoned: 'Abandonado',
-};
-
-interface UserData {
-  favorites: string[];
-  progress: Record<string, Progress>;
-}
+export type { Progress } from '../../shared/types';
+export { PROGRESS_LABEL } from '../../shared/userData';
 
 const KEY = 'user-data-v1';
-let data: UserData = load();
+let data: UserData = { favorites: [], progress: {} };
+let warn: (message: string) => void;
 const subs = new Set<() => void>();
 
-function load(): UserData {
-  try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
-    return { favorites: raw.favorites ?? [], progress: raw.progress ?? {} };
-  } catch {
-    return { favorites: [], progress: {} };
+export async function loadCatalog(onWarning: typeof warn) {
+  warn = onWarning;
+  const saved = await window.api.getCatalog();
+  data = saved.userData;
+  if (saved.readOnly) {
+    warn('Catálogo inválido ou inacessível. Alterações não serão salvas.');
+  } else {
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw !== null && !saved.migrated) {
+        const legacy = JSON.parse(raw);
+        if (!isUserData(legacy)) throw new Error('Formato inválido');
+        await window.api.saveUser(legacy, true);
+        data = (await window.api.getCatalog()).userData;
+        localStorage.removeItem(KEY);
+      }
+    } catch {
+      warn('Falha ao migrar favoritos e progresso. Dados antigos preservados.');
+    }
   }
+  return saved.library;
 }
 
 function commit(next: UserData) {
   data = next;
-  localStorage.setItem(KEY, JSON.stringify(data));
+  void window.api.saveUser(next).catch(() => warn('Não foi possível salvar favoritos e progresso.'));
   subs.forEach((s) => s());
 }
 

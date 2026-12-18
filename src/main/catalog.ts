@@ -1,0 +1,107 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { Game, SavedLibrary, UserData } from '../shared/types';
+import { isUserData } from '../shared/userData';
+
+interface Catalog {
+  version: 1;
+  library: SavedLibrary | null;
+  userData: UserData;
+  migrated: boolean;
+}
+
+function validGame(g: Game) {
+  return g && g.source === 'steam' && Number.isSafeInteger(g.appId) && g.appId > 0 &&
+    g.id === `steam:${g.appId}` && typeof g.name === 'string' && typeof g.installed === 'boolean' &&
+    [g.sizeBytes, g.playtimeMin, g.lastPlayed].every(Number.isFinite);
+}
+
+function validLibrary(lib: SavedLibrary) {
+  return lib && Array.isArray(lib.games) && lib.games.every(validGame) &&
+    (lib.profile === null || (typeof lib.profile?.name === 'string' && typeof lib.profile.hasAvatar === 'boolean'));
+}
+
+async function read(file: string): Promise<Catalog | null> {
+  try {
+    const data = JSON.parse(await fs.readFile(file, 'utf8'));
+    if (data?.version !== 1 || !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
+        (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
+    return data;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw err;
+  }
+}
+
+export class CatalogStore {
+  private readonly file: string;
+  private data: Catalog = { version: 1, library: null, userData: { favorites: [], progress: {} }, migrated: false };
+  private pending = Promise.resolve();
+  private readOnly = false;
+  private backup = false;
+
+  constructor(dir: string) {
+    this.file = path.join(dir, 'catalog.json');
+  }
+
+  async load() {
+    try {
+      const saved = await read(this.file);
+      if (saved) {
+        this.data = saved;
+        this.backup = true;
+      }
+    } catch {
+      // Não substituir arquivos de versão futura, corrompidos ou sem permissão.
+      this.readOnly = true;
+      this.data = await read(this.file + '.bak').catch(() => null) ?? this.data;
+    }
+  }
+
+  snapshot() {
+    const { library, userData, migrated } = this.data;
+    return { library, userData, migrated, readOnly: this.readOnly };
+  }
+
+  saveUser(userData: UserData, migrate = false) {
+    if (!isUserData(userData)) throw new Error('Dados pessoais inválidos');
+    return this.update((current) => {
+      if (!migrate) return { ...current, userData };
+      if (current.migrated) return current;
+      const existing = current.userData;
+      return {
+        ...current, migrated: true,
+        userData: {
+          favorites: [...new Set([...existing.favorites, ...userData.favorites])],
+          progress: { ...userData.progress, ...existing.progress },
+        },
+      };
+    });
+  }
+
+  saveLibrary(library: SavedLibrary) {
+    if (!validLibrary(library)) throw new Error('Biblioteca inválida');
+    return this.update((current) => ({ ...current, library }));
+  }
+
+  flush() {
+    return this.pending;
+  }
+
+  // Aplicar cada alteração à última versão confirmada, inclusive durante o scan.
+  private update(change: (current: Catalog) => Catalog) {
+    const write = this.pending.then(async () => {
+      if (this.readOnly) throw new Error('Catálogo somente leitura');
+      const next = change(this.data);
+      if (next === this.data) return;
+      const tmp = this.file + '.tmp';
+      await fs.writeFile(tmp, JSON.stringify(next), { flush: true });
+      if (this.backup) await fs.copyFile(this.file, this.file + '.bak');
+      await fs.rename(tmp, this.file);
+      this.backup = true;
+      this.data = next;
+    });
+    this.pending = write.catch(() => {});
+    return write;
+  }
+}

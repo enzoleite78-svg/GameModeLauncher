@@ -2,7 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
-  getLibrary: () => ipcRenderer.invoke('library:get'),
+  getCatalog: () => ipcRenderer.invoke('catalog:get'),
+  saveUser: (data, migrate) => ipcRenderer.invoke('catalog:saveUser', data, migrate),
   refreshLibrary: () => ipcRenderer.invoke('library:refresh'),
   launch: (appId) => ipcRenderer.invoke('game:launch', appId),
   openInSteam: (appId) => ipcRenderer.invoke('steam:open', appId),

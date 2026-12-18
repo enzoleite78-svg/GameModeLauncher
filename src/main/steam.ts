@@ -61,34 +61,39 @@ export async function getRunningAppId(): Promise<number> {
 }
 
 export interface SteamScan {
+  partial: boolean;
+  hasHistory: boolean;
   games: Game[];
   profileName: string | null;
   avatarPath: string | null;
 }
 
-async function libraryPaths(steamPath: string): Promise<string[]> {
+async function libraryPaths(steamPath: string, incomplete: () => void): Promise<string[]> {
   const paths = new Set<string>([steamPath]);
   try {
     const doc = await readVdf(path.join(steamPath, 'steamapps', 'libraryfolders.vdf'));
     const root = vobj(doc, 'libraryfolders');
+    if (!root || !Object.keys(root).length) incomplete();
     for (const entry of Object.values(root ?? {})) {
       if (typeof entry === 'object') {
         const p = vstr(entry, 'path');
         if (p) paths.add(path.normalize(p));
-      }
+        else incomplete();
+      } else incomplete();
     }
   } catch {
-    /* sem libraryfolders: só a pasta principal */
+    incomplete();
   }
   return [...paths];
 }
 
-async function scanManifests(libPath: string): Promise<Game[]> {
+async function scanManifests(libPath: string, incomplete: () => void): Promise<Game[]> {
   const dir = path.join(libPath, 'steamapps');
   let files: string[];
   try {
     files = await fs.readdir(dir);
   } catch {
+    incomplete();
     return [];
   }
   const manifests = files.filter((f) => /^appmanifest_\d+\.acf$/i.test(f));
@@ -98,7 +103,11 @@ async function scanManifests(libPath: string): Promise<Game[]> {
         const st = vobj(await readVdf(path.join(dir, f)), 'AppState');
         const appId = Number(vstr(st, 'appid'));
         const name = vstr(st, 'name') ?? '';
-        if (!appId || !name || EXCLUDED_IDS.has(appId) || EXCLUDED_NAME.test(name)) return null;
+        if (!Number.isSafeInteger(appId) || appId <= 0 || !name) {
+          incomplete();
+          return null;
+        }
+        if (EXCLUDED_IDS.has(appId) || EXCLUDED_NAME.test(name)) return null;
         const flags = Number(vstr(st, 'StateFlags') ?? 0);
         const installdir = vstr(st, 'installdir');
         return {
@@ -113,6 +122,7 @@ async function scanManifests(libPath: string): Promise<Game[]> {
           installDir: installdir ? path.join(dir, 'common', installdir) : undefined,
         };
       } catch {
+        incomplete();
         return null;
       }
     }),
@@ -150,8 +160,11 @@ async function currentUser(steamPath: string): Promise<SteamUser | null> {
 }
 
 export async function scanSteam(steamPath: string): Promise<SteamScan> {
-  const libs = await libraryPaths(steamPath);
-  const all = (await Promise.all(libs.map(scanManifests))).flat();
+  let partial = false;
+  let hasHistory = false;
+  const incomplete = () => { partial = true; };
+  const libs = await libraryPaths(steamPath, incomplete);
+  const all = (await Promise.all(libs.map((lib) => scanManifests(lib, incomplete)))).flat();
 
   // Remove duplicatas (mesmo jogo listado em duas bibliotecas)
   const byId = new Map<number, Game>();
@@ -162,7 +175,9 @@ export async function scanSteam(steamPath: string): Promise<SteamScan> {
   if (user) {
     try {
       const cfg = await readVdf(path.join(steamPath, 'userdata', user.accountId, 'config', 'localconfig.vdf'));
-      const apps = vobj(cfg, 'UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps') ?? {};
+      const apps = vobj(cfg, 'UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps');
+      if (!apps) throw new Error('Histórico indisponível');
+      hasHistory = true;
       for (const [id, a] of Object.entries(apps)) {
         const g = byId.get(Number(id));
         if (!g || typeof a !== 'object') continue;
@@ -170,11 +185,11 @@ export async function scanSteam(steamPath: string): Promise<SteamScan> {
         g.lastPlayed = Number(vstr(a, 'LastPlayed') ?? 0);
       }
     } catch {
-      /* sem localconfig: horas zeradas */
+      /* o catálogo usa o último histórico disponível */
     }
     const av = path.join(steamPath, 'config', 'avatarcache', `${user.steamId64}.png`);
     if (await exists(av)) avatarPath = av;
   }
 
-  return { games: [...byId.values()], profileName: user?.name ?? null, avatarPath };
+  return { partial, hasHistory, games: [...byId.values()], profileName: user?.name ?? null, avatarPath };
 }

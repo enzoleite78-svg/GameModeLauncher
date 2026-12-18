@@ -6,6 +6,7 @@ import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
 import { activate, move } from './lib/nav';
 import { sfx } from './lib/sound';
+import { loadCatalog } from './lib/store';
 import { GamePage } from './screens/GamePage';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
@@ -43,11 +44,25 @@ export function App() {
 
   // ---- Dados ----
   useEffect(() => {
-    api.getLibrary().then((l) => {
-      setLib(l);
-      if (l.runningAppId) setGame({ appId: l.runningAppId, phase: 'running' });
+    let active = true;
+    const showLibrary = (l: LibraryPayload) => {
+      if (!active) return;
+      // Evita sortear outra fila da Home e perder foco ao confirmar o cache.
+      setLib((prev) => prev && JSON.stringify(prev.games) === JSON.stringify(l.games)
+        ? { ...l, games: prev.games }
+        : l);
+      if (l.error) toast(l.error, 'warn');
+    };
+    const offLib = api.onLibraryUpdated(showLibrary);
+    void loadCatalog((message) => toast(message, 'warn')).then(async (saved) => {
+      if (!active) return;
+      if (saved) showLibrary({ ...saved, runningAppId: 0, steamFound: true });
+      showLibrary(await api.refreshLibrary());
+    }).catch(() => {
+      if (!active) return;
+      setLib((prev) => prev ?? { games: [], profile: null, runningAppId: 0, steamFound: false });
+      toast('Não foi possível carregar a biblioteca.', 'warn');
     });
-    const offLib = api.onLibraryUpdated(setLib);
     const offState = api.onGameState((s) => {
       const g = st.current.games.find((x) => x.appId === s.appId);
       const name = g ? cleanName(g.name) : 'Jogo';
@@ -61,6 +76,7 @@ export function App() {
       if (s.phase === 'stopped') setLaunching(null);
     });
     return () => {
+      active = false;
       offLib();
       offState();
     };

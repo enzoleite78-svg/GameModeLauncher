@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload } from '../shared/types';
+import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { findSteamPath, getRunningAppId, scanSteam } from './steam';
 
@@ -18,32 +19,57 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let win: BrowserWindow | null = null;
-let steamPath: string | null = null;
+let discovery: Promise<string | null> | undefined;
 let avatarPath: string | null = null;
-let library: LibraryPayload | null = null;
+let catalog: CatalogStore;
 let images: ImageService;
+let refreshing: Promise<LibraryPayload> | undefined;
 
-async function loadLibrary(force = false): Promise<LibraryPayload> {
-  if (library && !force) return library;
+function refreshLibrary() {
+  return refreshing ??= scanLibrary().finally(() => { refreshing = undefined; });
+}
+
+async function scanLibrary(): Promise<LibraryPayload> {
+  const snapshot = catalog.snapshot();
+  const saved = snapshot.library ?? { games: [], profile: null };
   try {
-    steamPath ??= await findSteamPath();
+    discovery = findSteamPath();
+    const steamPath = await discovery;
     images.setSteamPath(steamPath);
-    if (!steamPath) {
-      library = { games: [], profile: null, steamFound: false, runningAppId: 0 };
-      return library;
-    }
+    if (!steamPath) return { ...saved, steamFound: false, runningAppId: 0 };
+
     const scan = await scanSteam(steamPath);
     avatarPath = scan.avatarPath;
-    library = {
+    const runningAppId = await getRunningAppId();
+    if (runningAppId && !watchTimer && !captureDir) watchGame(runningAppId, true);
+
+    // Uma unidade offline ou um manifesto ilegível não indica desinstalação.
+    const previous = new Map(saved.games.map((g) => [g.id, g]));
+    for (const game of scan.games) {
+      const old = previous.get(game.id);
+      if (!scan.hasHistory && old) {
+        game.playtimeMin = old.playtimeMin;
+        game.lastPlayed = old.lastPlayed;
+      }
+      previous.delete(game.id);
+    }
+    if (scan.partial) scan.games.push(...previous.values());
+    const library = {
       games: scan.games,
-      profile: scan.profileName ? { name: scan.profileName, hasAvatar: !!scan.avatarPath } : null,
-      steamFound: true,
-      runningAppId: await getRunningAppId(),
+      profile: scan.profileName ? { name: scan.profileName, hasAvatar: !!avatarPath } : saved.profile,
     };
-  } catch (err) {
-    library = { games: [], profile: null, steamFound: !!steamPath, runningAppId: 0, error: String(err) };
+    const result: LibraryPayload = { ...library, steamFound: true, runningAppId };
+    if (!snapshot.readOnly && JSON.stringify(library) !== JSON.stringify(snapshot.library)) {
+      try {
+        await catalog.saveLibrary(library);
+      } catch {
+        result.error = 'Não foi possível salvar o catálogo.';
+      }
+    }
+    return result;
+  } catch {
+    return { ...saved, steamFound: false, runningAppId: 0, error: 'Não foi possível atualizar a Steam.' };
   }
-  return library;
 }
 
 // ---- Acompanhamento do jogo em execução (via RunningAppID da Steam) ----
@@ -74,7 +100,8 @@ function watchGame(appId: number, alreadyRunning = false) {
       sendState({ appId, phase: 'stopped' });
       if (seen) {
         // Jogo fechou: atualiza horas e devolve o foco ao launcher
-        win?.webContents.send('library:updated', await loadLibrary(true));
+        const updated = await refreshLibrary();
+        win?.webContents.send('library:updated', updated);
         if (win) {
           if (win.isMinimized()) win.restore();
           win.show();
@@ -106,6 +133,7 @@ function createWindow() {
     },
   });
 
+  win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => {
     if (!devUrl || !url.startsWith(devUrl)) e.preventDefault();
@@ -141,17 +169,22 @@ function runCapture(dir: string) {
   });
 }
 
-app.whenReady().then(() => {
-  images = new ImageService(null, path.join(app.getPath('userData'), 'imgcache'), () => avatarPath);
-  protocol.handle('gameimg', (req) => images.handle(req));
+app.whenReady().then(async () => {
+  catalog = new CatalogStore(app.getPath('userData'));
+  await catalog.load();
 
-  ipcMain.handle('library:get', async () => {
-    const lib = await loadLibrary();
-    // Jogo já aberto antes do launcher: acompanha para saber quando fechar
-    if (lib.runningAppId && !watchTimer && !captureDir) watchGame(lib.runningAppId, true);
-    return lib;
+  images = new ImageService(null, path.join(app.getPath('userData'), 'imgcache'), () => avatarPath);
+  // Descobre a Steam já na abertura: as capas do catálogo salvo pedem imagens antes do primeiro scan.
+  discovery = findSteamPath().then((p) => { images.setSteamPath(p); return p; }, () => null);
+  protocol.handle('gameimg', async (req) => {
+    await discovery;
+    if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
+    return images.handle(req);
   });
-  ipcMain.handle('library:refresh', () => loadLibrary(true));
+
+  ipcMain.handle('catalog:get', () => catalog.snapshot());
+  ipcMain.handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
+  ipcMain.handle('library:refresh', refreshLibrary);
   ipcMain.handle('game:launch', async (_e, appId: number) => {
     if (!Number.isInteger(appId)) return;
     await shell.openExternal(`steam://rungameid/${appId}`);
@@ -165,6 +198,16 @@ app.whenReady().then(() => {
   ipcMain.handle('app:toggleFullscreen', () => win?.setFullScreen(!win.isFullScreen()));
 
   createWindow();
+});
+
+let flushed = false;
+app.on('before-quit', (event) => {
+  if (!catalog || flushed) return;
+  event.preventDefault();
+  void catalog.flush().then(() => {
+    flushed = true;
+    app.quit();
+  });
 });
 
 app.on('window-all-closed', () => app.quit());

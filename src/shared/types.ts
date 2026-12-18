@@ -36,8 +36,25 @@ export interface GameState {
   phase: GamePhase;
 }
 
+export type Progress = keyof typeof import('./userData').PROGRESS_LABEL;
+
+export interface UserData {
+  favorites: string[];
+  progress: Record<string, Progress>;
+}
+
+export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
+
+export interface CatalogSnapshot {
+  library: SavedLibrary | null;
+  userData: UserData;
+  migrated: boolean;
+  readOnly: boolean;
+}
+
 export interface LauncherApi {
-  getLibrary(): Promise<LibraryPayload>;
+  getCatalog(): Promise<CatalogSnapshot>;
+  saveUser(data: UserData, migrate?: boolean): Promise<void>;
   refreshLibrary(): Promise<LibraryPayload>;
   launch(appId: number): Promise<void>;
   openInSteam(appId: number): Promise<void>;
