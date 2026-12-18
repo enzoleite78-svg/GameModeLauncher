@@ -16,7 +16,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Lançamento via Steam, detecção do jogo rodando e retorno do foco ao fechar.
 - Prévia visual do modo Retrô.
 
-## v0.2 — MVP PC completo (Fase 1)
+## ✅ v0.2 — MVP PC completo (Fase 1) — código concluído; teste físico com controle pendente
 - Validar com controle real: lançamento, retorno do jogo, tela cheia e sons (4.11, 4.19).
 - Catálogo local persistente com IDs estáveis e funcionamento offline (2, 4.22).
 - Configurações básicas e onboarding em 3 passos: Avatar → Contas → Jogar (4.14, 5.5).

@@ -30,29 +30,31 @@ npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,lib
 ```
 
 ## Estrutura
-- `src/main/steam.ts` — lê a Steam localmente, **sem API**: registro (SteamPath, RunningAppID), `libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf` (tempo jogado / último jogo), `loginusers.vdf` (perfil). Lista de exclusões (Proton, runtimes, RetroArch, Wallpaper Engine...).
-- `src/main/vdf.ts` — parser KeyValues.
-- `src/main/images.ts` — protocolo `gameimg://steam/<appid>/<capsule|hero|logo|header>` e `gameimg://avatar/self`, com cache em disco (userData/imgcache). Capsule prefere CDN (600x900); o resto prefere `appcache/librarycache`.
-- `src/main/index.ts` — janela, IPC (`library:get/refresh`, `game:launch` via `steam://rungameid`, `steam:open`), monitor do jogo rodando (poll 2,5 s; ao fechar, reescaneia e refoca a janela), modo captura.
-- `src/preload/index.ts` — expõe `window.api` (tipos em `src/shared/types.ts`).
-- `src/renderer/lib/nav.ts` — navegação espacial. Elementos focáveis têm `data-nav`; extras: `data-nav-group`, `data-nav-key`, `data-nav-default`, `data-nav-layer`, `data-nav-up/down/left/right` (caminho forçado). Memória de foco por tela via `enterScreen()`.
-- `src/renderer/lib/input.ts` — gamepad (Gamepad API), teclado, mouse → ações (`up/down/left/right/accept/back/lb/rb/x/y/start/select`). Teclado: setas, Enter/Espaço, Esc/Backspace, Q/E, F, X, M, Tab.
-- `src/renderer/lib/` — `sound.ts` (WebAudio), `color.ts` (cor dominante da capa → brilho do foco), `store.ts` (favoritos/progresso em localStorage), `format.ts`.
-- `src/renderer/screens/` — `Home`, `Library`, `GamePage`, `Retro` (prévia).
-- `src/renderer/components/` — `Header`, `ui.tsx` (GameCard, Backdrop, Hints, Glyph, Toasts...).
-- `src/renderer/styles.css` — tema inteiro (vidro escuro no PC; tema claro pastel no Retrô).
+- `src/main/index.ts` — janela (instância única), IPC com validação do remetente (`handle()`), monitor do jogo rodando (poll 2,5 s, fim confirmado por 2 leituras), modo captura (perfil temporário por padrão; `CAPTURE_REAL=1`, `CAPTURE_LARGE=1`).
+- `src/main/steam.ts` + `vdf.ts` — leitura local da Steam, **sem API** (registro, `libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf`, `loginusers.vdf`); scan marca `partial` quando algo falha. Lista de exclusões (Proton, runtimes, RetroArch, Wallpaper Engine...).
+- `src/main/catalog.ts` — `userData/catalog.json` (v1, com `.bak`, gravação atômica em fila): biblioteca, favoritos/progresso, avatar, onboarding, seções da Home, tela cheia, chave Steam criptografada.
+- `src/main/steamKey.ts` — chave da Steam Web API via `safeStorage`; só o processo principal lê a chave; a interface recebe só os 4 últimos caracteres.
+- `src/main/details.ts` — conquistas (Steam Web API, cabeçalho `x-webapi-key`) e trailer HLS (appdetails), cache de 6 h em `userData/game-details`.
+- `src/main/images.ts` + `imageCache.ts` — protocolo `gameimg://steam/<appid>/<kind>`, `gameimg://avatar/self`, `gameimg://achievement/<appid>/<arquivo>`; cache em `userData/imgcache` com limite de 500 MB; falhas expiram em 10 min.
+- `src/preload/index.ts` — expõe `window.api` (tipos em `src/shared/types.ts`; preferências em `shared/preferences.ts`).
+- `src/renderer/lib/nav.ts` — navegação espacial (`data-nav`, `data-nav-group`, `data-nav-key`, `data-nav-default`, `data-nav-layer`, `data-nav-up/down/left/right`), memória por tela (`enterScreen()`), `registerGridMove` para grades virtualizadas.
+- `src/renderer/lib/input.ts` — gamepad, teclado e mouse → ações; **ignora entrada quando a janela não tem foco**.
+- `src/renderer/lib/` — `sound.ts`, `color.ts`, `store.ts` (favoritos/progresso via catálogo), `format.ts`.
+- `src/renderer/screens/` — `Home` (seções configuráveis), `Library` (grade virtualizada), `GamePage` (trailer, conquistas, progresso), `Setup` (onboarding e Configurações), `Retro` (prévia).
+- `src/renderer/components/` — `Header`, `ui.tsx`, `Achievements`, `Trailer`.
+- `tests/` — `node --test tests/audit.cjs` e, após o build, `node tests/instance.cjs`.
 
-## Estado atual (v0.1 protótipo)
-Pronto: modo PC com Home, Biblioteca (filtros/ordem/busca), Página do jogo (favorito, progresso), detecção de jogo rodando, glyphs, sons, prévia do Retrô. Git local inicializado.
-Não testado ainda: controle físico, iniciar jogo pelo JOGAR, sons, tela cheia real.
+## Estado atual (v0.2 — código concluído)
+Pronto: catálogo persistente e offline, onboarding, Configurações, chave Steam protegida, conquistas, trailer mudo, Home configurável, grade virtualizada, cache com limite e correções da auditoria.
+**Teste físico pendente** (usuário fora de casa): controle real, JOGAR → fechar jogo → foco volta ao launcher (inclusive o controle responder sem clicar), tela cheia real e sons.
 
 ## Próximas versões
-Roadmap completo em [`docs/roadmap.md`](docs/roadmap.md) (v0.2 → v1.x). A versão em andamento fica detalhada em `PLAN.md`.
+Roadmap completo em [`docs/roadmap.md`](docs/roadmap.md). A versão em andamento fica detalhada em `PLAN.md`.
 
 ## Decisões já tomadas (sobrepõem a especificação)
 - Arquitetura: **Electron + React próprio, sem Playnite** (a especificação deixava em aberto, seção 2/7).
-- Steam lida dos arquivos locais; APIs web só com chave do próprio usuário.
-- Dados do usuário (favoritos, progresso) hoje ficam em `localStorage` (`user-data-v1`) — será migrado para catálogo persistente na v0.2.
+- Steam lida dos arquivos locais; APIs web só com chave do próprio usuário, guardada com `safeStorage`.
+- Dados do usuário ficam em `userData/catalog.json` (o `localStorage` antigo é migrado uma única vez).
 
 ## Convenções
 - Textos da UI em pt-BR.
