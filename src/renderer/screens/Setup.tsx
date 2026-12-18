@@ -4,6 +4,7 @@ import type { Avatar, LibraryPayload } from '../../shared/types';
 import { AvatarImage } from '../components/Header';
 import { hoverFocus, type ToastMsg } from '../components/ui';
 import { enterScreen, focusByKey } from '../lib/nav';
+import { motionEnabled, motionKey } from '../lib/homeMotion';
 import { sfx } from '../lib/sound';
 
 const steps = ['avatar', 'accounts', 'play'] as const;
@@ -140,6 +141,7 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
 }
 
 function HomePreferences({ sections, changeSections, toast }: Pick<Props, 'sections' | 'changeSections' | 'toast'>) {
+  const [motion, setMotion] = useState(motionEnabled);
   async function edit(index: number, direction: -1 | 0 | 1) {
     const next = [...sections];
     const other = index + direction;
@@ -174,6 +176,13 @@ function HomePreferences({ sections, changeSections, toast }: Pick<Props, 'secti
           ))}
         </div>
       ))}
+      <button data-nav data-nav-key="home-motion" className="setup-line" role="switch" aria-checked={motion}
+        onMouseEnter={hoverFocus} onClick={() => {
+          localStorage.setItem(motionKey, motion ? 'off' : 'on');
+          setMotion(!motion);
+        }}>
+        Animar fundo do Início após 2 s <i />
+      </button>
     </div>
   );
 }

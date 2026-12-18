@@ -3,6 +3,8 @@ import { sectionNames, type HomeSection, type SectionId } from '../../shared/pre
 import { useUserData } from '../lib/store';
 import type { Game } from '../../shared/types';
 import type { Folder } from '../../shared/collections';
+import { Roulette } from '../components/Roulette';
+import { useHomeMotion } from '../lib/homeMotion';
 import { FolderCard } from '../components/Folders';
 import { Backdrop, GameCard, GameLogo, hoverFocus } from '../components/ui';
 import { byRecent, hasPlayed, lastPlayed, playtime, size } from '../lib/format';
@@ -15,6 +17,7 @@ export function Home({
   games,
   sections,
   runningId,
+  launching,
   onOpen,
   onPlay,
   onLibrary,
@@ -26,6 +29,7 @@ export function Home({
   games: Game[];
   sections: HomeSection[];
   runningId: number;
+  launching: boolean;
   onOpen: (g: Game) => void;
   onPlay: (g: Game) => void;
   onLibrary: () => void;
@@ -47,6 +51,8 @@ export function Home({
 
   const [focused, setFocused] = useState<{ id?: string }>({});
   const hero = games.find((g) => g.id === focused.id) ?? rows[0]?.games[0] ?? games[0];
+  const [roulette, setRoulette] = useState(false);
+  const idle = useHomeMotion(hero?.id, roulette || launching);
   const target = (index: number) => {
     const row = rows[index];
     if (!row) return undefined;
@@ -100,7 +106,8 @@ export function Home({
   );
 
   return (
-    <div className="screen home">
+    <div className={'screen home' + (idle ? ' home-idle' : '')}>
+      {roulette && <Roulette games={games} close={() => setRoulette(false)} open={onOpen} />}
       <Backdrop game={hero} />
 
       <section className="hero" key={hero.id}>
@@ -110,7 +117,7 @@ export function Home({
             className={`btn-play${isRunning ? ' is-running' : ''}`}
             data-nav
             data-nav-group="hero"
-            data-nav-key="home-play"
+            data-nav-key="home-play" data-nav-right="home-wheel"
             data-nav-up="tab-home"
             data-nav-down={target(0) ?? 'home-all'}
             onClick={() => onPlay(hero)}
@@ -118,6 +125,15 @@ export function Home({
           >
             <PlayIcon />
             {isRunning ? 'JOGANDO' : hero.installed ? 'JOGAR' : 'INSTALAR'}
+          </button>
+          <button className="btn-ghost wheel-launch" data-nav data-nav-key="home-wheel" data-nav-group="hero"
+            data-nav-left="home-play" data-nav-up="tab-home" data-nav-down={target(0) ?? 'home-all'}
+            onMouseEnter={hoverFocus} onClick={() => setRoulette(true)}>
+            <svg width="1.35em" height="1.35em" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3-1 4.5-3M14 9c1.5-2 2.5-3 4-3h3m-3-3 3 3-3 3" />
+            </svg>
+            O que jogar hoje?
           </button>
           <div className="hero-stat">
             <span>Tempo jogado</span>

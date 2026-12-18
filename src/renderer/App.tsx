@@ -272,6 +272,12 @@ export function App() {
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
         if (['home', 'home-move', 'library', 'game', 'retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
+        if (['home-wheel', 'wheel-installed', 'wheel-never', 'wheel-draw', 'wheel-open', 'wheel-close'].includes(step)) {
+          const button = document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`);
+          button?.focus();
+          button?.click();
+        }
+        if (step === 'home-idle') move('right');
         if (step === 'home-move') {
           move('right');
           move('right');
@@ -370,7 +376,7 @@ export function App() {
     ];
   } else {
     screen = (
-      <Home
+      <Home launching={!!launching}
         pinned={folders.filter(f => data.pinned.includes(f.id))} openFolder={openFolder}
         sections={sections}
         key="home"
