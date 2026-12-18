@@ -2,6 +2,13 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
+  captures: id => ipcRenderer.invoke('captures:list', id),
+  openCaptures: id => ipcRenderer.invoke('captures:open', id),
+  removeCapture: (id, file) => ipcRenderer.invoke('captures:remove', id, file),
+  chooseCapturesDir: () => ipcRenderer.invoke('captures:chooseDir'),
+  resetCapturesDir: () => ipcRenderer.invoke('captures:resetDir'),
+  capturesBase: () => ipcRenderer.invoke('captures:base'),
+  saveSettings: (patch, migrate) => ipcRenderer.invoke('settings:save', patch, migrate),
   backlog: id => ipcRenderer.invoke('backlog:get', id),
   saveJournal: (id, data) => ipcRenderer.invoke('backlog:save', id, data),
   openGuide: (id, index) => ipcRenderer.invoke('backlog:open', id, index),

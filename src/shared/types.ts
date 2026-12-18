@@ -3,6 +3,7 @@ import type { Artwork, ArtType, ArtOptions } from './artwork';
 import type { Organization } from './organization';
 import type { Collections } from './collections';
 import type { HomeSection } from './preferences';
+import type { Settings, SoundPack } from './settings';
 
 export type GameSource = 'steam';
 
@@ -58,7 +59,7 @@ export interface UserData {
 
 export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile' | 'steamId64'>;
 
-export type Avatar = 'steam' | 'planet' | 'bolt';
+export type Avatar = 'steam' | 'planet' | 'bolt' | 'custom';
 
 export interface CatalogSnapshot {
   artwork: Record<string, Artwork>;
@@ -72,6 +73,10 @@ export interface CatalogSnapshot {
   userData: UserData;
   migrated: boolean;
   readOnly: boolean;
+  settings: Settings;
+  /** pasta-base das capturas escolhida pelo usuário (só exibição) */
+  capturesDir: string | null;
+  soundPacks: SoundPack[];
 }
 
 export interface Achievement {
@@ -85,7 +90,16 @@ export type AchievementResult =
   | { status: 'ok'; items: Achievement[]; stale?: boolean }
   | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
 
+export interface CaptureItem { file: string; time: number }
+
 export interface LauncherApi {
+  captures(appId: number): Promise<CaptureItem[]>;
+  openCaptures(appId: number): Promise<void>;
+  removeCapture(appId: number, file: string): Promise<void>;
+  chooseCapturesDir(): Promise<string | null>;
+  resetCapturesDir(): Promise<null>;
+  capturesBase(): Promise<string>;
+  saveSettings(patch: Partial<Settings>, migrate?: boolean): Promise<Settings>;
   backlog(appId: number): Promise<Backlog>;
   saveJournal(appId: number, data: Journal): Promise<Backlog>;
   openGuide(appId: number, index: number): Promise<void>;

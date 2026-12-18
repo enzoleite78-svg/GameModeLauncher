@@ -9,6 +9,16 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { isUserData } from '../shared/userData';
+import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
+
+const AVATAR_FILE = /^avatar-[a-z0-9]{8}\.(png|jpg|webp|gif)$/;
+
+function validPacks(value: unknown): value is SoundPack[] {
+  return Array.isArray(value) && value.length <= 20 && value.every(p => p && packId(p.id) && p.id.startsWith('user-') &&
+    typeof p.name === 'string' && p.name.length > 0 && p.name.length <= 60 &&
+    Array.isArray(p.sounds) && p.sounds.every((s: unknown) => (packSounds as readonly unknown[]).includes(s))) &&
+    new Set(value.map(p => p.id)).size === value.length;
+}
 
 interface Catalog {
   version: 1;
@@ -19,6 +29,11 @@ interface Catalog {
   fullscreen?: boolean;
   onboardingDone?: boolean;
   avatar?: Avatar;
+  settings?: Partial<Settings>;
+  prefsMigrated?: boolean;
+  capturesDir?: string;
+  customAvatar?: string;
+  soundPacks?: SoundPack[];
   encryptedSteamKey?: string;
   encryptedGridKey?: string;
   selections?: Selections;
@@ -48,6 +63,11 @@ async function read(file: string): Promise<Catalog | null> {
         (data.selections !== undefined && !validSelections(data.selections)) ||
         (data.encryptedGridKey !== undefined && typeof data.encryptedGridKey !== 'string') || (data.organization !== undefined && !validOrganization(data.organization)) ||
         (data.collections !== undefined && !validCollections(data.collections)) ||
+        (data.settings !== undefined && !validSettingsPatch(data.settings)) ||
+        (data.prefsMigrated !== undefined && typeof data.prefsMigrated !== 'boolean') ||
+        (data.capturesDir !== undefined && (typeof data.capturesDir !== 'string' || !path.isAbsolute(data.capturesDir))) ||
+        (data.customAvatar !== undefined && (typeof data.customAvatar !== 'string' || !AVATAR_FILE.test(data.customAvatar))) ||
+        (data.soundPacks !== undefined && !validPacks(data.soundPacks)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     return data;
@@ -92,8 +112,66 @@ export class CatalogStore {
       homeMotion: this.data.homeMotion,
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
-      avatar: avatar === 'planet' || avatar === 'bolt' ? avatar : 'steam',
+      avatar: avatar === 'planet' || avatar === 'bolt' || (avatar === 'custom' && this.data.customAvatar) ? avatar : 'steam',
+      settings: this.settings,
+      capturesDir: this.data.capturesDir ?? null,
+      soundPacks: this.data.soundPacks ?? [],
     };
+  }
+
+  get settings(): Settings {
+    return normalizeSettings(this.data.settings);
+  }
+
+  get capturesDir() {
+    return this.data.capturesDir;
+  }
+
+  get customAvatar() {
+    return this.data.customAvatar;
+  }
+
+  get soundPacks() {
+    return this.data.soundPacks ?? [];
+  }
+
+  /** Grava só os campos enviados. Com migrate, aplica uma única vez (preferências antigas do localStorage). */
+  async saveSettings(patch: Partial<Settings>, migrate = false) {
+    if (!validSettingsPatch(patch) || typeof migrate !== 'boolean') throw new Error('Preferência inválida.');
+    const clean = { ...patch };
+    await this.update(current => migrate && current.prefsMigrated ? current
+      : { ...current, prefsMigrated: current.prefsMigrated || migrate, settings: { ...current.settings, ...clean } });
+    return this.settings;
+  }
+
+  async saveCapturesDir(dir: string | null) {
+    if (dir !== null && (typeof dir !== 'string' || !path.isAbsolute(dir))) throw new Error('Pasta inválida.');
+    return this.update(current => {
+      const next = { ...current };
+      if (dir) next.capturesDir = dir; else delete next.capturesDir;
+      return next;
+    });
+  }
+
+  async saveCustomAvatar(file: string) {
+    if (!AVATAR_FILE.test(file)) throw new Error('Avatar inválido.');
+    return this.update(current => ({ ...current, customAvatar: file, avatar: 'custom' }));
+  }
+
+  async saveAvatar(avatar: Avatar) {
+    if (!['steam', 'planet', 'bolt', 'custom'].includes(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
+    return this.update(current => ({ ...current, avatar }));
+  }
+
+  async saveSoundPacks(packs: SoundPack[]) {
+    if (!validPacks(packs)) throw new Error('Pacotes inválidos.');
+    const soundPacks = packs.map(p => ({ id: p.id, name: p.name, sounds: [...p.sounds] }));
+    return this.update(current => {
+      const settings = { ...current.settings };
+      if (settings.soundPack && !Object.hasOwn({ default: 1, arcade: 1, soft: 1 }, settings.soundPack) &&
+          !soundPacks.some(p => p.id === settings.soundPack)) settings.soundPack = 'default';
+      return { ...current, soundPacks, settings };
+    });
   }
 
   get fullscreen() {
@@ -132,7 +210,7 @@ export class CatalogStore {
   }
 
   completeOnboarding(avatar: Avatar) {
-    if (avatar !== 'steam' && avatar !== 'planet' && avatar !== 'bolt') throw new Error('Avatar inválido');
+    if (!['steam', 'planet', 'bolt', 'custom'].includes(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
     return this.update((current) => ({ ...current, avatar, onboardingDone: true }));
   }
 

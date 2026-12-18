@@ -1,0 +1,111 @@
+// Preferências da v0.4 (acessibilidade, fluidez, OLED, áudio, haptics, aba Detalhes).
+// Validadas aqui e no processo principal; a interface só aplica após a gravação confirmada.
+
+export const options = {
+  textScale: [100, 115, 130],
+  repeat: ['slow', 'normal', 'fast'],
+  fluidity: ['eco', 'balanced', 'performance'],
+  dimAfter: [0, 2, 5, 10],
+  restAfter: [0, 15, 30],
+  focusGlow: ['low', 'normal', 'high'],
+  glass: ['low', 'normal', 'high'],
+  volume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+  hapticStrength: ['low', 'normal', 'high'],
+} as const;
+
+type Choice<K extends keyof typeof options> = (typeof options)[K][number];
+
+export interface Settings {
+  textScale: Choice<'textScale'>;
+  contrast: boolean;
+  reduceMotion: boolean;
+  repeat: Choice<'repeat'>;
+  fluidity: Choice<'fluidity'>;
+  trailerAutoplay: boolean;
+  dimAfter: Choice<'dimAfter'>;
+  restAfter: Choice<'restAfter'>;
+  hideClock: boolean;
+  hideHints: boolean;
+  focusGlow: Choice<'focusGlow'>;
+  glass: Choice<'glass'>;
+  pixelShift: boolean;
+  sound: boolean;
+  volume: Choice<'volume'>;
+  soundPack: string;
+  haptics: boolean;
+  hapticStrength: Choice<'hapticStrength'>;
+  detailsURL: string | null;
+}
+
+export const defaultSettings: Settings = {
+  textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
+  fluidity: 'balanced', trailerAutoplay: true,
+  dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
+  sound: true, volume: 70, soundPack: 'default', haptics: false, hapticStrength: 'normal',
+  detailsURL: null,
+};
+
+export const builtinPacks = { default: 'Padrão', arcade: 'Fliperama', soft: 'Suave' } as const;
+export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture', 'mode'] as const;
+export type PackSound = (typeof packSounds)[number];
+export interface SoundPack { id: string; name: string; sounds: PackSound[] }
+
+const booleans = ['contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
+
+/** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
+export function detailsURL(value: unknown): string | null {
+  if (typeof value !== 'string' || value.length > 2048) return null;
+  try {
+    const url = new URL(value.trim());
+    if (url.protocol !== 'https:' || url.username || url.password || !url.hostname) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+export function packId(value: unknown): value is string {
+  return typeof value === 'string' && (Object.hasOwn(builtinPacks, value) || /^user-[a-z0-9]{8}$/.test(value));
+}
+
+function validValue(key: string, value: unknown) {
+  if ((booleans as readonly string[]).includes(key)) return typeof value === 'boolean';
+  if (Object.hasOwn(options, key)) return (options[key as keyof typeof options] as readonly unknown[]).includes(value);
+  if (key === 'soundPack') return packId(value);
+  if (key === 'detailsURL') return value === null || detailsURL(value) === value;
+  return false;
+}
+
+export function validSettingsPatch(value: unknown): value is Partial<Settings> {
+  return !!value && typeof value === 'object' && !Array.isArray(value) &&
+    Object.entries(value).every(([key, v]) => Object.hasOwn(defaultSettings, key) && validValue(key, v));
+}
+
+/** Completa com os padrões e descarta campos inválidos (catálogos antigos ou editados à mão). */
+export function normalizeSettings(value: unknown): Settings {
+  const result = { ...defaultSettings };
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [key, v] of Object.entries(value)) {
+      if (Object.hasOwn(defaultSettings, key) && validValue(key, v)) (result as Record<string, unknown>)[key] = v;
+    }
+  }
+  return result;
+}
+
+const RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/** Nome de pasta seguro para o Windows. */
+export function folderName(name: string, appId: number) {
+  const clean = [...name.normalize('NFC')].filter(c => c.charCodeAt(0) >= 32 && !'<>:"/\\|?*™®©'.includes(c)).join('')
+    .replace(/\s+/g, ' ').trim().slice(0, 80).replace(/[. ]+$/, '');
+  return !clean || RESERVED.test(clean) ? `Jogo ${appId}` : clean;
+}
+
+export function captureFile(name: unknown): name is string {
+  return typeof name === 'string' && name.length <= 120 && /^[\w\- ().]+\.(png|jpe?g)$/i.test(name) && !name.startsWith('.');
+}
+
+export function captureName(date: Date) {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}_${p(date.getHours())}-${p(date.getMinutes())}-${p(date.getSeconds())}`;
+}

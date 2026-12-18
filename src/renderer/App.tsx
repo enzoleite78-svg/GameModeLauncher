@@ -314,6 +314,8 @@ export function App() {
           if (st.current.games[0]?.id.startsWith('capture:'))
             document.querySelector<HTMLElement>(`[data-nav-key="${key}"]`)?.click();
         }
+        if (step === 'gallery') document.querySelector<HTMLElement>('[data-nav-key="capture-0"]')?.focus();
+        if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
         if (step === 'retro') setMode('retro');
         // ex.: "move-down-right" → baixo, direita

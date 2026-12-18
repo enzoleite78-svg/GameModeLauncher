@@ -193,6 +193,38 @@ function HomePreferences({ motion, changeMotion, sections, changeSections, toast
   );
 }
 
+function CaptureFolder({ toast }: Pick<Props, 'toast'>) {
+  const [base, setBase] = useState<string>();
+  const [custom, setCustom] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const load = () => window.api.capturesBase().then(setBase).catch(() => setBase(''));
+  useEffect(() => {
+    void load();
+    void window.api.getCatalog().then(s => setCustom(!!s.capturesDir)).catch(() => {});
+  }, []);
+  async function run(reset: boolean) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const dir = reset ? await window.api.resetCapturesDir() : await window.api.chooseCapturesDir();
+      setCustom(!!dir);
+      await load();
+      if (reset) toast('Capturas voltaram para a pasta Imagens.', 'ok');
+    } catch {
+      toast('Não foi possível trocar a pasta das capturas.', 'warn');
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="capture-folder">
+      <button className="setup-line" data-nav disabled={catalogReadOnly} data-nav-key="captures-dir" onMouseEnter={hoverFocus} onClick={() => run(false)}>
+        Pasta das capturas (F11) <span title={base}>{base ? base : '—'}</span>
+      </button>
+      {custom && <button className="setup-line" data-nav disabled={catalogReadOnly} data-nav-key="captures-reset" onMouseEnter={hoverFocus}
+        onClick={() => run(true)}>Voltar para a pasta Imagens</button>}
+    </div>
+  );
+}
+
 function CacheSettings({ toast }: Pick<Props, 'toast'>) {
   const [bytes, setBytes] = useState<number>();
   const [busy, setBusy] = useState(false);
@@ -258,6 +290,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <h2>Geral</h2>
             <Preferences library={library} update={update} toast={toast} />
             <CacheSettings toast={toast} />
+            <CaptureFolder toast={toast} />
           </div>
           <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
         </div>}

@@ -8,6 +8,7 @@ import { GameEditor } from '../components/Organization';
 import { Membership } from '../components/Folders';
 import { Achievements } from '../components/Achievements';
 import { Trailer } from '../components/Trailer';
+import { Gallery } from '../components/Gallery';
 import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
 import { DEFAULT_GLOW, extractColor, getColor, invalidateColor } from '../lib/color';
 import { img, lastPlayed, playtime, size } from '../lib/format';
@@ -156,10 +157,7 @@ export function GamePage({
         </div>
         <PersonalPanel key={game.id} appId={game.appId} />
         <Achievements id={game.appId} onSettings={onSettings} />
-        <div className="panel glass soon">
-          <h2>Capturas de tela</h2>
-          <p>Com F11 durante o jogo, cada captura vai para a pasta deste jogo e aparece aqui.</p>
-        </div>
+        <Gallery appId={game.appId} onToast={onToast} />
       </section>
     </div>
   );

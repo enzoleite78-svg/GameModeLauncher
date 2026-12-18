@@ -2,7 +2,8 @@ import { mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { validCaptureStep, captureLibrary, captureGridSource } from './captureLibrary';
-import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
+import { Captures } from './captures';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -51,6 +52,21 @@ let catalog: CatalogStore;
 let steamId64: string | null = simulated ? '76561197960265729' : null;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
+let captures: Captures;
+
+// F11 global só enquanto um jogo confirmado estiver rodando; dentro do launcher não captura.
+let shortcutApp = 0;
+function armCapture(appId: number) {
+  if (captureDir || shortcutApp === appId) return;
+  disarmCapture();
+  try {
+    if (globalShortcut.register('F11', () => { if (!win?.isFocused()) void captures.capture(appId); })) shortcutApp = appId;
+  } catch { /* atalho em uso por outro programa */ }
+}
+function disarmCapture() {
+  if (shortcutApp) globalShortcut.unregister('F11');
+  shortcutApp = 0;
+}
 
 function refreshLibrary() {
   return refreshing ??= scanLibrary().finally(() => { refreshing = undefined; });
@@ -164,6 +180,8 @@ async function finishSession(partial = false) {
 }
 
 function sendState(s: GameState) {
+  if (s.phase === 'running') armCapture(s.appId);
+  else if (s.phase === 'stopped' && s.appId === shortcutApp) disarmCapture();
   win?.webContents.send('game:state', s);
 }
 
@@ -348,7 +366,13 @@ async function start() {
     const root = await discovery;
     if (root) setPlayer((await currentUser(root))?.steamId64 ?? null);
   }
+  captures = new Captures(catalog, path.join(app.getPath('userData'), 'capthumbs'),
+    id => (simulated?.library ?? catalog.snapshot().library)?.games.find(g => g.appId === id)?.name,
+    () => ({ on: catalog.settings.sound, volume: catalog.settings.volume }));
+  if (captureDir && process.env.CAPTURE_REAL !== '1') await seedCaptures(captures);
   protocol.handle('gameimg', async (req) => {
+    const shot = await captures.serve(new URL(req.url));
+    if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
     return await grid.handle(req) ?? images.handle(req);
@@ -380,6 +404,30 @@ async function start() {
     try { await shell.openExternal(url); }
     catch { throw new Error('Não foi possível abrir o guia.'); }
   });
+  const appIdOf = (id: unknown) => {
+    if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('Jogo inválido.');
+    return id;
+  };
+  handle('captures:list', (_, id) => captures.list(appIdOf(id)));
+  handle('captures:open', (_, id) => {
+    if (captureDir) throw new Error('Indisponível na captura.');
+    return captures.openFolder(appIdOf(id));
+  });
+  handle('captures:remove', (_, id, file) => captures.remove(appIdOf(id), file));
+  handle('captures:chooseDir', async () => {
+    if (!win || captureDir) throw new Error('Indisponível.');
+    const result = await dialog.showOpenDialog(win, { title: 'Pasta das capturas', defaultPath: captures.base(),
+      properties: ['openDirectory', 'createDirectory'] });
+    if (result.canceled || !result.filePaths[0]) return catalog.capturesDir ?? null;
+    await catalog.saveCapturesDir(result.filePaths[0]);
+    return catalog.capturesDir ?? null;
+  });
+  handle('captures:resetDir', async () => {
+    await catalog.saveCapturesDir(null);
+    return null;
+  });
+  handle('captures:base', () => captures.base());
+  handle('settings:save', (_, patch, migrate) => catalog.saveSettings(patch, migrate === true));
   handle('game:trailer', (_, id) => details.trailer(id));
   handle('catalog:get', () => {
     const snapshot = catalog.snapshot();
@@ -446,4 +494,32 @@ app.on('before-quit', (event) => {
   });
 });
 
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  captures?.dispose();
+});
+
 app.on('window-all-closed', () => app.quit());
+
+/** Modo captura: capturas de exemplo no perfil temporário para a galeria aparecer nas imagens. */
+async function seedCaptures(service: Captures) {
+  const { nativeImage } = await import('electron');
+  await catalog.saveCapturesDir(path.join(app.getPath('userData'), 'Imagens'));
+  const games = (simulated?.library ?? await refreshLibrary())?.games ?? [];
+  const recent = [...games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+  if (!recent) return;
+  const dir = service.dir(recent.appId);
+  await fs.mkdir(dir, { recursive: true });
+  const w = 320, h = 180;
+  for (const [i, [r, g, b]] of [[40, 90, 200], [200, 80, 60], [60, 160, 110], [150, 70, 190]].entries()) {
+    const px = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4, t = x / w, s = y / h;
+      px[o] = Math.round(b * (1 - s) + 20 * s); px[o + 1] = Math.round(g * t + 30); px[o + 2] = Math.round(r * (1 - t) + 40 * s); px[o + 3] = 255;
+    }
+    const file = path.join(dir, `2026-12-1${i}_20-1${i}-00.png`);
+    await fs.writeFile(file, nativeImage.createFromBitmap(px, { width: w, height: h }).toPNG());
+    const when = new Date(Date.now() - (i + 1) * 86400000);
+    await fs.utimes(file, when, when);
+  }
+}
