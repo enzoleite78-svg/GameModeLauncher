@@ -43,6 +43,8 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Configurações "Consoles, Emuladores e Jogos": várias pastas por console e emulador padrão/alternativo, com os estados Não configurado / Configurado / Caminho não encontrado / Pronto (4.17).
 - Scanner inicial e incremental, monitoramento de pastas e "Escanear agora" (4.17).
 - Estante estilo BoxShelf com caixas no plástico e área própria por console (identidade por console) (4.17).
+- **Estante = o Museu do BoxShelf adaptado** (`renderer/museum.js`, three.js, GPL-3.0, com crédito): estante de madeira com uma prateleira por console, jogos de lombada, placa com nome e contagem, zoom na prateleira, caixa que sai e vira de frente com a ficha do jogo.
+- **Consoles 3D próprios** no lugar do console genérico do Museu: `retro3d/consoleModels.js` (26 modelos procedurais sem logos — PS1 ao PS5, PSP, Vita, Xbox ao Series X/S, NES ao Switch 2, Game Boy ao 3DS). Galeria de conferência em `retro3d/gallery.html`.
 - Lançamento via emulador com retorno ao launcher.
 - Ports e Recomps: seção própria, sempre no Retrô, nunca no PC (4.17).
 

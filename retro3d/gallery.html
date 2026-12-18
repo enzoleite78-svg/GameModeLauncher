@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Galeria de consoles 3D</title>
+<style>
+  html,body{margin:0;height:100%;background:#0b0b10;color:#eee;font:14px Inter,system-ui,sans-serif;overflow:hidden}
+  #ui{position:absolute;left:16px;top:16px;bottom:16px;width:210px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+  #ui h1{font-size:13px;letter-spacing:.18em;color:#c9a86a;margin:0 0 8px}
+  #ui h2{font-size:11px;letter-spacing:.16em;color:#888;margin:10px 0 2px}
+  #ui button{all:unset;cursor:pointer;padding:5px 10px;border-radius:6px;color:#ccc}
+  #ui button:hover,#ui button.on{background:#2a2a35;color:#fff}
+  #name{position:absolute;left:0;right:0;bottom:28px;text-align:center;font-size:28px;font-weight:700}
+</style>
+</head>
+<body>
+<div id="ui"><h1>CONSOLES 3D</h1></div>
+<div id="name"></div>
+<script src="consoleModels.js"></script>
+<script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.170.0/build/three.module.js","three/addons/":"https://unpkg.com/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(devicePixelRatio); renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.toneMapping = THREE.ACESFilmicToneMapping;
+document.body.prepend(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color('#14131a');
+const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(), .04).texture;
+const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, .01, 20);
+const controls = new OrbitControls(camera, renderer.domElement); controls.enableDamping = true;
+const key = new THREE.DirectionalLight('#fff4e0', 2.2); key.position.set(.6, 1.2, 1); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -.5, right: .5, top: .5, bottom: -.5 }); scene.add(key);
+// prateleira de madeira
+const wood = new THREE.MeshStandardMaterial({ color: '#4a2f1c', roughness: .7 });
+const shelf = new THREE.Mesh(new THREE.BoxGeometry(1.4, .03, .5), wood); shelf.position.y = -.015; shelf.receiveShadow = true; scene.add(shelf);
+const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, .6, .02), new THREE.MeshStandardMaterial({ color: '#211611', roughness: .9 })); back.position.set(0, .3, -.26); scene.add(back);
+
+let cur = null;
+const ui = document.getElementById('ui'), btns = {};
+function show(id) {
+  if (cur) scene.remove(cur);
+  cur = ConsoleModels.build(id, THREE, RoundedBoxGeometry); scene.add(cur);
+  const s = cur.userData.size, r = Math.max(s.x, s.y, s.z);
+  controls.target.set(0, s.y / 2, 0);
+  camera.position.set(r * .9, s.y / 2 + r * .55, r * 1.6);
+  document.getElementById('name').textContent = cur.userData.info.name;
+  Object.values(btns).forEach(b => b.classList.remove('on')); btns[id].classList.add('on');
+  history.replaceState(null, '', '#' + id);
+}
+let maker = '';
+for (const c of ConsoleModels.LIST) {
+  if (c.maker !== maker) { maker = c.maker; ui.insertAdjacentHTML('beforeend', `<h2>${maker.toUpperCase()}</h2>`); }
+  const b = document.createElement('button'); b.textContent = c.name; b.onclick = () => show(c.id); ui.append(b); btns[c.id] = b;
+}
+show(location.hash.slice(1) || 'ps1');
+window.show = show;
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+</script>
+</body>
+</html>
