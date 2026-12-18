@@ -2,6 +2,8 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
+  achievements: (id, refresh) => ipcRenderer.invoke('game:achievements', id, refresh),
+  trailer: (id) => ipcRenderer.invoke('game:trailer', id),
   getCatalog: () => ipcRenderer.invoke('catalog:get'),
   saveUser: (data, migrate) => ipcRenderer.invoke('catalog:saveUser', data, migrate),
   refreshLibrary: () => ipcRenderer.invoke('library:refresh'),

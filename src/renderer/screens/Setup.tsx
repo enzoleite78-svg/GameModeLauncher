@@ -83,6 +83,7 @@ function SteamKey({ toast, next }: Pick<Props, 'toast'> & { next?: () => void })
 }
 
 function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update' | 'toast'>) {
+  const [autoplay, setAutoplay] = useState(() => localStorage.getItem('trailer-autoplay') !== 'off');
   const [sound, setSound] = useState(sfx.enabled);
   const [full, setFull] = useState(false);
   const [scanning, setScanning] = useState(false);
@@ -116,6 +117,13 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
         onMouseEnter={hoverFocus} onClick={() => void window.api.toggleFullscreen().then(setFull)
           .catch(() => toast('Não foi possível alternar a tela cheia.', 'warn'))}>
         Tela cheia <i />
+      </button>
+      <button data-nav data-nav-key="autoplay" className="setup-line" role="switch" aria-checked={autoplay}
+        onMouseEnter={hoverFocus} onClick={() => {
+          localStorage.setItem('trailer-autoplay', autoplay ? 'off' : 'on');
+          setAutoplay(!autoplay);
+        }}>
+        Reproduzir trailers automaticamente <i />
       </button>
       <button data-nav data-nav-key="rescan" data-nav-down="steam-input" className="setup-line"
         onMouseEnter={hoverFocus} onClick={scan}>

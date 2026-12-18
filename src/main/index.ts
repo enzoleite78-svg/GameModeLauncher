@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload } from '../shared/types';
 import { saveSteamKey, steamKeySuffix } from './steamKey';
+import { GameDetails } from './details';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { findSteamPath, getRunningAppId, scanSteam } from './steam';
@@ -23,6 +24,7 @@ let win: BrowserWindow | null = null;
 let discovery: Promise<string | null> | undefined;
 let avatarPath: string | null = null;
 let catalog: CatalogStore;
+let steamId64: string | null = null;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
 
@@ -40,6 +42,7 @@ async function scanLibrary(): Promise<LibraryPayload> {
     if (!steamPath) return { ...saved, steamFound: false, runningAppId: 0 };
 
     const scan = await scanSteam(steamPath);
+    steamId64 = scan.steamId64;
     avatarPath = scan.avatarPath;
     const runningAppId = await getRunningAppId();
     if (runningAppId && !watchTimer && !captureDir) watchGame(runningAppId, true);
@@ -183,6 +186,12 @@ app.whenReady().then(async () => {
     return images.handle(req);
   });
 
+  const details = new GameDetails(app.getPath('userData'), catalog);
+  ipcMain.handle('game:achievements', async (_, id, refresh) => {
+    if (!steamId64 && refreshing) await refreshing;
+    return details.achievements(id, steamId64, refresh === true);
+  });
+  ipcMain.handle('game:trailer', (_, id) => details.trailer(id));
   ipcMain.handle('catalog:get', () => catalog.snapshot());
   ipcMain.handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
   ipcMain.handle('library:refresh', refreshLibrary);

@@ -56,7 +56,20 @@ export interface CatalogSnapshot {
   readOnly: boolean;
 }
 
+export interface Achievement {
+  name: string;
+  description: string;
+  unlocked: boolean;
+  icon: string | null;
+}
+
+export type AchievementResult =
+  | { status: 'ok'; items: Achievement[]; stale?: boolean }
+  | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
+
 export interface LauncherApi {
+  achievements(appId: number, refresh?: boolean): Promise<AchievementResult>;
+  trailer(appId: number): Promise<string | null>;
   getCatalog(): Promise<CatalogSnapshot>;
   saveUser(data: UserData, migrate?: boolean): Promise<void>;
   refreshLibrary(): Promise<LibraryPayload>;

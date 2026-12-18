@@ -210,6 +210,7 @@ export function App() {
           setTab('home');
           setTimeout(() => openGame(recent), 50);
         }
+        if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
         if (step === 'retro') setMode('retro');
         // ex.: "move-down-right" → baixo, direita
         if (step.startsWith('move-')) step.slice(5).split('-').forEach((d) => move(d as 'up'));
@@ -255,6 +256,7 @@ export function App() {
         game={current}
         runningId={runningId}
         onPlay={play}
+        onSettings={() => setPanel('settings')}
         onSteam={(g) => void api.openInSteam(g.appId)}
         onToast={toast}
       />

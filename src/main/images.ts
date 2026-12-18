@@ -48,7 +48,12 @@ export class ImageService {
     const parts = url.pathname.split('/').filter(Boolean);
     let file: string | null = null;
 
-    if (url.host === 'avatar') {
+    if (url.host === 'achievement' && parts.length === 2) {
+      const [id, name] = parts;
+      if (/^[1-9]\d{0,9}$/.test(id) && /^[\w-]{1,128}\.jpg$/i.test(name)) {
+        file = await this.achievement(id, name);
+      }
+    } else if (url.host === 'avatar') {
       file = this.getAvatarPath();
     } else if (url.host === 'steam' && parts.length === 2) {
       const appId = Number(parts[0]);
@@ -65,6 +70,22 @@ export class ImageService {
         'cache-control': 'max-age=86400',
       },
     });
+  }
+
+  private async achievement(id: string, name: string) {
+    const file = path.join(this.cacheDir, 'achievements', id, name);
+    if (await exists(file)) return file;
+    try {
+      const url = `https://shared.fastly.steamstatic.com/community_assets/images/apps/${id}/${name}`;
+      const res = await net.fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+      if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) return null;
+      const bytes = Buffer.from(await res.arrayBuffer());
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await fs.writeFile(file, bytes);
+      return file;
+    } catch {
+      return null;
+    }
   }
 
   private resolve(appId: number, kind: ArtKind): Promise<string | null> {

@@ -1,5 +1,7 @@
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Game } from '../../shared/types';
+import { Achievements } from '../components/Achievements';
+import { Trailer } from '../components/Trailer';
 import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
 import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
 import { img, lastPlayed, playtime, size } from '../lib/format';
@@ -11,12 +13,14 @@ export function GamePage({
   game,
   runningId,
   onPlay,
+  onSettings,
   onSteam,
   onToast,
 }: {
   game: Game;
   runningId: number;
   onPlay: (g: Game) => void;
+  onSettings: () => void;
   onSteam: (g: Game) => void;
   onToast: (t: string) => void;
 }) {
@@ -73,6 +77,8 @@ export function GamePage({
               data-nav
               data-nav-group="gp-actions"
               data-nav-key="game-steam"
+              data-nav-right="trailer-play"
+              data-nav-down="achievement-0"
               onClick={() => onSteam(game)}
               onMouseEnter={hoverFocus}
             >
@@ -88,6 +94,7 @@ export function GamePage({
           </div>
         </div>
 
+        {!isRunning && <Trailer game={game} />}
         <div className="gp-cover">
           <img
             src={img(game, 'capsule')}
@@ -118,10 +125,7 @@ export function GamePage({
             ))}
           </div>
         </div>
-        <div className="panel glass soon">
-          <h2>Conquistas</h2>
-          <p>Lista completa com ícones e progresso: chega quando conectarmos sua chave da API da Steam nas Configurações.</p>
-        </div>
+        <Achievements id={game.appId} onSettings={onSettings} />
         <div className="panel glass soon">
           <h2>Capturas de tela</h2>
           <p>Com F11 durante o jogo, cada captura vai para a pasta deste jogo e aparece aqui.</p>
