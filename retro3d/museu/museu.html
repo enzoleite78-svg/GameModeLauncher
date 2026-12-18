@@ -12,6 +12,8 @@
 <head>
 <meta charset="utf-8">
 <title>Museu Retrô — protótipo</title>
+<meta name="claude:search" content="Protótipo de uma estante 3D de jogos retrô em estilo museu: uma prateleira de madeira por console, com o console em 3D, caixas de jogos de exemplo e uma placa com o nome. Navegue pelas prateleiras com setas, controle ou botões na tela, pegue as caixas e troque a iluminação.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   @font-face { font-family: Lexend; font-weight: 400; src: url(boxshelf/fonts/lexend-latin-400-normal.woff2) format('woff2'); }
   @font-face { font-family: Lexend; font-weight: 500; src: url(boxshelf/fonts/lexend-latin-500-normal.woff2) format('woff2'); }
@@ -22,12 +24,23 @@
   #hud { position: fixed; left: 32px; bottom: 26px; font-size: 15px; opacity: .85; pointer-events: none; text-shadow: 0 1px 4px #000; }
   #hud b { font-weight: 600; }
   #sel { position: fixed; left: 32px; top: 26px; font-size: 22px; font-weight: 600; text-shadow: 0 2px 8px #000; pointer-events: none; }
+  #pad { position: fixed; right: 18px; bottom: 18px; display: grid; grid-template-columns: repeat(3, 52px); grid-template-rows: repeat(2, 52px); gap: 8px; }
+  #pad button, #acts button { width: 52px; height: 52px; border-radius: 14px; border: 1px solid #ffffff2e; background: #0b0e16cc; color: #f3f5fa; font: 600 18px Lexend, sans-serif; touch-action: manipulation; backdrop-filter: blur(6px); }
+  #pad button:active, #acts button:active { background: #2a3350; }
+  #acts { position: fixed; right: 210px; bottom: 18px; display: flex; gap: 8px; }
+  #acts button { width: auto; padding: 0 16px; font-size: 15px; }
+  @media (hover: hover) and (pointer: fine) { #pad, #acts { opacity: .55; } #pad:hover, #acts:hover { opacity: 1; } }
+  @media (max-width: 700px) { #hud { display: none; } #acts { right: 18px; bottom: 140px; } #sel { left: 18px; top: 16px; font-size: 18px; } }
+  #wait { position: fixed; inset: 0; display: grid; place-items: center; font-size: 20px; color: #c9cfe0; pointer-events: none; transition: opacity .4s; }
   #sel small { display: block; font-size: 14px; font-weight: 400; opacity: .75; margin-top: 4px; }
 </style>
 </head>
 <body>
 <div id="museum"></div>
 <div id="sel"></div>
+<div id="wait">Carregando o Museu…</div>
+<div id="pad"><span></span><button data-k="up" aria-label="Prateleira de cima">▲</button><span></span><button data-k="left" aria-label="Caixa anterior">◀</button><button data-k="down" aria-label="Prateleira de baixo">▼</button><button data-k="right" aria-label="Próxima caixa">▶</button></div>
+<div id="acts"><button data-k="ok">Pegar</button><button data-k="back">Voltar</button><button data-k="light">Luz</button></div>
 <div id="hud"><b>↑↓</b> prateleira · <b>←→</b> caixa · <b>Enter</b> pegar · <b>Esc</b> voltar · <b>L</b> luz</div>
 
 <script>
@@ -120,11 +133,13 @@
   const sel = document.getElementById('sel');
   const hooks = { onSelect: c => { if (!c) { sel.innerHTML = ''; return; } const g = c.g || (c.box && c.box.userData && c.box.userData.g), r = c.row;
       sel.innerHTML = g ? `${g.title}<small>${r ? r.name + ' · ' : ''}${g.year || ''}${g.genre ? ' · ' + g.genre : ''}</small>` : r ? `${r.name}<small>${r.games ? r.games.length : 0} jogos</small>` : ''; },
-    okWord: () => 'A', onSound: () => {}, log: m => console.log('[museu]', m) };
+    okWord: () => 'A', onSound: () => {}, log: m => console.log('[museu]', m),
+    // com muitas prateleiras a visão da parede inteira fica longe e escura: ao abrir, entra direto na primeira prateleira
+    onShown: () => { document.getElementById('wait').style.opacity = 0; const t = setInterval(() => { if (Museum.isFilling()) return; clearInterval(t); if (Museum.isWide()) Museum.activate(); }, 400); } };
 
   if (!Museum.available()) { document.body.insertAdjacentHTML('beforeend', '<p style="padding:40px">O Museu precisa de WebGL.</p>'); return; }
   Museum.setShadows(true);
-  Museum.open(Object.assign(data, { mail: false, owner: '', hist: {}, favs: [], lib: [], rack: false, tv: false, walkIn: true }), hooks);
+  Museum.open(Object.assign(data, { mail: false, owner: '', hist: {}, favs: [], lib: [], rack: false, tv: false, walkIn: false }), hooks);
   window.__museuData = data;
 
   const lights = Museum.lights().map(l => l[0]); let li = 0;
@@ -136,6 +151,10 @@
     else if (k === 'l' || k === 'L') { li = (li + 1) % lights.length; Museum.setLighting(lights[li]); }
     else return; e.preventDefault();
   });
+  // botões na tela (toque e mouse)
+  const act = { up: () => Museum.move(0, -1), down: () => Museum.move(0, 1), left: () => Museum.move(-1, 0), right: () => Museum.move(1, 0),
+    ok: () => Museum.activate(), back: () => Museum.back(), light: () => { li = (li + 1) % lights.length; Museum.setLighting(lights[li]); } };
+  document.querySelectorAll('[data-k]').forEach(b => b.addEventListener('click', e => { e.preventDefault(); act[b.dataset.k](); }));
   // controle: direcional / analógico, A, B, Y (luz)
   let prev = {}, rep = 0;
   (function poll(t) {
