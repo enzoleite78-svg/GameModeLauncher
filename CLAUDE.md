@@ -2,7 +2,9 @@
 
 Launcher de jogos Big Picture para Windows (substituto pessoal do Playnite), focado em ser **fluido e "crocante"**. Distribuído grátis no GitHub. Idioma da UI e do dono: **português (pt-BR)**.
 
-Especificação completa: [`docs/especificacao.md`](docs/especificacao.md). Mockups (fora do repositório): `../imagens da interface/` (modo PC) e `../imagens da interface retro/` (modo Retrô, trailer EmuFii v3).
+Especificação completa: [`docs/especificacao.md`](docs/especificacao.md). Roadmap: [`docs/roadmap.md`](docs/roadmap.md). Mockups (fora do repositório, podem não existir no seu ambiente): `../imagens da interface/` (modo PC) e `../imagens da interface retro/` (modo Retrô).
+
+Ambiente: Windows 11, Steam instalada. Repositório Git = esta pasta (`launcher/`); as pastas irmãs não são versionadas.
 
 ## Regras do projeto (não quebrar)
 - Licença **GPL-3.0-or-later**. Código do **BoxShelf (GPL-3.0)** pode ser reaproveitado com crédito.
@@ -44,13 +46,13 @@ npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,lib
 Pronto: modo PC com Home, Biblioteca (filtros/ordem/busca), Página do jogo (favorito, progresso), detecção de jogo rodando, glyphs, sons, prévia do Retrô. Git local inicializado.
 Não testado ainda: controle físico, iniciar jogo pelo JOGAR, sons, tela cheia real.
 
-## Próximas fases
-1. Modo Retrô: estante estilo BoxShelf (caixas no plástico), área por console, scanner de ROMs, emuladores.
-2. Menu de pausa / painel rápido, capturas no F11.
-3. Configurações + onboarding (chaves de API do usuário).
-4. Conquistas e amigos (Steam Web API com chave do usuário).
-5. Integração com Game Mod Sync (saves no Google Drive), Game Mod Hub e site pessoal.
-6. Repositório no GitHub, empacotamento e auto-update.
+## Próximas versões
+Roadmap completo em [`docs/roadmap.md`](docs/roadmap.md) (v0.2 → v1.x). A versão em andamento fica detalhada em `PLAN.md`.
+
+## Decisões já tomadas (sobrepõem a especificação)
+- Arquitetura: **Electron + React próprio, sem Playnite** (a especificação deixava em aberto, seção 2/7).
+- Steam lida dos arquivos locais; APIs web só com chave do próprio usuário.
+- Dados do usuário (favoritos, progresso) hoje ficam em `localStorage` (`user-data-v1`) — será migrado para catálogo persistente na v0.2.
 
 ## Convenções
 - Textos da UI em pt-BR.

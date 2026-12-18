@@ -1,0 +1,79 @@
+# Roadmap por versões
+
+Divisão da [especificação](especificacao.md) em versões entregáveis. Os números entre parênteses apontam a seção da especificação.
+A versão em andamento é detalhada em `PLAN.md` (arquivo local, não versionado); ao concluir uma versão, marque-a aqui como ✅.
+
+> A ordem segue as fases da seção 6 da especificação. Única mudança: o **modo Retrô básico** foi antecipado (v0.5), porque a estante de caixas é prioridade do dono. Reordenar é decisão do usuário.
+
+Regras que valem em **todas** as versões (seção 6, observação final): segurança, permissões, backups essenciais, arquitetura modular e desempenho desde o início, e não só no fim.
+
+---
+
+## ✅ v0.1 — Protótipo do modo PC
+- Steam lida localmente, sem chave de API: jogos, horas jogadas, última sessão, perfil e avatar.
+- Home: hero, fila de recentes e card "Todos os Jogos". Biblioteca com filtros, ordenação e busca. Página do jogo com favorito e progresso.
+- Navegação espacial com memória de foco, input híbrido, glyphs dinâmicos, sons de UI e brilho na cor da capa.
+- Lançamento via Steam, detecção do jogo rodando e retorno do foco ao fechar.
+- Prévia visual do modo Retrô.
+
+## v0.2 — MVP PC completo (Fase 1)
+- Validar com controle real: lançamento, retorno do jogo, tela cheia e sons (4.11, 4.19).
+- Catálogo local persistente com IDs estáveis e funcionamento offline (2, 4.22).
+- Configurações básicas e onboarding em 3 passos: Avatar → Contas → Jogar (4.14, 5.5).
+- Chave da Steam Web API informada pelo usuário e guardada com proteção do sistema, nunca em texto puro (4.23).
+- Página do jogo: conquistas (resumo e lista) e trailer mudo com opção de áudio (4.3).
+- Home personalizável básica: seções Continuar Jogando, Favoritos, Recentes e Nunca Jogados (4.2).
+- Cache de imagens com limite e limpeza; virtualização da grade da biblioteca (4.22).
+
+## v0.3 — Organização (Fase 2)
+- Coleções em pasta: cor, vidro, opacidade e prévia 2x2. Smart Collections (4.6).
+- Franquias, ocultar jogos, correção manual de título e arte, layouts alternativos da grade (4.6).
+- SteamGridDB com chave do usuário: capas, heroes e logos uniformes (5.1).
+- Backlog completo: notas, avaliação, histórico de sessões, guias e links (4.3, 4.16).
+- Roleta "O que jogar hoje?" e preview Ken Burns na Home (5.3, 5.4).
+
+## v0.4 — Capturas e identidade (Fase 2)
+- Capturas no F11 com pasta por jogo, toast e galeria na página do jogo (4.4).
+- Perfil com avatar customizado (PNG, JPG, WEBP, GIF) e painel de perfil (4.1, 4.8).
+- Aba Detalhes com o site pessoal em WebView isolada (4.5, 2).
+- Acessibilidade, movimento reduzido, perfis de fluidez e proteção OLED (4.22).
+- Sound Packs e haptics opcionais (3).
+
+## v0.5 — Retrô base (Fase 5, antecipada)
+- Configurações "Consoles, Emuladores e Jogos": várias pastas por console e emulador padrão/alternativo, com os estados Não configurado / Configurado / Caminho não encontrado / Pronto (4.17).
+- Scanner inicial e incremental, monitoramento de pastas e "Escanear agora" (4.17).
+- Estante estilo BoxShelf com caixas no plástico e área própria por console (identidade por console) (4.17).
+- Lançamento via emulador com retorno ao launcher.
+- Ports e Recomps: seção própria, sempre no Retrô, nunca no PC (4.17).
+
+## v0.6 — Retrô completo (Fase 5)
+- Artes completas: capa, contracapa, lombada, cartucho/disco e caixa 3D; visualizador e edição manual (4.17).
+- Metadados por fontes autorizadas (ScreenScraper com chave do usuário) e agrupamento de regiões, discos e duplicatas (4.17).
+- RetroAchievements, saves/save states, Texture Packs, shaders/CRT, manuais e verificação de BIOS sem download automático (4.17).
+
+## v0.7 — Experiência console (Fase 3)
+- Menu de pause e overlay pelo botão Home/Guide (4.11).
+- Painel lateral de acesso rápido: sensores, bateria, FPS, rede, armazenamento e ajustes (4.15).
+- Teclado virtual widescreen com presets de cores e modo mouse de resgate (4.12, 4.13).
+- Controles avançados: remapeamento, perfis, calibração, deadzone, P1–P4 e vibração (4.19).
+
+## v0.8 — Sistema e armazenamento (Fase 3)
+- Modo console: iniciar com o Windows e central de Wi-Fi, Bluetooth, resolução, HDR, áudio e energia (4.18).
+- Gerenciamento de armazenamento e limpeza de cache, capturas e backups (4.21).
+
+## v0.9 — Ecossistema (Fase 4)
+- Epic e GOG opcionais (4.7).
+- Amigos, atividade e notificações de updates e DLCs com filtros (4.8, 4.9).
+- Estatísticas e retrospectivas mensais e anuais (4.16).
+- Integração com Game Mod Sync (saves) e Game Mod Hub (mods) (4.20).
+- Backups, exportação/importação e portabilidade (4.23).
+
+## v1.0 — Lançamento público
+- Instalador e versão portátil; releases no GitHub com auto-update e opção de reverter (4.23).
+- Modo seguro, logs sem segredos, diagnóstico e restauração de padrões (4.23).
+- Testes com bibliotecas pequenas e grandes, vários controles e monitores (6, 7).
+
+## v1.x — Extensibilidade (Fase 6)
+- API e gerenciador de extensões: temas, Sound Packs, Animation Packs, lojas e emuladores (4.23).
+- Avaliar compatibilidade com temas e plugins do Playnite, sem prometer compatibilidade universal.
+- Refinamento contínuo de desempenho e UX.
