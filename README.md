@@ -40,14 +40,9 @@ Os ícones dos botões mudam sozinhos para Xbox, PlayStation, Nintendo ou teclad
 - **Jogar:** abre `steam://rungameid/<id>`; o launcher acompanha o jogo e, quando ele fecha, atualiza as horas
   e volta ao foco.
 
-## Estrutura
+## Desenvolvimento
 
-```
-src/main       processo principal (Steam, imagens, janela)
-src/preload    ponte segura main ⇄ interface
-src/renderer   interface React (telas, navegação, sons)
-src/shared     tipos compartilhados
-```
+Arquitetura, regras do projeto e estrutura do código: [CLAUDE.md](CLAUDE.md). Especificação completa: [docs/especificacao.md](docs/especificacao.md).
 
 ## Verificação visual
 

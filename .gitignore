@@ -18,3 +18,7 @@ config.local.*
 Thumbs.db
 .vscode/
 .idea/
+
+# Arquivos de trabalho entre agentes (não versionar)
+PLAN.md
+AUDIT.md
