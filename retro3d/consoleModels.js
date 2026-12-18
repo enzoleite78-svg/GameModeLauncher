@@ -91,202 +91,273 @@
         k.at(g, k.cy(t / 2, w * .9, c, o), 0, t, -d / 2, 0, 0, Math.PI / 2);
         top(hinge, t);
       },
+      // grade perfurada (furos redondos em colmeia) desenhada num canvas; glow = cor que acende no centro
+      grill(w, h, o = {}) {
+        const cv = document.createElement('canvas'), S = 512, cw = Math.round(S * Math.min(1, w / h)), ch = Math.round(S * Math.min(1, h / w));
+        cv.width = cw; cv.height = ch; const x = cv.getContext('2d');
+        const step = (o.step || 6) * cw / w, rr = step * (o.hole || .34);
+        x.fillStyle = o.bg || '#111'; x.fillRect(0, 0, cw, ch);
+        let em = null, ex = null;
+        if (o.glow) { em = document.createElement('canvas'); em.width = cw; em.height = ch; ex = em.getContext('2d'); ex.fillStyle = '#000'; ex.fillRect(0, 0, cw, ch); }
+        for (let j = 0, y = step / 2; y < ch; j++, y += step * .87) for (let i = 0, px = step / 2 + (j % 2) * step / 2; px < cw; i++, px += step) {
+          if (o.circle && Math.hypot(px - cw / 2, y - ch / 2) > cw / 2 - step) continue;
+          x.fillStyle = o.holeC || '#000'; x.beginPath(); x.arc(px, y, rr, 0, 7); x.fill();
+          if (ex) { const f = Math.max(0, 1 - Math.hypot(px - cw / 2, y - ch / 2) / (cw * .22)); if (f > 0) { ex.fillStyle = `rgba(${o.glow.join(',')},${f})`; ex.beginPath(); ex.arc(px, y, rr, 0, 7); ex.fill(); } }
+        }
+        const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+        const m = new THREE.MeshStandardMaterial({ map: tex, roughness: .8, transparent: !!o.circle });
+        if (em) { m.emissive = new THREE.Color('#ffffff'); m.emissiveMap = new THREE.CanvasTexture(em); m.emissiveMap.colorSpace = THREE.SRGBColorSpace; m.emissiveIntensity = 1.6; }
+        return new THREE.Mesh(o.circle ? new THREE.CircleGeometry(w / 2, 48) : new THREE.PlaneGeometry(w, h), m);
+      },
+      // grupo interno girado (mostra o console em 3/4, como nas fotos)
+      turn(g, a) { const r = new THREE.Group(); r.rotation.y = a; g.add(r); return r; },
+      // suporte de exposição para portáteis: base + encosto; devolve o grupo onde o aparelho é montado (frente +z, base y=0)
+      stand(g, w, d, t, c = '#ffffff', o = { op: .28, r: .05, cc: 1 }, lean = -.14) {
+        k.at(g, k.b(w, 5, d, 2, c, o), 0, 2.5, 0);
+        k.at(g, k.b(w * .5, 4, 10, 1, c, o), 0, 7, d * .2);
+        k.at(g, k.b(w * .5, 30, 4, 1, c, o), 0, 18, -t / 2 - 4, lean);
+        const r = new THREE.Group(); r.position.set(0, 6, 0); r.rotation.x = lean; g.add(r); return r;
+      },
     };
     return k;
   }
 
   const B = {
     ps1(k, g) {
-      const G = '#c4c2bc', D = '#2a2a2e';
-      k.at(g, k.b(270, 60, 188, 6, G), 0, 30, 0);
-      k.at(g, k.cy(66, 3, '#b8b6b0'), -38, 61, -4); k.at(g, k.cy(68, 1, '#8e8c87'), -38, 60.2, -4);
-      k.at(g, k.cy(13, 4, '#a3a19c'), 82, 61, -34); k.at(g, k.cy(9, 4, '#a3a19c'), 82, 61, 14); k.at(g, k.cy(9, 4, '#a3a19c'), 112, 61, 14);
-      for (const x of [-62, 62]) { k.at(g, k.b(40, 16, 4, 3, D), x, 20, 94); k.at(g, k.b(34, 5, 3, 1, '#1a1a1c'), x, 42, 94.5); }
-      k.led(g, 112, 40, 94.5, '#3cff6a');
+      const G = '#c3c2be', L = '#cfceca';
+      k.at(g, k.b(270, 42, 188, 6, G), 0, 21, 0);
+      k.at(g, k.b(72, 18, 186, 5, L), -99, 46, 0); k.at(g, k.b(72, 18, 186, 5, L), 99, 46, 0);
+      k.at(g, k.b(130, 12, 186, 4, L), 0, 44, -2);
+      k.at(g, k.cy(66, 4, '#c9c8c4'), 0, 51, -10); k.at(g, k.cy(68, 1.2, '#9a9995'), 0, 49.6, -10);
+      k.at(g, k.cy(15, 4, '#a9a8a4'), -99, 56, 22); k.at(g, k.cy(8, 4, '#a9a8a4'), -99, 56, -18);
+      k.at(g, k.cy(15, 4, '#a9a8a4'), 99, 56, 52);
+      for (const x of [-34, 34]) { k.at(g, k.b(50, 18, 4, 2, '#3a3a3e'), x, 16, 92); k.at(g, k.b(38, 6, 3, 1, '#2a2a2c'), x, 32, 92.5); }
+      for (let i = 0; i < 16; i++) k.at(g, k.b(2, 26, 3, .5, '#a6a5a1'), 136, 22, -80 + i * 10, 0, Math.PI / 2);
+      k.led(g, -120, 36, 94.5, '#3cff6a');
     },
-    ps2(k, g) {
-      const C = '#1b1c20';
-      k.at(g, k.b(301, 78, 182, 3, C), 0, 39, 0);
-      k.at(g, k.b(250, 3, 3, 1, '#0c0c0e'), 10, 56, 91.5);
-      k.at(g, k.b(304, 4, 172, 1, '#24252a'), 0, 30, 0);
-      for (let i = 0; i < 9; i++) k.at(g, k.b(2.5, 1.5, 170, .4, '#111114'), -138 + i * 7, 78.6, 0);
-      for (const x of [-112, -78]) { k.at(g, k.b(26, 12, 3, 2, '#0e0e10'), x, 15, 91.5); k.at(g, k.b(22, 4, 3, 1, '#0e0e10'), x, 26, 91.5); }
-      k.at(g, k.cz(5, 3, '#2b5fd9', { e: 0x0a2a88 }), 128, 60, 91.5); k.at(g, k.cz(5, 3, '#2fb35a', { e: 0x0a5a22 }), 128, 46, 91.5);
+    ps2(k, g) { // em pé na base azul
+      const C = '#18191c', r = k.turn(g, -.95);
+      k.at(r, k.b(120, 14, 170, 4, '#2d57c8', { cc: .6, r: .25 }), 0, 7, 0);
+      k.at(r, k.b(78, 301, 182, 3, C), 0, 164.5, 0);
+      for (let i = 0; i < 5; i++) k.at(r, k.b(2.4, 292, 2.4, .5, '#0c0c0e'), 39.6, 166, 58 + i * 7);
+      k.at(r, k.b(40, 60, 2, 2, '#2d57c8', { cc: .6 }), 0, 50, 91.5);
+      k.at(r, k.b(4, 120, 2, 1, '#0c0c0e'), -18, 200, 91.5); k.at(r, k.b(4, 120, 2, 1, '#0c0c0e'), 18, 200, 91.5);
+      k.at(r, k.cz(4, 2, '#2b5fd9', { e: 0x0a2a88 }), -14, 300, 91.5); k.at(r, k.cz(4, 2, '#2fb35a', { e: 0x0a5a22 }), 14, 300, 91.5);
+      for (let i = 0; i < 14; i++) k.at(r, k.b(30, 3, 2, .5, '#0a0a0b'), 0, 110 + i * 10, 91.3);
     },
     ps3(k, g) {
-      const C = '#0d0d0f', o = { cc: 1, r: .15 };
-      k.at(g, k.b(325, 64, 274, 8, C, o), 0, 32, 0);
-      k.at(g, k.b(320, 46, 262, 22, C, o), 0, 74, -4);
-      k.at(g, k.b(322, 14, 3, 1.5, '#b9bbc1', { m: .9, r: .25 }), 0, 50, 137);
-      k.at(g, k.b(150, 2.5, 2, 0, '#000'), -40, 50, 138.6);
-      k.led(g, 140, 50, 138.6, '#3cff6a');
+      const C = '#0d0d0f', o = { cc: 1, r: .12 };
+      k.at(g, k.b(310, 40, 262, 6, '#111113'), 0, 20, 0);
+      k.at(g, k.b(325, 40, 274, 12, C, o), 0, 52, 0);
+      k.at(g, k.b(318, 36, 262, 26, C, o), 0, 78, -6);
+      k.at(g, k.b(222, 15, 3, 1.5, '#b9bbc1', { m: .9, r: .2 }), 50, 52, 137);
+      k.at(g, k.b(170, 2.5, 2, 0, '#000'), 60, 54, 138.6);
+      k.at(g, k.b(100, 22, 3, 2, C, o), -110, 52, 137.5);
+      for (let i = 0; i < 4; i++) k.at(g, k.b(10, 5, 2, .5, '#2a2a2c'), -140 + i * 16, 22, 131);
+      k.at(g, k.grill(110, 14, { bg: '#151517', step: 4 }), 30, 20, 131.2);
+      k.led(g, 140, 30, 138.6, '#3c8cff');
     },
     ps4(k, g) {
       const s = new k.THREE.Group();
-      k.at(s, k.b(262, 22, 290, 2, '#121316'), 0, -14, 0);
-      k.at(s, k.b(275, 28, 305, 2, '#17181b'), 0, 12, 0);
-      k.at(s, k.b(100, 1.5, 300, .5, '#08080a', { cc: 1, r: .08 }), -87, 26.6, 0);
-      k.at(s, k.b(3, 1.6, 300, .5, '#3d7dff', { e: 0x2a5cff, ei: 2 }), -35, 26.6, 0);
-      k.at(s, k.b(265, 2, 2, 0, '#05050a'), 0, -2, 152);
+      k.at(s, k.b(262, 22, 290, 2, '#141518'), 0, -14, 0);
+      k.at(s, k.b(100, 28, 305, 2, '#08080a', { cc: 1, r: .08 }), -87.5, 12, 0);
+      k.at(s, k.b(172, 28, 305, 2, '#1b1c1f'), 51.5, 12, 0);
+      k.at(s, k.b(3, 29, 305, .5, '#3d7dff', { e: 0x2a5cff, ei: 2 }), -36, 12, 0);
+      k.at(s, k.b(160, 2, 2, 0, '#05050a'), -60, -2, 146);
+      for (const x of [10, 30]) k.at(s, k.b(12, 5, 2, .5, '#2a2a2e'), x, -2, 146);
       k.shear(s, .38); s.position.y = 26.5; g.add(s);
     },
-    ps5(k, g) {
-      const W = '#f2f2f0', o = { r: .35, cc: .4 };
-      k.at(g, k.b(360, 66, 230, 8, '#0e0e10'), 0, 52, 0);
-      k.at(g, k.b(390, 18, 260, 8, W, o), 0, 94, 0);
-      k.at(g, k.b(390, 18, 260, 8, W, o), 0, 10, 0);
-      k.at(g, k.b(300, 3, 2, 0, '#000'), 0, 46, 116);
-      k.at(g, k.b(380, 1.5, 1.5, 0, '#4f8cff', { e: 0x3f7cff, ei: 2 }), 0, 83.5, 128);
-      k.at(g, k.b(380, 1.5, 1.5, 0, '#4f8cff', { e: 0x3f7cff, ei: 2 }), 0, 20.5, 128);
+    ps5(k, g) { // em pé: miolo preto, asas brancas curvas, base redonda
+      const T = k.THREE, r = k.turn(g, -.55);
+      k.at(r, k.cy(55, 10, '#151517'), 0, 5, 0);
+      k.at(r, k.b(70, 368, 226, 6, '#0f0f11', { cc: .6, r: .2 }), 0, 194, -4);
+      const s = new T.Shape(); s.moveTo(-130, 0); s.lineTo(110, 0); s.quadraticCurveTo(78, 190, 128, 390); s.lineTo(-118, 390); s.quadraticCurveTo(-138, 200, -130, 0);
+      for (const sx of [-1, 1]) {
+        const geo = new T.ExtrudeGeometry(s, { depth: 8, bevelEnabled: true, bevelThickness: 2, bevelSize: 2, bevelSegments: 2, curveSegments: 18 });
+        geo.rotateY(-Math.PI / 2);
+        k.at(r, new T.Mesh(geo, k.mat('#f4f4f2', { r: .35, cc: .5 })), sx < 0 ? -36 : 44, 10, 0);
+        k.at(r, k.b(1.6, 350, 1.6, 0, '#4f8cff', { e: 0x3f7cff, ei: 2.5 }), sx * 35, 194, 106);
+      }
+      k.at(r, k.b(10, 6, 2, .5, '#222'), -14, 300, 109); k.at(r, k.b(7, 4, 2, .5, '#222'), 6, 300, 109);
+      k.at(r, k.b(2.5, 120, 3, 0, '#000'), 40, 130, 100);
     },
     psp(k, g) {
-      const C = '#141416', y = 37, z = 11.5;
-      k.at(g, k.slab(170, 74, 23, 30, C, { cc: .9, r: .2 }), 0, y, 0);
-      k.at(g, k.screen(95, 54), 0, y + 4, z + .5);
-      k.dpad(g, 17, -64, y + 10, z + 1);
-      k.at(g, k.cz(6, 2.4, '#2a2a2e'), -64, y - 20, z + 1);
-      k.face4(g, 9, 4.2, 64, y + 10, z + 1, '#2c2c31');
-      for (const x of [20, 34]) k.at(g, k.b(9, 3, 2, 1, '#2c2c31'), x, y - 31, z + 1);
+      const r = k.stand(g, 130, 60, 23), C = '#111113', y = 37, z = 11.5;
+      k.at(r, k.slab(176, 74, 23, 37, '#9a9ca2', { m: .8, r: .3 }), 0, y, -1.5);
+      k.at(r, k.slab(170, 74, 22, 36, C, { cc: 1, r: .12 }), 0, y, 1);
+      k.at(r, k.screen(98, 56), 0, y + 3, z + 1);
+      k.at(r, k.slab(32, 32, 1, 16, '#1d1d20'), -64, y + 7, z + 1.4);
+      k.dpad(r, 20, -64, y + 7, z + 2.2, '#2a2a2e');
+      k.at(r, k.cz(6, 3, '#2a2a2e'), -64, y - 22, z + 1.6);
+      k.at(r, k.slab(32, 32, 1, 16, '#1d1d20'), 64, y + 7, z + 1.4);
+      k.face4(r, 9, 4.4, 64, y + 7, z + 2.2, '#2c2c31');
+      for (const x of [-38, -14, 18, 34, 50]) k.at(r, k.b(14, 4, 2, 1.8, '#26262a'), x, y - 32, z + 1.6);
     },
     vita(k, g) {
-      const C = '#121214', y = 41.5, z = 9.5;
-      k.at(g, k.slab(182, 83, 19, 40, C, { cc: .9, r: .2 }), 0, y, 0);
-      k.at(g, k.screen(110, 63), 0, y, z + .4);
-      k.dpad(g, 15, -71, y + 14, z + 1);
-      k.face4(g, 8, 3.8, 71, y + 14, z + 1, '#2c2c31');
-      for (const x of [-71, 71]) { k.at(g, k.cz(6.5, 4, '#202024'), x, y - 18, z + 2); k.at(g, k.cz(7.5, 1, '#0a0a0b'), x, y - 18, z + .5); }
+      const r = k.stand(g, 110, 60, 19, '#1b1b1e', { r: .5 }), C = '#121214', y = 41.5, z = 9.5;
+      k.at(r, k.slab(186, 85, 17, 42, '#8f9196', { m: .8, r: .3 }), 0, y, -2);
+      k.at(r, k.slab(182, 83, 19, 41, C, { cc: 1, r: .12 }), 0, y, 0);
+      k.at(r, k.screen(112, 64), 0, y, z + .6);
+      k.dpad(r, 16, -72, y + 16, z + 1.4);
+      k.face4(r, 8.5, 4, 72, y + 16, z + 1.4, '#2c2c31');
+      for (const x of [-72, 72]) { k.at(r, k.cz(7, 4, '#202024'), x, y - 14, z + 2); k.at(r, k.cz(8.5, 1, '#55575c', { m: .8 }), x, y - 14, z + .8); }
     },
     xbox(k, g) {
-      const C = '#1c1d20';
-      k.at(g, k.b(320, 100, 260, 10, C), 0, 50, 0);
-      k.at(g, k.b(250, 10, 200, 8, '#222327'), 0, 102, -10);
-      const jewel = k.at(g, new k.THREE.Mesh(new k.THREE.SphereGeometry(30, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2), k.mat('#3fbf3f', { e: 0x1a8a1a, ei: .8, cc: 1, r: .1 })), 0, 106, -10);
-      jewel.scale.y = .35;
-      k.at(g, k.b(170, 12, 4, 2, '#111214'), 0, 72, 130);
-      for (const x of [-105, -75, 75, 105]) k.at(g, k.b(22, 12, 4, 2, '#6b6d72'), x, 24, 130);
-      k.at(g, k.cz(6, 3, '#55585e'), -60, 72, 131); k.at(g, k.cz(6, 3, '#55585e'), 60, 72, 131);
+      const C = '#1d1e21', D = '#141517';
+      k.at(g, k.b(320, 70, 260, 8, C), 0, 35, 0);
+      for (const a of [.68, -.68]) k.at(g, k.b(300, 26, 62, 8, '#232427'), 0, 82, 0, 0, a, 0);
+      k.at(g, k.cy(42, 6, '#161618'), 0, 96, 0);
+      k.at(g, k.cy(34, 6, '#49c94c', { e: 0x1f9a22, ei: .7, cc: 1, r: .15 }), 0, 99, 0);
+      for (const sx of [-1, 1]) for (let i = 0; i < 10; i++) k.at(g, k.b(3, 22, 200 - i * 21, 1, D), sx * (156 - i * 6), 81, 0);
+      k.at(g, k.b(304, 34, 3, 2, '#18191b'), 0, 26, 130);
+      for (const x of [-120, -86]) k.at(g, k.b(24, 12, 4, 4, '#0b0b0c'), x, 26, 131);
+      k.at(g, k.b(70, 12, 3, 2, '#0d0d0f', { cc: 1, r: .1 }), 0, 58, 130);
+      k.at(g, k.cz(6, 3, '#3a3b3e'), 0, 34, 131.5); k.led(g, 0, 22, 131.5, '#4cff4c');
     },
-    x360(k, g) {
-      const C = '#ecece8';
-      k.at(g, k.b(309, 83, 258, 12, C, { cc: .3 }), 0, 41.5, 0);
-      for (const x of [-155, 155]) k.at(g, k.b(3, 58, 200, 1, '#c3c4c0'), x, 41.5, 0);
-      k.at(g, k.b(160, 2, 2, 0, '#2b2b2e'), -30, 55, 129);
-      k.at(g, k.cz(10, 3, '#d9dad6'), 112, 40, 129.5);
-      for (let i = 0; i < 4; i++) {
-        const seg = new k.THREE.Mesh(new k.THREE.TorusGeometry(14, 1.8, 8, 16, Math.PI / 2 - .25), k.mat('#43e65a', { e: 0x22cc44, ei: 1.6 }));
-        k.at(g, seg, 112, 40, 129.5, 0, 0, i * Math.PI / 2 + .12);
-      }
-      k.at(g, k.b(30, 14, 2, 1, '#dcddd9'), -120, 28, 129.5);
+    x360(k, g) { // em pé, tampa prata em cima
+      const W = '#efefeb', r = k.turn(g, -.55);
+      k.at(r, k.b(83, 290, 258, 12, W, { cc: .3 }), 0, 145, 0);
+      k.at(r, k.b(66, 22, 236, 9, '#b8babe', { m: .8, r: .3 }), 0, 298, -4);
+      for (const y of [262, 30]) k.at(r, k.grill(200, 26, { bg: '#e8e8e4', holeC: '#9c9d9a', step: 5 }), 41.6, y, -8, 0, Math.PI / 2);
+      k.at(r, k.b(9, 170, 2, 3, '#c9cacd', { m: .9, r: .2 }), 12, 190, 129.2);
+      k.at(r, k.b(3, 160, 2, 0, '#2a2a2c'), 12, 190, 130);
+      k.at(r, k.b(10, 32, 1.5, 4, '#e2e2de'), -20, 210, 129.4); k.at(r, k.b(10, 32, 1.5, 4, '#e2e2de'), -20, 168, 129.4);
+      k.at(r, k.cz(11, 2, '#dcdcd8'), -6, 64, 129.4);
+      for (let i = 0; i < 4; i++) k.at(r, new k.THREE.Mesh(new k.THREE.TorusGeometry(15, 1.8, 8, 16, Math.PI / 2 - .25), k.mat('#43e65a', { e: 0x22cc44, ei: 1.6 })), -6, 64, 129.6, 0, 0, i * Math.PI / 2 + .12);
+      k.at(r, k.b(50, 18, 1.5, 6, '#e2e2de'), -6, 24, 129.4);
     },
     xone(k, g) {
-      k.at(g, k.b(140, 80, 263, 4, '#0d0d0e', { cc: 1, r: .1 }), -101.5, 40, 0);
-      k.at(g, k.b(203, 80, 263, 4, '#17171a'), 71.5, 40, 0);
+      k.at(g, k.b(140, 80, 263, 4, '#1c1c1f'), -101.5, 40, 0);
+      k.at(g, k.b(130, 2, 2, 0, '#000'), -101.5, 42, 132.2);
+      k.at(g, k.b(203, 80, 263, 4, '#141416'), 71.5, 40, 0);
       for (let i = 0; i < 19; i++) k.at(g, k.b(4, 1.6, 250, .5, '#070708'), -20 + i * 10, 80.6, 0);
-      k.at(g, k.b(130, 2, 2, 0, '#000'), -95, 45, 132.2);
-      k.at(g, k.cz(5, 1.2, '#ffffff', { e: 0xffffff, ei: .9 }), -160, 45, 132);
+      k.at(g, k.b(199, 62, 2, 2, '#050506', { cc: 1, r: .05 }), 71.5, 36, 131.8);
+      k.at(g, k.cz(7, 1.2, '#ffffff', { e: 0xffffff, ei: .9 }), 150, 42, 133);
+      k.at(g, k.grill(220, 60, { bg: '#141416', step: 5 }), 173.2, 36, 0, 0, Math.PI / 2);
     },
     xsx(k, g) {
-      const C = '#131315';
-      k.at(g, k.cy(70, 8, '#0b0b0c'), 0, 4, 0);
-      k.at(g, k.b(151, 301, 151, 8, C), 0, 158.5, 0);
-      k.at(g, k.cy(62, 3, '#0a0a0b'), 0, 308, 0);
-      k.at(g, k.cy(56, 1, '#2bd65a', { e: 0x18a03a, ei: .6 }), 0, 307, 0);
-      for (let r = 0; r < 4; r++) k.at(g, new k.THREE.Mesh(new k.THREE.TorusGeometry(14 + r * 12, 2, 6, 48), k.mat('#0a0a0b')), 0, 308.5, 0, Math.PI / 2);
-      k.at(g, k.b(2, 140, 2, 0, '#000'), -46, 190, 76.2);
-      k.at(g, k.cz(5, 1.2, '#ffffff', { e: 0xffffff, ei: .9 }), -50, 285, 76.2);
+      const C = '#1a1a1c';
+      k.at(g, k.cy(66, 8, '#0b0b0c'), 0, 4, 0);
+      k.at(g, k.b(151, 301, 151, 6, C), 0, 158.5, 0);
+      k.at(g, k.grill(143, 143, { bg: '#101011', holeC: '#000', step: 7, hole: .4, glow: [60, 230, 90] }), 0, 309.2, 0, -Math.PI / 2);
+      k.at(g, k.b(2, 150, 2, 0, '#000'), 0, 100, 76.2);
+      k.at(g, k.cz(3.5, 1.2, '#ffffff', { e: 0xffffff, ei: .6 }), 0, 190, 76.2);
     },
     xss(k, g) {
-      k.at(g, k.b(120, 6, 50, 3, '#d9d9d6'), 0, 3, 0);
-      k.at(g, k.b(151, 275, 65, 6, '#eeeeec', { cc: .3 }), 0, 143.5, 0);
-      k.at(g, k.cz(56, 2, '#111113'), 0, 180, 32.6);
-      for (let r = 0; r < 4; r++) k.at(g, new k.THREE.Mesh(new k.THREE.TorusGeometry(12 + r * 11, 1.6, 6, 48), k.mat('#26262a')), 0, 180, 33.8);
-      k.at(g, k.cz(4, 1.2, '#ffffff', { e: 0xffffff, ei: .9 }), -58, 262, 33);
+      k.at(g, k.b(110, 6, 50, 3, '#d9d9d6'), 0, 3, 0);
+      k.at(g, k.b(151, 275, 65, 5, '#f1f1ef', { cc: .2 }), 0, 143.5, 0);
+      k.at(g, k.grill(120, 120, { bg: '#1a1a1c', holeC: '#000', step: 5, circle: true }), 8, 168, 32.8);
+      k.at(g, k.grill(149, 63, { bg: '#ececea', holeC: '#a9a9a6', step: 4 }), 0, 281.2, 0, -Math.PI / 2);
+      k.at(g, k.cz(3.5, 1.2, '#9a9a9a'), -60, 255, 33);
     },
     nes(k, g) {
-      k.at(g, k.b(256, 30, 203, 2, '#4d4d52'), 0, 15, 0);
-      k.at(g, k.b(256, 55, 203, 2, '#bdbdb7'), 0, 57.5, 0);
-      k.at(g, k.b(150, 3, 90, 1, '#8f8f8a'), 0, 85.5, 50);
-      for (let i = 0; i < 8; i++) k.at(g, k.b(236, 1.6, 3, .5, '#a6a6a0'), 0, 85.6, -20 - i * 9);
-      for (const x of [-96, -66]) k.at(g, k.b(24, 10, 4, 1, '#d8d8d2'), x, 15, 102);
-      k.led(g, -118, 15, 102);
-      for (const x of [50, 86]) k.at(g, k.b(22, 14, 3, 2, '#1d1d20'), x, 15, 102);
+      const L = '#d8d7d1', M = '#a9a8a3', K = '#262628';
+      k.at(g, k.b(214, 50, 203, 2, L), -21, 61, 0);
+      k.at(g, k.b(214, 36, 196, 2, M), -21, 18, -3);
+      k.at(g, k.b(42, 86, 203, 2, K), 107, 43, 0);
+      for (let i = 0; i < 10; i++) k.at(g, k.b(38, 2, 3, .5, '#c9c8c2'), 107, 86.6, -12 - i * 8);
+      k.at(g, k.b(160, 40, 2, 1, '#cfcec8'), -30, 64, 102);
+      k.at(g, k.b(150, 2, 92, 1, '#cfcec8'), -30, 86.6, 54);
+      k.at(g, k.b(140, 24, 2, 1, '#9d9c97'), -45, 20, 98.5);
+      for (const x of [-72, -42]) k.at(g, k.b(24, 11, 4, 1, '#8b8a86'), x, 20, 100);
+      k.led(g, -98, 20, 100);
+      for (const x of [98, 116]) k.at(g, k.b(13, 20, 2, 2, '#57575a'), x, 22, 102);
     },
-    snes(k, g) {
-      const C = '#c9c8c4';
-      k.at(g, k.b(200, 52, 242, 22, C), 0, 26, 0);
-      k.at(g, k.b(176, 24, 190, 10, '#d1d0cc'), 0, 56, -6);
-      k.at(g, k.b(112, 4, 28, 2, '#3a3a3f'), 0, 68.5, -18);
-      k.at(g, k.b(22, 7, 15, 2, '#7d71a8'), -62, 68.5, 48); k.at(g, k.b(22, 7, 15, 2, '#7d71a8'), 62, 68.5, 48);
-      k.at(g, k.b(46, 6, 16, 3, '#9a9996'), 0, 68, 40);
-      for (const x of [-30, 30]) k.at(g, k.b(26, 14, 3, 2, '#2c2c30'), x, 24, 121);
-      k.led(g, -62, 50, 92);
+    snes(k, g) { // modelo americano: quadrado, deslizantes roxos
+      const L = '#cbcad2', M = '#b9b8c1';
+      k.at(g, k.b(250, 14, 196, 3, '#a9a8b0'), 0, 7, 0);
+      k.at(g, k.b(255, 36, 200, 4, M), 0, 30, 0);
+      k.at(g, k.b(240, 20, 190, 4, L), 0, 56, -2);
+      k.at(g, k.b(170, 10, 70, 3, '#d2d1d8'), 0, 70, -50);
+      k.at(g, k.b(120, 3, 18, 1, '#38373d'), 0, 75.2, -50);
+      for (const x of [-52, 52]) { k.at(g, k.b(46, 7, 18, 2, '#5b3fa6'), x, 68, 32); k.at(g, k.b(70, 34, 12, 4, L), x, 36, 102); k.at(g, k.b(30, 9, 3, 2, '#2c2c30'), x, 34, 108.5); }
+      k.at(g, k.b(34, 2, 40, 1, '#9e9da6'), 0, 66.6, 34);
+      k.led(g, -120, 40, 100.5);
     },
     n64(k, g) {
-      const C = '#25262a';
-      k.at(g, k.b(260, 44, 190, 10, C), 0, 22, 0);
-      k.at(g, k.b(156, 32, 172, 12, '#2b2c31'), 0, 55, -4);
-      k.at(g, k.b(72, 4, 18, 2, '#0d0d0f'), 0, 71.5, -18);
-      k.at(g, k.b(16, 6, 12, 2, '#4a4b51'), -56, 71.5, 30); k.at(g, k.b(16, 6, 12, 2, '#4a4b51'), 56, 71.5, 30);
-      k.at(g, k.b(70, 2, 36, 2, '#303137'), 0, 71.2, 58);
-      for (const x of [-60, -20, 20, 60]) k.at(g, k.b(20, 12, 3, 2, '#0f0f11'), x, 20, 95);
-      k.led(g, -110, 32, 95);
+      const C = '#2b2c30';
+      k.at(g, k.b(260, 44, 190, 16, C), 0, 22, 0);
+      k.at(g, k.b(170, 30, 176, 14, '#313237'), 0, 56, -4);
+      k.at(g, k.b(80, 4, 18, 2, '#0d0d0f'), 0, 71.5, -26);
+      for (let i = 0; i < 4; i++) k.at(g, k.b(60, 1.4, 2, .5, '#1a1a1c'), 0, 71.2, -8 + i * 5);
+      k.at(g, k.b(18, 6, 14, 3, '#45464b'), -62, 71, 34); k.at(g, k.b(18, 6, 14, 3, '#45464b'), 62, 71, 34);
+      k.at(g, k.b(56, 2, 34, 3, '#36373c'), 0, 71.2, 48);
+      k.at(g, k.b(56, 24, 2, 3, '#0b0b0d', { cc: 1, r: .1 }), 0, 30, 95.5);
+      for (const x of [-92, -60, 60, 92]) { k.at(g, k.cz(12, 3, '#5d5e63'), x, 22, 95); k.at(g, k.cz(7, 3.4, '#121214'), x, 22, 95.2); }
+      k.led(g, 0, 10, 95.6);
     },
     gc(k, g) {
-      const C = '#4b4a8c', o = { cc: .5, r: .35 };
+      const C = '#4d4b8f', o = { cc: .4, r: .4 };
       k.at(g, k.b(150, 110, 161, 10, C, o), 0, 55, 0);
-      k.at(g, k.cy(54, 3, '#5a59a0', o), 0, 111, -6); k.at(g, k.cy(56, 1, '#2f2e5a'), 0, 110.2, -6);
-      const h = new k.THREE.Mesh(new k.THREE.TorusGeometry(46, 7, 12, 32, Math.PI), k.mat('#3f3e78', o));
-      k.at(g, h, 0, 98, -80, -Math.PI / 2);
-      for (const [x, z] of [[52, 58], [30, 66], [52, -60]]) k.at(g, k.cy(7, 3, '#3a396c'), x, 111, z);
-      for (const x of [-54, -18, 18, 54]) { k.at(g, k.b(20, 17, 3, 3, '#2a2a36'), x, 24, 80.5); }
-      for (const x of [-36, 36]) k.at(g, k.b(30, 5, 3, 1, '#2a2a36'), x, 46, 80.5);
+      k.at(g, k.cy(48, 2, '#151518', { cc: 1, r: .08 }), 0, 110.6, -6);
+      k.at(g, k.cy(52, 1, '#3a3970'), 0, 110.1, -6);
+      k.at(g, new k.THREE.Mesh(new k.THREE.TorusGeometry(46, 8, 12, 32, Math.PI), k.mat('#2a2a2e')), 0, 96, -80, -Math.PI / 2);
+      k.at(g, k.cy(8, 3, '#d8d8dc'), -54, 111, 60); k.at(g, k.cy(6, 3, '#5a59a0'), 54, 111, 60); k.at(g, k.cy(6, 3, '#5a59a0'), 54, 111, -66);
+      k.led(g, 0, 109, 46, '#ff7a2a');
+      k.at(g, k.b(124, 46, 2, 4, '#cfcfd4'), 0, 32, 81);
+      for (const x of [-42, -14, 14, 42]) k.at(g, k.cz(7, 2, '#1d1d22'), x, 38, 82);
+      for (const x of [-30, 30]) k.at(g, k.b(34, 6, 1, 1, '#9fa0a6'), x, 18, 82.2);
+      k.at(g, k.grill(80, 60, { bg: C, holeC: '#2a2950', step: 8, hole: .45 }), -75.2, 50, 0, 0, -Math.PI / 2);
     },
-    wii(k, g) {
-      const C = '#f4f4f1', o = { cc: .8, r: .2 };
-      k.at(g, k.b(157, 44, 215, 6, C, o), 0, 22, 0);
-      k.at(g, k.b(122, 3, 2, 0, '#1a1a1c'), 0, 26, 107.6);
-      k.at(g, k.b(112, 1, 1, 0, '#57c8ff', { e: 0x37b8ff, ei: 2 }), 0, 26, 108.2);
-      k.at(g, k.cz(3.5, 2, '#dcdcd8'), -66, 30, 108); k.at(g, k.cz(3.5, 2, '#dcdcd8'), -66, 16, 108); k.at(g, k.cz(3.5, 2, '#dcdcd8'), 66, 22, 108);
+    wii(k, g) { // em pé no suporte prata
+      const r = k.turn(g, -.55), o = { cc: .8, r: .2 };
+      k.at(r, k.b(70, 24, 225, 4, '#c6c7cb', { m: .6, r: .3 }), 0, 12, 0);
+      k.at(r, k.b(44, 157, 215, 4, '#f6f6f3', o), 0, 102.5, 0);
+      k.at(r, k.b(3, 112, 2, 0, '#1a1a1c'), 6, 108, 107.6);
+      k.at(r, k.b(1.6, 104, 1, 0, '#57c8ff', { e: 0x37b8ff, ei: 2.2 }), 6, 108, 108.2);
+      k.at(r, k.b(9, 6, 2, 1.5, '#e6e6e2'), -12, 172, 108); k.at(r, k.b(9, 6, 2, 1.5, '#e6e6e2'), -12, 162, 108);
+      k.at(r, k.b(8, 44, 1.5, 2, '#e6e6e2'), -12, 120, 108); k.at(r, k.b(9, 6, 2, 1.5, '#e6e6e2'), -12, 40, 108);
     },
-    wiiu(k, g) {
+    wiiu(k, g) { // console deitado + GamePad no suporte
       const C = '#0b0b0c', o = { cc: 1, r: .1 };
-      k.at(g, k.b(268, 46, 172, 10, C, o), 0, 23, 0);
-      k.at(g, k.b(130, 2.5, 2, 0, '#000'), -20, 28, 86.4);
-      k.at(g, k.cz(4, 2, '#2a2a2e'), -112, 28, 86.5); k.at(g, k.cz(4, 2, '#2a2a2e'), 112, 28, 86.5);
-      k.at(g, k.b(32, 10, 2, 2, '#202024'), 100, 14, 86.5);
-      k.led(g, -112, 16, 86.6, '#3cc0ff');
+      const c = new k.THREE.Group(); c.position.x = -90; g.add(c);
+      k.at(c, k.b(268, 46, 172, 10, C, o), 0, 23, 0);
+      k.at(c, k.b(150, 2.5, 2, 0, '#000'), 0, 32, 86.4);
+      k.at(c, k.b(70, 16, 1.5, 2, '#141416'), 30, 14, 86.6);
+      k.at(c, k.cz(5, 2, '#2a2a2e'), -116, 16, 86.5); k.led(c, -116, 30, 86.6, '#3cc0ff');
+      const p = new k.THREE.Group(); p.position.set(130, 0, 70); p.rotation.y = -.3; g.add(p);
+      const r = k.stand(p, 100, 50, 24, '#141416', { r: .5 }, -.3), y = 66.5, z = 12;
+      k.at(r, k.slab(255, 133, 24, 55, C, o), 0, y, 0);
+      k.at(r, k.slab(150, 88, 1, 6, '#050506'), 0, y, z + .3);
+      k.at(r, k.screen(137, 77), 0, y, z + .9);
+      for (const x of [-104, 104]) k.at(r, k.cz(9, 5, '#1c1c1f'), x, y + 34, z + 2.5);
+      k.dpad(r, 20, -104, y - 4, z + 1.4, '#1c1c1f'); k.face4(r, 8, 4, 104, y - 4, z + 1.4, '#1c1c1f');
     },
     switch(k, g) { dockHybrid(k, g, { dw: 173, dh: 104, dd: 54, cw: 173, ch: 102, jw: 36, L: '#00b6e9', R: '#ff4c40', dock: '#202022', rad: 6, ring: null }); },
-    switch2(k, g) { dockHybrid(k, g, { dw: 200, dh: 115, dd: 60, cw: 200, ch: 116, jw: 36, L: '#1b1b1d', R: '#1b1b1d', dock: '#1d1d1f', rad: 16, ring: ['#2f8cff', '#ff4a4a'] }); },
+    switch2(k, g) { dockHybrid(k, g, { dw: 205, dh: 118, dd: 62, cw: 200, ch: 116, jw: 36, L: '#26262a', R: '#26262a', dock: '#8d8f94', dockO: { m: .55, r: .35 }, rad: 22, ring: ['#2f9cff', '#ff5a3a'] }); },
     gb(k, g) {
-      const y = 74, z = 16;
-      k.at(g, k.slab(90, 148, 32, [3, 3, 30, 3], '#c8c6bf'), 0, y, 0);
-      k.at(g, k.slab(76, 60, 1.2, [4, 4, 16, 4], '#5c5c68'), 0, y + 34, z + .4);
-      k.at(g, k.b(47, 43, .8, .3, '#9cae6a', { e: 0x2a3510, ei: .5 }), 3, y + 34, z + 1.2);
-      k.led(g, -31, y + 40, z + 1.2);
-      k.dpad(g, 22, -22, y - 16, z + 1);
-      k.at(g, k.cz(6, 3, '#8b1e47'), 31, y - 12, z + 1); k.at(g, k.cz(6, 3, '#8b1e47'), 16, y - 20, z + 1);
-      for (const x of [-12, 4]) k.at(g, k.b(13, 3.5, 2, 1.5, '#7f7f87'), x, y - 46, z + 1, 0, 0, .45);
-      for (let i = 0; i < 6; i++) k.at(g, k.b(2, 18, 1, .8, '#55555c'), 22 + i * 4.5, y - 56, z + .3, 0, 0, -.5);
+      const r = k.stand(g, 70, 50, 32, '#d3d2cc', { r: .6 }), y = 74, z = 16;
+      k.at(r, k.slab(90, 148, 32, [3, 3, 30, 3], '#cdcbc4'), 0, y, 0);
+      k.at(r, k.slab(76, 60, 1.2, [4, 4, 16, 4], '#6a6a74'), 0, y + 34, z + .4);
+      k.at(r, k.b(47, 43, .8, .3, '#a7b866', { e: 0x2a3510, ei: .5 }), 3, y + 34, z + 1.2);
+      k.led(r, -31, y + 40, z + 1.2);
+      k.dpad(r, 22, -22, y - 16, z + 1, '#2a2a2e');
+      k.at(r, k.cz(6, 3, '#9b1d50'), 31, y - 12, z + 1); k.at(r, k.cz(6, 3, '#9b1d50'), 16, y - 20, z + 1);
+      for (const x of [-12, 4]) k.at(r, k.b(13, 3.5, 2, 1.5, '#8a8a92'), x, y - 46, z + 1, 0, 0, .45);
+      for (let i = 0; i < 6; i++) k.at(r, k.b(2.4, 18, 1, .8, '#8f8e89'), 22 + i * 4.5, y - 56, z + .3, 0, 0, -.5);
     },
     gbc(k, g) {
-      const y = 66.5, z = 13.5, C = '#6a3fa6';
-      k.at(g, k.slab(75, 133, 27, [8, 8, 14, 14], C, { op: .9, cc: 1, r: .2 }), 0, y, 0);
-      k.at(g, k.slab(66, 54, 1.2, [5, 5, 5, 5], '#1c1c22'), 0, y + 33, z + .4);
-      k.at(g, k.screen(44, 40), 0, y + 33, z + 1.2);
-      k.dpad(g, 19, -18, y - 14, z + 1);
-      k.at(g, k.cz(5, 3, '#cfcfd6'), 23, y - 9, z + 1); k.at(g, k.cz(5, 3, '#cfcfd6'), 11, y - 17, z + 1);
-      for (const x of [-7, 7]) k.at(g, k.b(10, 3, 2, 1.3, '#cfcfd6'), x, y - 40, z + 1);
+      const r = k.stand(g, 70, 45, 27), y = 66.5, z = 13.5;
+      k.at(r, k.slab(75, 133, 27, [8, 8, 14, 14], '#8f7ccc', { op: .86, cc: 1, r: .15 }), 0, y, 0);
+      k.at(r, k.slab(70, 128, 22, [7, 7, 12, 12], '#3f6d4a', { r: .7 }), 0, y, -1);
+      k.at(r, k.slab(66, 56, 1.2, [5, 5, 12, 5], '#1c1c22'), 0, y + 32, z + .4);
+      k.at(r, k.screen(44, 40), 0, y + 34, z + 1.2);
+      k.dpad(r, 19, -18, y - 14, z + 1, '#3a3a40');
+      k.at(r, k.cz(5, 3, '#c2185b'), 23, y - 9, z + 1); k.at(r, k.cz(5, 3, '#c2185b'), 11, y - 17, z + 1);
+      for (const x of [-7, 7]) k.at(r, k.b(10, 3, 2, 1.3, '#6e5aa8'), x, y - 40, z + 1);
+      k.at(r, k.cz(10, .8, '#8b7bb8'), 22, y - 46, z + .4);
     },
     gba(k, g) {
-      const y = 41, z = 12.25, C = '#4a3f9f';
-      k.at(g, k.slab(144.5, 82, 24.5, 32, C, { cc: .4 }), 0, y, 0);
-      k.at(g, k.slab(80, 58, 1.2, 5, '#1c1c22'), 0, y + 3, z + .4);
-      k.at(g, k.screen(61, 41), 0, y + 3, z + 1.2);
-      k.dpad(g, 18, -54, y + 5, z + 1);
-      k.at(g, k.cz(5.5, 3, '#d0d0d8'), 54, y + 9, z + 1); k.at(g, k.cz(5.5, 3, '#d0d0d8'), 43, y + 1, z + 1);
-      for (const x of [-54, -40]) k.at(g, k.cz(2.4, 2, '#d0d0d8'), x, y - 22, z + 1);
-      for (const s of [-1, 1]) k.at(g, k.b(34, 8, 18, 4, '#3a3180'), s * 48, y + 39, -2);
+      const r = k.stand(g, 100, 45, 24.5, '#cfcfd3', { r: .6 }), y = 41, z = 12.25, C = '#4b40a0';
+      k.at(r, k.slab(144.5, 82, 24.5, 32, C, { r: .6 }), 0, y, 0);
+      for (const s of [-1, 1]) k.at(r, k.b(36, 10, 20, 5, '#c8c8cc'), s * 50, y + 38, -2);
+      k.at(r, k.slab(82, 60, 1.2, 6, '#1c1c22'), 0, y + 1, z + .4);
+      k.at(r, k.screen(61, 41), 0, y + 4, z + 1.2);
+      k.dpad(r, 20, -55, y + 6, z + 1, '#d6d6dc');
+      k.at(r, k.cz(6, 3, '#7c1d3f'), 56, y + 10, z + 1); k.at(r, k.cz(6, 3, '#7c1d3f'), 43, y + 3, z + 1);
+      for (const yy of [-16, -24]) k.at(r, k.cz(2.4, 2, '#d0d0d8'), -52, y + yy, z + 1);
+      for (let i = 0; i < 4; i++) k.at(r, k.b(16, 1.6, 1, .6, '#2e2770'), 52, y - 14 - i * 4, z + .3, 0, 0, .25);
+      k.led(r, 46, y + 30, z + .6, '#5aff5a');
     },
     gbasp(k, g) {
       const C = '#2f4fa6', o = { m: .45, r: .3, cc: .6 };
@@ -299,27 +370,30 @@
         k.at(h, k.screen(61, 41), 0, 42, t + 1);
       });
     },
-    nds(k, g) {
-      const C = '#f2f2f0', o = { cc: .8, r: .2 };
-      k.clam(g, 133, 74, 10.7, C, o, (t) => {
+    nds(k, g) { // DS original prateado
+      const C = '#c4c6ca', o = { m: .55, r: .3, cc: .5 };
+      k.at(g, k.b(146, 6, 80, 3, '#1a1a1c'), 0, -2, 0);
+      k.clam(g, 148, 84.7, 14, C, o, (t) => {
         k.at(g, k.screen(62, 46), 0, t + .2, 2, -Math.PI / 2);
-        k.dpad(g, 17, -48, t + .8, 2, '#2a2a2e', true);
-        k.face4(g, 8, 3.6, 48, t + .8, 2, '#d0d0d6', true);
-        for (const z of [26, 32]) k.at(g, k.cy(1.8, 2, '#c8c8ce'), 48, t + .6, z);
+        k.dpad(g, 17, -52, t + .8, -8, '#2a2a2e', true);
+        k.face4(g, 8, 3.6, 52, t + .8, 4, '#8c8e93', true);
+        for (const x of [44, 58]) k.at(g, k.b(10, 2, 4, 1.5, '#55575c'), x, t + .6, -26);
       }, (h, t) => {
-        k.at(h, k.screen(62, 46), 0, 37, t + .4);
-        for (const x of [-48, 48]) for (let i = 0; i < 6; i++) k.at(h, k.cz(.9, 1, '#9a9aa0'), x + (i % 3) * 4 - 4, 37 + Math.floor(i / 3) * 4, t + .2);
+        k.at(h, k.slab(70, 54, 1, 4, '#0e0e10'), 0, 42, t + .4);
+        k.at(h, k.screen(62, 46), 0, 42, t + .9);
+        for (const x of [-56, 56]) for (let i = 0; i < 15; i++) k.at(h, k.cz(.9, 1, '#6a6c70'), x + (i % 5) * 3.4 - 6.8, 38 + Math.floor(i / 5) * 3.4, t + .2);
       });
     },
     n3ds(k, g) {
-      const C = '#1ea6b8', o = { m: .4, r: .3, cc: .8 };
+      const C = '#1ea6b8', o = { m: .45, r: .3, cc: .8 };
       k.clam(g, 134, 74, 10.5, C, o, (t) => {
-        k.at(g, k.screen(62, 46), 0, t + .2, 4, -Math.PI / 2);
-        k.at(g, k.cy(8.5, 3, '#2a2a2e'), -48, t + 1, -8);
-        k.dpad(g, 15, -48, t + .8, 18, '#2a2a2e', true);
-        k.face4(g, 7.5, 3.4, 48, t + .8, -6, '#d8d8de', true);
+        k.at(g, k.slab(78, 54, 1, 4, '#16323a'), 0, t + .1, 6, -Math.PI / 2);
+        k.at(g, k.screen(62, 46), 0, t + .4, 6, -Math.PI / 2);
+        k.at(g, k.cy(8.5, 3, '#d6d6d6'), -50, t + 1, -12);
+        k.dpad(g, 15, -50, t + .8, 16, C, true);
+        k.face4(g, 7.5, 3.4, 50, t + .8, -6, '#9fe0ea', true);
       }, (h, t) => {
-        k.at(h, k.slab(124, 62, 1, 6, '#0f1a1f'), 0, 37, t + .3);
+        k.at(h, k.slab(130, 70, 1, 6, '#0d0d0f'), 0, 37, t + .3);
         k.at(h, k.screen(77, 46), 0, 37, t + .9);
       });
     },
@@ -328,7 +402,7 @@
   // console híbrido na base (Switch e Switch 2): base atrás, tela encaixada, controles laterais aparecendo
   function dockHybrid(k, g, p) {
     const { dw, dh, dd, cw, ch, jw, L, R, dock, rad } = p;
-    k.at(g, k.b(dw, dh, dd, rad, dock), 0, dh / 2, -6);
+    k.at(g, k.b(dw, dh, dd, rad, dock, p.dockO), 0, dh / 2, -6);
     const cz = dd / 2 - 1, y0 = 22;
     k.at(g, k.b(cw, ch, 14, 4, '#151517', { cc: .9, r: .15 }), 0, y0 + ch / 2, cz);
     k.at(g, k.screen(cw * .87, ch * .82), 0, y0 + ch / 2, cz + 7.2);
@@ -340,7 +414,7 @@
       if (p.ring) k.at(g, new k.THREE.Mesh(new k.THREE.TorusGeometry(9, 1.1, 8, 32), k.mat(p.ring[s < 0 ? 0 : 1], { e: p.ring[s < 0 ? 0 : 1], ei: .8 })), x, sy, cz + 7.2);
       s < 0 ? k.dpad(g, 14, x, by, cz + 7.5, '#1a1a1c') : k.face4(g, 6, 3, x, by, cz + 7.5, '#1a1a1c');
     }
-    k.at(g, k.b(dw, dh * .62, 10, rad, dock), 0, dh * .31, dd / 2 + 10);
+    k.at(g, k.b(dw, dh * .62, 10, rad, dock, p.dockO), 0, dh * .31, dd / 2 + 10);
     k.led(g, dw / 2 - 14, 12, dd / 2 + 15.2, '#3cff6a');
   }
 

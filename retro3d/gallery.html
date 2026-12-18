@@ -44,7 +44,7 @@ const ui = document.getElementById('ui'), btns = {};
 function show(id) {
   if (cur) scene.remove(cur);
   cur = ConsoleModels.build(id, THREE, RoundedBoxGeometry); scene.add(cur);
-  const s = cur.userData.size, r = Math.max(s.x, s.y, s.z);
+  const s = cur.userData.size, r = Math.max(s.x, s.y * 1.25, s.z);
   controls.target.set(0, s.y / 2, 0);
   camera.position.set(r * .9, s.y / 2 + r * .55, r * 1.6);
   document.getElementById('name').textContent = cur.userData.info.name;
