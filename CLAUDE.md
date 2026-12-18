@@ -32,21 +32,23 @@ npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,lib
 ## Estrutura
 - `src/main/index.ts` — janela (instância única), IPC com validação do remetente (`handle()`), monitor do jogo rodando (poll 2,5 s, fim confirmado por 2 leituras), modo captura (perfil temporário por padrão; `CAPTURE_REAL=1`, `CAPTURE_LARGE=1`).
 - `src/main/steam.ts` + `vdf.ts` — leitura local da Steam, **sem API** (registro, `libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf`, `loginusers.vdf`); scan marca `partial` quando algo falha. Lista de exclusões (Proton, runtimes, RetroArch, Wallpaper Engine...).
-- `src/main/catalog.ts` — `userData/catalog.json` (v1, com `.bak`, gravação atômica em fila): biblioteca, favoritos/progresso, avatar, onboarding, seções da Home, tela cheia, chave Steam criptografada.
-- `src/main/steamKey.ts` — chave da Steam Web API via `safeStorage`; só o processo principal lê a chave; a interface recebe só os 4 últimos caracteres.
+- `src/main/catalog.ts` — `userData/catalog.json` (v1, com `.bak`, gravação atômica em fila): biblioteca (com dono `steamId64`), favoritos/progresso, avatar, onboarding, seções da Home, tela cheia, movimento da Home, coleções, organização, artes escolhidas, backlog (notas, avaliação, guias, sessões por conta), chaves Steam e SteamGridDB criptografadas. Cada campo é validado na leitura e antes de gravar; catálogo incompatível abre em somente leitura.
+- `src/main/steamKey.ts` — chaves da Steam Web API e da SteamGridDB via `safeStorage`; só o processo principal lê as chaves; a interface recebe só os 4 últimos caracteres.
+- `src/main/gridArt.ts` + `artSelection.ts` — SteamGridDB (busca com `Authorization: Bearer`, imagens só de `cdn2.steamgriddb.com`, até 12 MB, cache em `imgcache/steamgriddb`); a interface escolhe por token, nunca por URL.
 - `src/main/details.ts` — conquistas (Steam Web API, cabeçalho `x-webapi-key`) e trailer HLS (appdetails), cache de 6 h em `userData/game-details`.
 - `src/main/images.ts` + `imageCache.ts` — protocolo `gameimg://steam/<appid>/<kind>`, `gameimg://avatar/self`, `gameimg://achievement/<appid>/<arquivo>`; cache em `userData/imgcache` com limite de 500 MB; falhas expiram em 10 min.
-- `src/preload/index.ts` — expõe `window.api` (tipos em `src/shared/types.ts`; preferências em `shared/preferences.ts`).
+- `src/preload/index.ts` — expõe `window.api` (tipos em `src/shared/types.ts`). Validação compartilhada em `src/shared/`: `preferences`, `collections`, `organization`, `artwork`, `backlog`, `userData`.
 - `src/renderer/lib/nav.ts` — navegação espacial (`data-nav`, `data-nav-group`, `data-nav-key`, `data-nav-default`, `data-nav-layer`, `data-nav-up/down/left/right`), memória por tela (`enterScreen()`), `registerGridMove` para grades virtualizadas.
 - `src/renderer/lib/input.ts` — gamepad, teclado e mouse → ações; **ignora entrada quando a janela não tem foco**.
-- `src/renderer/lib/` — `sound.ts`, `color.ts`, `store.ts` (favoritos/progresso via catálogo), `format.ts`.
-- `src/renderer/screens/` — `Home` (seções configuráveis), `Library` (grade virtualizada), `GamePage` (trailer, conquistas, progresso), `Setup` (onboarding e Configurações), `Retro` (prévia).
-- `src/renderer/components/` — `Header`, `ui.tsx`, `Achievements`, `Trailer`.
-- `tests/` — `node --test tests/audit.cjs` e, após o build, `node tests/instance.cjs`.
+- `src/renderer/lib/` — `sound.ts`, `color.ts`, `store.ts` (favoritos/progresso via catálogo, só muda após gravação confirmada), `format.ts`, `roulette.ts`, `homeMotion.ts` (Ken Burns), `organization.ts`.
+- `src/renderer/screens/` — `Home` (seções configuráveis, coleções fixadas, roleta), `Library` (grade virtualizada, layouts, filtros, Coleções/Franquias/Ocultos), `GamePage` (trailer, conquistas, progresso, coleções, organizar, arte, notas, histórico, guias), `Setup` (onboarding e Configurações), `Retro` (prévia).
+- `src/renderer/components/` — `Header`, `ui.tsx`, `Modal`, `Achievements`, `Trailer`, `Folders`, `Organization`, `ArtPicker`, `PersonalPanel`, `Roulette`.
+- `retro3d/` — consoles e controles 3D procedurais (`consoleModels.js`) e galeria (`gallery.html`) para a v0.5; `.glb` do usuário em `retro3d/modelos/` nunca vão para o Git.
+- `tests/` — `node --test tests/*.cjs` (lógica e catálogo); após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
 
-## Estado atual (v0.2 — código concluído)
-Pronto: catálogo persistente e offline, onboarding, Configurações, chave Steam protegida, conquistas, trailer mudo, Home configurável, grade virtualizada, cache com limite e correções da auditoria.
-**Teste físico pendente** (usuário fora de casa): controle real, JOGAR → fechar jogo → foco volta ao launcher (inclusive o controle responder sem clicar), tela cheia real e sons.
+## Estado atual (v0.3 — concluída)
+Pronto: tudo da v0.2 mais coleções em pasta e automáticas, ocultar, título manual, franquias, layouts e filtros, SteamGridDB, backlog pessoal (histórico de sessões, avaliação, notas, guias), roleta, Ken Burns, dados por conta Steam, gravação confirmada e modo somente leitura.
+**Teste físico pendente** (usuário fora de casa): controle real, JOGAR → fechar jogo → foco volta ao launcher (inclusive o controle responder sem clicar), histórico da partida, tela cheia real, sons, chaves reais da Steam e da SteamGridDB.
 
 ## Próximas versões
 Roadmap completo em [`docs/roadmap.md`](docs/roadmap.md). A versão em andamento fica detalhada em `PLAN.md`.

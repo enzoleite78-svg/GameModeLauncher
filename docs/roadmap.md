@@ -25,7 +25,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Home personalizável básica: seções Continuar Jogando, Favoritos, Recentes e Nunca Jogados (4.2).
 - Cache de imagens com limite e limpeza; virtualização da grade da biblioteca (4.22).
 
-## v0.3 — Organização (Fase 2)
+## ✅ v0.3 — Organização (Fase 2)
 - Coleções em pasta: cor, vidro, opacidade e prévia 2x2. Smart Collections (4.6).
 - Franquias, ocultar jogos, correção manual de título e arte, layouts alternativos da grade (4.6).
 - SteamGridDB com chave do usuário: capas, heroes e logos uniformes (5.1).
