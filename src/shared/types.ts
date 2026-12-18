@@ -1,3 +1,4 @@
+import type { Collections } from './collections';
 import type { HomeSection } from './preferences';
 
 export type GameSource = 'steam';
@@ -52,6 +53,7 @@ export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
 export type Avatar = 'steam' | 'planet' | 'bolt';
 
 export interface CatalogSnapshot {
+  collections: Collections;
   homeSections: HomeSection[];
   onboardingDone: boolean;
   avatar: Avatar;
@@ -73,6 +75,7 @@ export type AchievementResult =
   | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
 
 export interface LauncherApi {
+  saveCollections(data: Collections): Promise<void>;
   achievements(appId: number, refresh?: boolean): Promise<AchievementResult>;
   trailer(appId: number): Promise<string | null>;
   getCatalog(): Promise<CatalogSnapshot>;

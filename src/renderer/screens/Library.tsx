@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Game } from '../../shared/types';
+import type { Folder } from '../../shared/collections';
+import { FolderActions } from '../components/Folders';
 import { GameCard, hoverFocus } from '../components/ui';
 import { byRecent, cleanName, hasPlayed } from '../lib/format';
 import { onAction } from '../lib/input';
@@ -23,11 +25,11 @@ const SORTS: [Sort, string][] = [
 ];
 
 // Filtros e busca sobrevivem à troca de tela
-const saved = { filter: 'all' as Filter, sort: 'name' as Sort, query: '' };
+const preferences = new Map<string, { filter: Filter; sort: Sort; query: string }>();
 
 const OVERSCAN = 2;
 
-function useVirtualGrid(list: Game[], criteria: string) {
+function useVirtualGrid(list: Game[], criteria: string, screen: string) {
   const viewport = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const initialRange = { list, criteria, columns: 1, pitch: 0, start: 0, end: 32, top: 0, bottom: 0, visible: 0 };
@@ -85,7 +87,7 @@ function useVirtualGrid(list: Game[], criteria: string) {
       pitch = parseFloat(getComputedStyle(card).height) + parseFloat(css.rowGap);
       rows = Math.ceil(list.length / columns);
       const active = (document.activeElement as HTMLElement)?.dataset.navKey;
-      const key = initial && !previous ? rememberedKey('library') : active;
+      const key = initial && !previous ? rememberedKey(screen) : active;
       const index = key ? indices.get(key) : undefined;
       if (index !== undefined) renderWindow(Math.floor(index / columns));
       else renderWindow();
@@ -159,11 +161,11 @@ function useVirtualGrid(list: Game[], criteria: string) {
 
   useLayoutEffect(() => {
     if (restore.current) {
-      const key = rememberedKey('library');
+      const key = rememberedKey(screen);
       const index = list.findIndex((g) => `lib-${g.id}` === key);
       if (index >= 0 && (index < range.start || index >= range.end)) return;
       restore.current = false;
-      enterScreen('library', list[0] ? `lib-${list[0].id}` : 'filter-all');
+      enterScreen(screen, list[0] ? `lib-${list[0].id}` : 'filter-all');
     } else if (document.activeElement === document.body && !grid.current) {
       focusByKey('filter-all', false);
     } else if (document.activeElement === document.body && grid.current) {
@@ -179,16 +181,21 @@ function useVirtualGrid(list: Game[], criteria: string) {
   return { viewport, grid, range };
 }
 
-export function Library({ games, runningId, onOpen }: { games: Game[]; runningId: number; onOpen: (g: Game) => void }) {
-  const [filter, setFilter] = useState<Filter>(saved.filter);
-  const [sort, setSort] = useState<Sort>(saved.sort);
-  const [query, setQuery] = useState(saved.query);
+export function Library({ games, runningId, onOpen, folder, back, showFolders }: {
+  games: Game[]; runningId: number; onOpen: (g: Game) => void;
+  folder?: Folder; back: () => void; showFolders: () => void;
+}) {
+  const screen = folder?.id ?? 'library';
+  const saved = preferences.get(screen);
+  const [filter, setFilter] = useState<Filter>(saved?.filter ?? 'all');
+  const [sort, setSort] = useState<Sort>(saved?.sort ?? 'name');
+  const [query, setQuery] = useState(saved?.query ?? '');
   const searchRef = useRef<HTMLInputElement>(null);
   const user = useUserData();
 
   useEffect(() => {
-    Object.assign(saved, { filter, sort, query });
-  }, [filter, sort, query]);
+    preferences.set(screen, { filter, sort, query });
+  }, [screen, filter, sort, query]);
 
   const favorites = useMemo(() => new Set(user.favorites), [user.favorites]);
   const list = useMemo(() => {
@@ -210,7 +217,7 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
     return out;
   }, [games, filter, sort, query, favorites]);
 
-  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, sort, query]));
+  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, sort, query]), screen);
 
   // Y / F: buscar
   useEffect(
@@ -233,7 +240,10 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
   return (
     <div className="screen library scroll" ref={viewport}>
       <div className="lib-head">
-        <h1>Biblioteca</h1>
+        <div className="folder-head">
+          <h1>{folder?.name ?? 'Biblioteca'}</h1>
+          {folder && <FolderActions folder={folder} back={back} />}
+        </div>
         <p>
           {games.length} jogos <i>•</i> {games.filter((g) => g.installed).length} instalados <i>•</i>{' '}
           {totalHours.toLocaleString('pt-BR')} horas jogadas
@@ -242,11 +252,14 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
 
       <div className="lib-toolbar">
         <div className="segmented glass">
+          {!folder && <button data-nav data-nav-key="filter-folders" data-nav-group="filters"
+            onClick={showFolders} onMouseEnter={hoverFocus}>Coleções</button>}
           {FILTERS.map(([f, label]) => (
             <button
               key={f}
               data-nav
               data-nav-group="filters"
+              data-nav-up={folder ? 'folder-back' : undefined}
               data-nav-key={`filter-${f}`}
               className={filter === f ? 'active' : ''}
               onClick={() => {
@@ -306,7 +319,7 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
           ))}
         </div>
       ) : (
-        <p className="empty">Nenhum jogo com esse filtro.</p>
+        <p className="empty">{folder && !games.length ? 'Coleção vazia.' + (folder.id.startsWith('folder:') ? ' Abra um jogo na Biblioteca e escolha Coleções para adicioná-lo.' : '') : 'Nenhum jogo com esse filtro.'}</p>
       )}
     </div>
   );

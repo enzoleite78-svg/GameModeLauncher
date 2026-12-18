@@ -273,6 +273,7 @@ async function start() {
   handle('steam:keySuffix', () => steamKeySuffix(catalog));
   handle('steam:saveKey', (_, key) => saveSteamKey(catalog, key));
   handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
+  handle('catalog:collections', (_, data) => catalog.saveCollections(data));
   handle('catalog:sections', (_, sections) => catalog.saveSections(sections));
   handle('images:size', () => images.cache.size());
   handle('images:clear', () => images.clearCache());

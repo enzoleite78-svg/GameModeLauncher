@@ -1,8 +1,7 @@
 import type { Game } from '../../shared/types';
 
-export function hasPlayed(game: Game) {
-  return game.playtimeMin > 0 || game.lastPlayed > 0;
-}
+import { hasPlayed } from '../../shared/collections';
+export { hasPlayed };
 
 export function playtime(game: Game) {
   const min = game.playtimeMin;

@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { sectionNames, type HomeSection, type SectionId } from '../../shared/preferences';
 import { useUserData } from '../lib/store';
 import type { Game } from '../../shared/types';
+import type { Folder } from '../../shared/collections';
+import { FolderCard } from '../components/Folders';
 import { Backdrop, GameCard, GameLogo, hoverFocus } from '../components/ui';
 import { byRecent, hasPlayed, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
@@ -16,7 +18,11 @@ export function Home({
   onOpen,
   onPlay,
   onLibrary,
+  pinned,
+  openFolder,
 }: {
+  pinned: Folder[];
+  openFolder: (id: string) => void;
   games: Game[];
   sections: HomeSection[];
   runningId: number;
@@ -56,9 +62,18 @@ export function Home({
     first.current = false;
   }, [rows]);
 
+  const pins = pinned.length > 0 && <section>
+    <h2>Coleções fixadas</h2>
+    <div className="home-row">
+      {pinned.map(folder => <FolderCard key={folder.id} folder={folder} home open={openFolder}
+        up={target(rows.length - 1) ?? (hero ? 'home-all' : 'tab-home')} />)}
+    </div>
+  </section>;
+
   if (!hero) {
     return (
       <div className="screen home empty-state">
+        {pins}
         <h1>Nenhum jogo encontrado</h1>
         <p>Instale algum jogo pela Steam e ele aparece aqui automaticamente.</p>
       </div>
@@ -144,6 +159,7 @@ export function Home({
           </section>
         ))}
         {!rows.length && <div className="home-row">{allGames}</div>}
+        {pins}
       </div>
     </div>
   );

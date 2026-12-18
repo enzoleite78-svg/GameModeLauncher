@@ -1,3 +1,4 @@
+import { emptyCollections, validCollections, type Collections } from '../shared/collections';
 import { defaultSections, validSections, type HomeSection } from '../shared/preferences';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { isUserData } from '../shared/userData';
 
 interface Catalog {
   version: 1;
+  collections?: Collections;
   homeSections?: HomeSection[];
   fullscreen?: boolean;
   onboardingDone?: boolean;
@@ -30,7 +32,8 @@ function validLibrary(lib: SavedLibrary) {
 async function read(file: string): Promise<Catalog | null> {
   try {
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (data?.version !== 1 || !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
+    if (data?.version !== 1 || (data.collections !== undefined && !validCollections(data.collections)) ||
+        !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     return data;
   } catch (err) {
@@ -67,6 +70,7 @@ export class CatalogStore {
   snapshot(): CatalogSnapshot {
     const { library, userData, migrated, avatar, onboardingDone } = this.data;
     return {
+      collections: this.data.collections ?? emptyCollections,
       library, userData, migrated, readOnly: this.readOnly,
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
@@ -80,6 +84,14 @@ export class CatalogStore {
 
   saveFullscreen(fullscreen: boolean) {
     return this.update((current) => ({ ...current, fullscreen }));
+  }
+
+  saveCollections(data: Collections) {
+    if (!validCollections(data)) throw new Error('Coleções inválidas');
+    const folders = data.folders.map(({ id, name, color, opacity, gameIds }) =>
+      ({ id, name: name.trim(), color, opacity, gameIds: [...gameIds] }));
+    const pinned = [...data.pinned];
+    return this.update(current => ({ ...current, collections: { folders, pinned } }));
   }
 
   saveSections(sections: HomeSection[]) {

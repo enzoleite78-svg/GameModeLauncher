@@ -55,6 +55,7 @@ export function enterScreen(screen: string, fallbackKey?: string) {
 }
 
 document.addEventListener('focusin', (e) => {
+  if ((e.target as HTMLElement).closest('dialog')) return;
   const key = (e.target as HTMLElement)?.dataset?.navKey;
   // Itens da barra superior não contam: ao voltar, o foco vai para o conteúdo
   if (key && activeScreen && !/^(tab|mode)-/.test(key)) screenMemory.set(activeScreen, key);

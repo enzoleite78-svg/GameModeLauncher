@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Game } from '../../shared/types';
+import { Membership } from '../components/Folders';
 import { Achievements } from '../components/Achievements';
 import { Trailer } from '../components/Trailer';
 import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
@@ -25,6 +26,7 @@ export function GamePage({
   onToast: (t: string) => void;
 }) {
   const user = useUserData();
+  const [choosing, setChoosing] = useState(false);
   const fav = user.favorites.includes(game.id);
   const progress = user.progress[game.id];
   const [glow, setGlow] = useState(getColor(game.id) ?? DEFAULT_GLOW);
@@ -37,6 +39,7 @@ export function GamePage({
   return (
     <div className="screen game-page scroll" style={{ '--glow': glow } as CSSProperties}>
       <Backdrop game={game} />
+      {choosing && <Membership game={game} close={() => setChoosing(false)} />}
 
       <section className="gp-top">
         <div className="gp-info">
@@ -72,6 +75,8 @@ export function GamePage({
             >
               {fav ? '★' : '☆'} Favorito
             </button>
+            <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-folders"
+              onMouseEnter={hoverFocus} onClick={() => setChoosing(true)}>Coleções</button>
             <button
               className="btn-ghost"
               data-nav
