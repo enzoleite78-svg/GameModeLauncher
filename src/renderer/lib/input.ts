@@ -67,6 +67,13 @@ const KEYMAP: Record<string, Action> = {
 
 window.addEventListener('keydown', (ev) => {
   if (!document.hasFocus()) return;
+  if ((ev.target as HTMLElement)?.tagName === 'TEXTAREA' && ev.key !== 'Escape') {
+    if (ev.key === 'Tab') {
+      ev.preventDefault();
+      emit(ev.shiftKey ? 'up' : 'down');
+    }
+    return;
+  }
   const typing = (ev.target as HTMLElement)?.tagName === 'INPUT';
   let key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   if (typing) {

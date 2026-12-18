@@ -1,3 +1,7 @@
+import { emptyBacklog, gameId, guideURL, validBacklogs, validJournal, validSession,
+  type Backlog, type Journal, type PlaySession } from '../shared/backlog';
+import type { ArtType, Artwork } from '../shared/artwork';
+import { validArt, validSelections, type Selection, type Selections } from './artSelection';
 import { defaults, validOrganization, type Organization } from '../shared/organization';
 import { emptyCollections, validCollections, type Collections } from '../shared/collections';
 import { defaultSections, validSections, type HomeSection } from '../shared/preferences';
@@ -15,6 +19,9 @@ interface Catalog {
   onboardingDone?: boolean;
   avatar?: Avatar;
   encryptedSteamKey?: string;
+  encryptedGridKey?: string;
+  selections?: Selections;
+  backlogs?: Record<string, Backlog>;
   library: SavedLibrary | null;
   userData: UserData;
   migrated: boolean;
@@ -34,7 +41,9 @@ function validLibrary(lib: SavedLibrary) {
 async function read(file: string): Promise<Catalog | null> {
   try {
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (data?.version !== 1 || (data.organization !== undefined && !validOrganization(data.organization)) ||
+    if (data?.version !== 1 || (data.backlogs !== undefined && !validBacklogs(data.backlogs)) ||
+        (data.selections !== undefined && !validSelections(data.selections)) ||
+        (data.encryptedGridKey !== undefined && typeof data.encryptedGridKey !== 'string') || (data.organization !== undefined && !validOrganization(data.organization)) ||
         (data.collections !== undefined && !validCollections(data.collections)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
@@ -73,6 +82,7 @@ export class CatalogStore {
   snapshot(): CatalogSnapshot {
     const { library, userData, migrated, avatar, onboardingDone } = this.data;
     return {
+      artwork: Object.fromEntries(Object.keys(this.data.selections ?? {}).map(id => [id, this.artwork(Number(id))])),
       organization: this.data.organization ?? defaults,
       collections: this.data.collections ?? emptyCollections,
       library, userData, migrated, readOnly: this.readOnly,
@@ -119,8 +129,64 @@ export class CatalogStore {
     return this.data.encryptedSteamKey;
   }
 
-  saveEncryptedSteamKey(bytes: Buffer) {
-    return this.update((current) => ({ ...current, encryptedSteamKey: bytes.toString('base64') }));
+  get encryptedGridKey() {
+    return this.data.encryptedGridKey;
+  }
+
+  saveEncryptedSteamKey(bytes: Buffer, provider: 'steam' | 'grid' = 'steam') {
+    const field = provider === 'grid' ? 'encryptedGridKey' : 'encryptedSteamKey';
+    return this.update(current => ({ ...current, [field]: bytes.toString('base64') }));
+  }
+
+  selection(appId: number, kind: ArtType) {
+    return this.data.selections?.[appId]?.[kind];
+  }
+
+  artwork(appId: number): Artwork {
+    const selected = this.data.selections?.[appId] ?? {};
+    return Object.fromEntries(Object.entries(selected).map(([kind, art]) => [kind, art.id]));
+  }
+
+  saveArt(appId: number, kind: ArtType, art: Selection | null) {
+    if (!validArt(appId, kind, art)) throw new Error('Arte inválida');
+    return this.update(current => {
+      const selections = { ...current.selections };
+      const choices = { ...selections[appId] };
+      if (art) choices[kind] = { id: art.id, url: art.url };
+      else delete choices[kind];
+      if (Object.keys(choices).length) selections[appId] = choices;
+      else delete selections[appId];
+      return { ...current, selections };
+    });
+  }
+
+  backlog(appId: number): Backlog {
+    return this.data.backlogs?.[gameId(appId)] ?? emptyBacklog();
+  }
+
+  guide(appId: number, index: number) {
+    const url = Number.isInteger(index) && index >= 0 && guideURL(this.backlog(appId).guides[index]?.url);
+    if (!url) throw new Error('Guia inválido.');
+    return url;
+  }
+
+  private updateBacklog(appId: number, change: (previous: Backlog) => Backlog) {
+    const id = gameId(appId);
+    return this.update(current => ({
+      ...current, backlogs: { ...current.backlogs, [id]: change(current.backlogs?.[id] ?? emptyBacklog()) },
+    }));
+  }
+
+  saveJournal(appId: number, data: Journal) {
+    if (!validJournal(data)) throw new Error('Dados do jogo inválidos.');
+    const { rating, checkpoint, objectives } = data;
+    const guides = data.guides.map(({ title, url }) => ({ title: title.trim(), url: guideURL(url)! }));
+    return this.updateBacklog(appId, ({ sessions }) => ({ rating, checkpoint, objectives, guides, sessions }));
+  }
+
+  recordSession(appId: number, session: PlaySession) {
+    if (!validSession(session)) throw new Error('Sessão inválida.');
+    return this.updateBacklog(appId, previous => ({ ...previous, sessions: [session, ...previous.sessions] }));
   }
 
   saveUser(userData: UserData, migrate = false) {

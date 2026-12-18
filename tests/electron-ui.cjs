@@ -40,7 +40,9 @@ async function exercise(win, test) {
   for (let i = 0; i < 80 && !(await catalog()).library?.games.length; i++) await wait(150);
   const before = (await catalog()).library;
   assert.ok(before?.games.length, 'O teste requer um jogo instalado.');
-  return test({ js, key, catalog, click, press, pad, capture, before, wait });
+  // Eventos keyDown/keyUp sintéticos não inserem texto no Chromium.
+  const insertText = text => win.webContents.insertText(text);
+  return test({ js, key, catalog, click, press, insertText, pad, capture, before, wait });
 }
 
 module.exports = function run(file, test) {

@@ -22,19 +22,20 @@ export function Modal({ children, close, initial }: { children: ReactNode; close
 }
 
 export function TextPad({ value, change, cancel, pad = 'name' }: {
-  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex';
+  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex' | 'note' | 'url';
 }) {
-  const [upper, setUpper] = useState(true);
+  const [upper, setUpper] = useState(pad !== 'url');
+  const extra = pad === 'url' ? ':/?#&=%+@!~$,;()*' : pad === 'note' ? ',:;!?/()@#%+&' : '';
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÁÀÂÃÉÊÍÓÔÕÚÜÇ';
   return <>
-      <p>{pad === 'hex' ? '#' : ''}{value || 'Digite o nome'}</p>
+      <p className="pad-display" ref={el => { if (el) el.scrollTop = el.scrollHeight; }}>{pad === 'hex' ? '#' : ''}{value || (pad === 'name' ? 'Digite o nome' : 'Digite o texto')}</p>
       <div className="folder-keys">
-        {[...(pad === 'hex' ? '0123456789ABCDEF' : (upper ? letters : letters.toLowerCase()) + '0123456789-_.')].map((c, i) =>
+        {[...(pad === 'hex' ? '0123456789ABCDEF' : (upper ? letters : letters.toLowerCase()) + '0123456789-_.' + extra)].map((c, i) =>
           <button key={i} {...nav('key-' + i)} onClick={() => change(value + c)}>{c}</button>)}
       </div>
       <footer>
-        {pad === 'name' && <><button {...nav('shift')} onClick={() => setUpper(!upper)}>Aa</button>
-          <button {...nav('space')} onClick={() => change(value + ' ')}>Espaço</button></>}
+        {pad !== 'hex' && <><button {...nav('shift')} onClick={() => setUpper(!upper)}>Aa</button>
+          {pad !== 'url' && <button {...nav('space')} onClick={() => change(value + ' ')}>Espaço</button>}</>}
         <button {...nav('erase')} onClick={() => change([...value].slice(0, -1).join(''))}>Apagar</button>
         <button {...nav('clear')} onClick={() => change('')}>Limpar</button>
         <button {...nav('done')} className="folder-primary" onClick={cancel}>Pronto</button>

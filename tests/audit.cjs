@@ -88,6 +88,7 @@ test('#7 reconexão rápida, segundo plano e botão segurado na volta', () => {
 });
 
 async function main(lock = true, capture = false, env = {}) {
+  let now = 1700000000000;
   const dir = temp(), handlers = {}, timers = [], states = [], readings = [];
   fs.mkdirSync(path.join(dir, 'steamapps'));
   const paths = {};
@@ -123,13 +124,15 @@ async function main(lock = true, capture = false, env = {}) {
   };
   load('main/index', {
     process: { argv: capture ? ['app', '--capture=.captures'] : [], env: { VITE_DEV_URL: web.mainFrame.url, ...env } }, __dirname,
+    Date: class extends Date { static now() { return now; } },
     setTimeout: fn => timers.push(fn),
   }, { electron, 'node:child_process': { execFile } });
   for (let i = 0; lock && !app.options && i < 100; i++) await new Promise(r => setTimeout(r, 5));
   const event = { sender: web, senderFrame: web.mainFrame };
-  return { app, event, handlers, states, shell, tick: async value => {
+  return { app, event, handlers, states, shell, tick: async (value, queued = 1) => {
+    now += 2500;
     readings.push(value);
-    assert.equal(timers.length, 1);
+    assert.equal(timers.length, queued);
     await timers.shift()();
   } };
 }
@@ -146,6 +149,7 @@ test('#5 e #6 falha ao abrir, duplicata, Registro indisponível e duas ausência
   const launch = () => handlers['game:launch'](event, 42);
   shell.openExternal = async () => { throw Error(); };
   await assert.rejects(launch);
+  assert.deepEqual(handlers['backlog:get'](event, 42).sessions, []);
   let calls = 0;
   shell.openExternal = async () => { calls++; };
   const pending = launch();
@@ -154,8 +158,57 @@ test('#5 e #6 falha ao abrir, duplicata, Registro indisponível e duas ausência
   assert.equal(calls, 1);
   for (const reading of [42, 0, null, 0, 42, 0]) await tick(reading);
   assert.deepEqual(states, ['launching', 'running']);
+  assert.deepEqual(handlers['backlog:get'](event, 42).sessions, []);
   await tick(0);
+  const history = handlers['backlog:get'](event, 42).sessions;
+  assert.equal(history.length, 1);
+  assert.equal(history[0].durationMs, history[0].end - history[0].start);
+  assert.equal(history[0].partial, false);
+  assert.equal(history[0].durationMs, 12500);
   assert.deepEqual(states, ['launching', 'running', 'library:updated', 'stopped', 'restore', 'focus']);
+});
+
+test('troca de jogo preserva a sessão anterior e não duplica partidas', async () => {
+  const { handlers, event, tick } = await main();
+  const sessions = id => handlers['backlog:get'](event, id).sessions;
+  await handlers['game:launch'](event, 42);
+  await tick(42);
+  await tick(42);
+  await handlers['game:launch'](event, 43);
+  await tick(42, 2); // descarta o poll antigo
+  await tick(42);
+  await tick(43);
+  assert.equal(sessions(42).length, 1);
+  assert.equal(sessions(42)[0].durationMs, 10000);
+  await tick(0);
+  await tick(0);
+  assert.equal(sessions(43)[0].durationMs, 2500);
+});
+
+test('histórico registra só a parte observada ao sair durante o jogo', async () => {
+  const { handlers, event, app, tick } = await main();
+  await handlers['game:launch'](event, 42);
+  await tick(42);
+  app.emit('before-quit', { preventDefault() {} });
+  for (let i = 0; i < 100 && !app.quitCalled; i++) await new Promise(r => setTimeout(r, 5));
+  assert.ok(app.quitCalled);
+  assert.equal(handlers['backlog:get'](event, 42).sessions[0].partial, true);
+});
+
+test('IPC só abre o endereço HTTP(S) de um guia salvo para o jogo', async () => {
+  const { handlers, event, shell } = await main();
+  const opened = [];
+  shell.openExternal = async url => opened.push(url);
+  const save = url => handlers['backlog:save'](event, 42, {
+    rating: null, checkpoint: '', objectives: '', guides: [{ title: 'Guia', url }],
+  });
+  await assert.rejects(save('steam://run/1'));
+  await save('https://example.org');
+  const open = handlers['backlog:open'];
+  await assert.rejects(open(event, 42, 'https://example.net'));
+  await assert.rejects(open(event, 41, 0));
+  await open(event, 42, 0);
+  assert.deepEqual(opened, ['https://example.org/']);
 });
 
 test('#8 imagem volta após reescaneamento, limpeza ou dez minutos', async () => {

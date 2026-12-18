@@ -76,7 +76,7 @@ export function Backdrop({ game, blur = false }: { game: Game | null; blur?: boo
       setLayers((ls) => [...ls.slice(-1), { id, srcs: [img(game, 'hero'), img(game, 'header')] }]);
     }, 70); // debounce: segurar o direcional não carrega todos os heróis
     return () => clearTimeout(t);
-  }, [game?.id]);
+  }, [game?.id, game?.artwork?.hero]);
 
   return (
     <div className={`backdrop${blur ? ' backdrop-blur' : ''}`} aria-hidden>
@@ -181,8 +181,8 @@ export function GameCard({
 // ---------------- Logo do jogo (PNG transparente) ou título ----------------
 export function GameLogo({ game, className = '' }: { game: Game; className?: string }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [game.id]);
-  if (game.originalName || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
+  useEffect(() => setFailed(false), [game.id, game.artwork?.logo]);
+  if ((game.originalName && !game.artwork?.logo) || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
   return (
     <img
       key={game.id}

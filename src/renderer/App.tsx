@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { Artwork } from '../shared/artwork';
 import { defaults, organize, orderedGames, type Organization } from '../shared/organization';
 import { Organizer } from './lib/organization';
 import { emptyCollections, resolveFolders, type Collections } from '../shared/collections';
@@ -51,8 +52,11 @@ export function App() {
 
   const route = stack[stack.length - 1];
   const [organization, setOrganization] = useState(defaults);
-  const { all, visible: games, hidden } = useMemo(() => organize(lib?.games ?? [], organization),
-    [lib?.games, organization.titles, organization.hidden]);
+  const [artwork, setArtwork] = useState<Record<string, Artwork>>({});
+  const { all, visible: games, hidden } = useMemo(() => {
+    const decorated = (lib?.games ?? []).map(g => artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
+    return organize(decorated, organization);
+  }, [lib?.games, organization.titles, organization.hidden, artwork]);
   const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
   const sequence = useMemo(() => series && orderedGames(series, games), [series, games]);
   const pending = useRef(false);
@@ -112,6 +116,7 @@ export function App() {
     const offLib = api.onLibraryUpdated(showLibrary);
     void loadCatalog((message) => toast(message, 'warn')).then(async (saved) => {
       if (!active) return;
+      setArtwork(saved.artwork);
       setOrganization(saved.organization);
       setData(saved.collections);
       setAvatar(saved.avatar);
@@ -129,13 +134,14 @@ export function App() {
       const name = g ? cleanName(g.name) : 'Jogo';
       setGame(s);
       if (s.phase === 'stopped') {
-        if (s.hoursUpdated) toast(`${name} fechou. Tempo jogado atualizado.`, 'ok');
+        if (s.historyFailed) toast('Não foi possível salvar a sessão.', 'warn');
+        else if (s.hoursUpdated) toast(`${name} fechou. Tempo jogado atualizado.`, 'ok');
         else if (s.hoursUpdated === undefined) toast('A Steam não confirmou a abertura do jogo.', 'warn');
       }
       if (s.phase === 'running') {
         setLaunching(null);
       }
-      if (s.phase === 'stopped') setLaunching(null);
+      if (s.phase === 'stopped' && st.current.launching?.appId === s.appId) setLaunching(null);
     });
     return () => {
       active = false;
@@ -277,8 +283,9 @@ export function App() {
           setStack([{ name: 'library' }, { name: 'folders' }]);
         }
         if (step === 'folder-installed') setStack([{ name: 'library' }, { name: 'folders' }, { name: 'folder', id: 'smart:installed' }]);
-        if (['folder-new', 'game-folders', 'name-pad', 'game-organize', 'series-menu', 'series-new', 'pick-games', 'filters', 'filter-hidden', 'layout', 'layout-list', 'game-series'].includes(step))
+        if (['backlog-close', 'history-next', 'notes-pad-checkpoint', 'game-notes', 'game-history', 'game-guides', 'guide-add', 'guide-pad-url', 'game-art', 'art-hero', 'art-logo', 'art-capsule', 'folder-new', 'game-folders', 'name-pad', 'game-organize', 'series-menu', 'series-new', 'pick-games', 'filters', 'filter-hidden', 'layout', 'layout-list', 'game-series'].includes(step))
           document.querySelector<HTMLElement>(`[data-nav-key="${step === 'layout-list' ? 'layout' : step}"]`)?.click();
+        if (step === 'backlog') document.querySelector<HTMLElement>('[data-nav-key="game-notes"]')?.focus();
         if (step === 'library-end') {
           const root = document.querySelector('.library');
           if (root) root.scrollTop = root.scrollHeight;
@@ -290,6 +297,14 @@ export function App() {
         if (step === 'game' && recent) {
           setTab('home');
           setTimeout(() => openGame(recent), 50);
+        }
+        if (step.endsWith('-preview') && step.startsWith('art-')) {
+          document.querySelector<HTMLElement>('[data-nav-key="option-1"]')?.focus();
+        }
+        if (step === 'art-apply' || step === 'art-restore') {
+          const key = step === 'art-apply' ? 'option-1' : 'art-reset';
+          if (st.current.games[0]?.id.startsWith('capture:'))
+            document.querySelector<HTMLElement>(`[data-nav-key="${key}"]`)?.click();
         }
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
         if (step === 'retro') setMode('retro');
@@ -341,6 +356,7 @@ export function App() {
       <GamePage
         key={current.id}
         game={current}
+        onArtwork={art => setArtwork(prev => ({ ...prev, [current.appId]: art }))}
         runningId={runningId}
         onPlay={play}
         onSettings={() => setPanel('settings')}

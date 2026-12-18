@@ -1,3 +1,5 @@
+import type { Backlog, Journal } from './backlog';
+import type { Artwork, ArtType, ArtOptions } from './artwork';
 import type { Organization } from './organization';
 import type { Collections } from './collections';
 import type { HomeSection } from './preferences';
@@ -16,6 +18,7 @@ export interface Game {
   playtimeMin: number;
   /** unix timestamp (segundos), 0 = nunca */
   lastPlayed: number;
+  artwork?: Artwork;
   originalName?: string;
   installDir?: string;
 }
@@ -41,6 +44,7 @@ export interface GameState {
   appId: number;
   phase: GamePhase;
   hoursUpdated?: boolean;
+  historyFailed?: boolean;
 }
 
 export type Progress = keyof typeof import('./userData').PROGRESS_LABEL;
@@ -55,6 +59,7 @@ export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
 export type Avatar = 'steam' | 'planet' | 'bolt';
 
 export interface CatalogSnapshot {
+  artwork: Record<string, Artwork>;
   organization: Organization;
   collections: Collections;
   homeSections: HomeSection[];
@@ -78,6 +83,13 @@ export type AchievementResult =
   | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
 
 export interface LauncherApi {
+  backlog(appId: number): Promise<Backlog>;
+  saveJournal(appId: number, data: Journal): Promise<Backlog>;
+  openGuide(appId: number, index: number): Promise<void>;
+  gridKeySuffix(): Promise<string | null>;
+  saveGridKey(key: string): Promise<string>;
+  artOptions(appId: number, kind: ArtType): Promise<ArtOptions>;
+  chooseArt(appId: number, kind: ArtType, token: string | null): Promise<Artwork>;
   saveOrganization(data: Organization): Promise<void>;
   saveCollections(data: Collections): Promise<void>;
   achievements(appId: number, refresh?: boolean): Promise<AchievementResult>;

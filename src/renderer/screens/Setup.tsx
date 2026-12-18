@@ -22,7 +22,9 @@ interface Props {
   toast: (text: string, tone?: ToastMsg['tone']) => void;
 }
 
-function SteamKey({ toast, next }: Pick<Props, 'toast'> & { next?: () => void }) {
+function ApiKey({ toast, next, grid = false }: Pick<Props, 'toast'> & { next?: () => void; grid?: boolean }) {
+  const provider = grid ? 'SteamGridDB' : 'Steam Web API';
+  const prefix = grid ? 'grid' : 'steam';
   const input = useRef<HTMLInputElement>(null);
   const edited = useRef(false);
   const [suffix, setSuffix] = useState<string | null>(null);
@@ -30,17 +32,17 @@ function SteamKey({ toast, next }: Pick<Props, 'toast'> & { next?: () => void })
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
-    void window.api.steamKeySuffix().then((value) => {
+    void (grid ? window.api.gridKeySuffix() : window.api.steamKeySuffix()).then((value) => {
       if (active && !edited.current) setSuffix(value);
     }).catch(() => { if (active && !edited.current) setError('Não foi possível consultar a chave protegida.'); });
     return () => { active = false; };
-  }, []);
+  }, [grid]);
 
   async function save() {
     if (busy || !input.current) return;
     const key = input.current.value.trim();
-    if (!/^[a-f0-9]{32}$/i.test(key)) {
-      setError('Digite os 32 caracteres da chave hexadecimal.');
+    if (!(grid ? /^[a-z0-9_-]{16,128}$/i : /^[a-f0-9]{32}$/i).test(key)) {
+      setError(grid ? 'Confira o formato da chave da SteamGridDB.' : 'Digite os 32 caracteres da chave hexadecimal.');
       input.current.focus();
       return;
     }
@@ -49,8 +51,8 @@ function SteamKey({ toast, next }: Pick<Props, 'toast'> & { next?: () => void })
     setBusy(true);
     setError('');
     try {
-      setSuffix(await window.api.saveSteamKey(key));
-      toast('Chave da Steam salva.', 'ok');
+      setSuffix(await (grid ? window.api.saveGridKey(key) : window.api.saveSteamKey(key)));
+      toast(`Chave da ${provider} salva.`, 'ok');
       if (input.current) next?.();
     } catch {
       setError('Não foi possível proteger ou salvar a chave. Tente novamente.');
@@ -62,13 +64,13 @@ function SteamKey({ toast, next }: Pick<Props, 'toast'> & { next?: () => void })
   return (
     <div className="key-box glass">
       <div className="setup-line">
-        <strong>Chave da Steam Web API</strong>
+        <strong>Chave da {provider}</strong>
         <span>{suffix ? `•••• ${suffix}` : 'Opcional'}</span>
       </div>
-      <p>A biblioteca local funciona sem chave. A chave fica protegida neste computador.</p>
+      <p>{grid ? 'Escolha capas, fundos e logos na página do jogo.' : 'A biblioteca local funciona sem chave.'} A chave fica protegida neste computador.</p>
       <div className="setup-line">
-        <input type="password" ref={input} data-nav data-nav-key="steam-input" data-nav-down="steam-save"
-          autoComplete="off" spellCheck={false} aria-label="Chave da Steam Web API"
+        <input type="password" ref={input} data-nav data-nav-key={prefix + '-input'} data-nav-down={prefix + '-save'}
+          autoComplete="off" spellCheck={false} aria-label={'Chave da ' + provider}
           placeholder={suffix ? 'Inserir outra chave' : 'Digite ou cole a chave'} readOnly={busy}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
@@ -77,7 +79,7 @@ function SteamKey({ toast, next }: Pick<Props, 'toast'> & { next?: () => void })
               void save();
             }
           }} />
-        <button data-nav data-nav-key="steam-save" data-nav-left="steam-input" data-nav-up="steam-input" data-nav-down={next ? 'continue' : 'setup-back'}
+        <button data-nav data-nav-key={prefix + '-save'} data-nav-left={prefix + '-input'} data-nav-up={prefix + '-input'} data-nav-right={!grid && !next ? 'grid-input' : undefined} data-nav-down={next ? 'continue' : 'setup-back'}
           onMouseEnter={hoverFocus} onClick={save}>{busy ? 'Salvando…' : next ? 'Salvar e continuar' : 'Salvar'}</button>
       </div>
       {error && <div role="alert">{error}</div>}
@@ -252,8 +254,8 @@ export function Setup({ sections, changeSections, panel, go, avatar, choose, lib
             </button>
           ))}
         </div>}
-        {(settings || panel === 'accounts') &&
-          <SteamKey toast={toast} next={settings ? undefined : () => go('play')} />}
+        {settings && <div className="api-keys"><ApiKey toast={toast} /><ApiKey grid toast={toast} /></div>}
+        {panel === 'accounts' && <ApiKey toast={toast} next={() => go('play')} />}
         {panel === 'play' && <div className="ready-profile">
           <div className="avatar"><AvatarImage avatar={avatar} profile={library.profile} /></div>
           <strong>{library.profile?.name || 'Jogador'}</strong>

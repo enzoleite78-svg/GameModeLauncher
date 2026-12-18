@@ -1,4 +1,22 @@
+import type { GridSource } from './gridArt';
+import type { ImageService } from './images';
 import type { Game, LibraryPayload, UserData } from '../shared/types';
+
+// Somente em captura com perfil temporário. As opções simuladas reutilizam imagens da Steam.
+export function captureGridSource(images: ImageService): GridSource {
+  return {
+    async search(_, kind) {
+      const [width, height] = kind === 'capsule' ? [600, 900] : kind === 'hero' ? [3840, 1240] : [800, 400];
+      return [413150, 620, 570940, 367520, 105600, 1145360, 400, 440, 550].map(id => ({
+        id, width, height, url: `https://cdn2.steamgriddb.com/${kind}/${id}.png`,
+      }));
+    },
+    async image(url) {
+      const [, kind, file] = new URL(url).pathname.split('/');
+      return images.handle(new Request(`gameimg://steam/${parseInt(file, 10)}/${kind}`));
+    },
+  };
+}
 
 export function validCaptureStep(step: string) {
   return /^[a-z][a-z0-9-]{0,99}$/i.test(step) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(step);

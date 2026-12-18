@@ -77,6 +77,10 @@ export class ImageCache {
     });
   }
 
+  artPath(hash: string) {
+    return path.join(this.root, 'steamgriddb', hash);
+  }
+
   size() {
     return this.enqueue(async () => this.total);
   }

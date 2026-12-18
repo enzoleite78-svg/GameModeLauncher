@@ -32,8 +32,9 @@ export function size(bytes: number) {
   return gb >= 1 ? `${gb.toFixed(1).replace('.', ',')} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
-export function img(game: Pick<Game, 'appId'>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
-  return `gameimg://steam/${game.appId}/${kind}`;
+export function img(game: Pick<Game, 'appId' | 'artwork'>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
+  const id = kind !== 'header' && game.artwork?.[kind];
+  return `gameimg://steam/${game.appId}/${kind}${id ? '?art=' + id : ''}`;
 }
 
 export function byRecent(a: Game, b: Game) {

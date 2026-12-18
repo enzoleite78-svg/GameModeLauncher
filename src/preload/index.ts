@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
+  backlog: id => ipcRenderer.invoke('backlog:get', id),
+  saveJournal: (id, data) => ipcRenderer.invoke('backlog:save', id, data),
+  openGuide: (id, index) => ipcRenderer.invoke('backlog:open', id, index),
   achievements: (id, refresh) => ipcRenderer.invoke('game:achievements', id, refresh),
   trailer: (id) => ipcRenderer.invoke('game:trailer', id),
   getCatalog: () => ipcRenderer.invoke('catalog:get'),
@@ -11,6 +14,10 @@ const api: LauncherApi = {
   openInSteam: (appId) => ipcRenderer.invoke('steam:open', appId),
   quit: () => ipcRenderer.invoke('app:quit'),
   completeOnboarding: (avatar) => ipcRenderer.invoke('catalog:completeOnboarding', avatar),
+  gridKeySuffix: () => ipcRenderer.invoke('grid:keySuffix'),
+  saveGridKey: key => ipcRenderer.invoke('grid:saveKey', key),
+  artOptions: (appId, kind) => ipcRenderer.invoke('grid:options', appId, kind),
+  chooseArt: (appId, kind, token) => ipcRenderer.invoke('grid:choose', appId, kind, token),
   steamKeySuffix: () => ipcRenderer.invoke('steam:keySuffix'),
   saveSteamKey: (key) => ipcRenderer.invoke('steam:saveKey', key),
   isFullscreen: () => ipcRenderer.invoke('app:isFullscreen'),

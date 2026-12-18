@@ -5,6 +5,10 @@ const listeners = new Map<string, Set<(c: string) => void>>();
 
 export const DEFAULT_GLOW = 'hsl(190 95% 60%)';
 
+export function invalidateColor(key: string) {
+  cache.delete(key);
+}
+
 export function getColor(key: string) {
   return cache.get(key);
 }

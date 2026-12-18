@@ -1,4 +1,7 @@
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
+import type { Artwork } from '../../shared/artwork';
+import { PersonalPanel } from '../components/PersonalPanel';
+import { ArtPicker } from '../components/ArtPicker';
 import type { Game } from '../../shared/types';
 import { useOrganization } from '../lib/organization';
 import { GameEditor } from '../components/Organization';
@@ -6,7 +9,7 @@ import { Membership } from '../components/Folders';
 import { Achievements } from '../components/Achievements';
 import { Trailer } from '../components/Trailer';
 import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
-import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
+import { DEFAULT_GLOW, extractColor, getColor, invalidateColor } from '../lib/color';
 import { img, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
 import { PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
@@ -17,6 +20,7 @@ export function GamePage({
   runningId,
   onPlay,
   onSettings,
+  onArtwork,
   onSteam,
   onToast,
 }: {
@@ -24,10 +28,12 @@ export function GamePage({
   runningId: number;
   onPlay: (g: Game) => void;
   onSettings: () => void;
+  onArtwork: (art: Artwork) => void;
   onSteam: (g: Game) => void;
   onToast: (t: string) => void;
 }) {
   const user = useUserData();
+  const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState(false);
   const { data } = useOrganization();
   const [choosing, setChoosing] = useState(false);
@@ -43,6 +49,10 @@ export function GamePage({
   return (
     <div className="screen game-page scroll" style={{ '--glow': glow } as CSSProperties}>
       <Backdrop game={game} />
+      {picking && <ArtPicker game={game} close={() => setPicking(false)} settings={onSettings} changed={art => {
+        if (art.capsule !== game.artwork?.capsule) invalidateColor(game.id);
+        onArtwork(art);
+      }} />}
       {editing && <GameEditor game={game} close={() => setEditing(false)} />}
       {choosing && <Membership game={game} close={() => setChoosing(false)} />}
 
@@ -50,6 +60,8 @@ export function GamePage({
         <div className="gp-info">
           <GameLogo game={game} className="gp-logo" />
           <div className="gp-meta">
+            <button className="art-link" data-nav data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play"
+              onClick={() => setPicking(true)} onMouseEnter={hoverFocus}>Personalizar arte</button>
             <span className="store-badge small">
               <SteamIcon /> Steam
             </span>
@@ -63,7 +75,7 @@ export function GamePage({
               className={`btn-play big${isRunning ? ' is-running' : ''}`}
               data-nav
               data-nav-group="gp-actions"
-              data-nav-key="game-play"
+              data-nav-key="game-play" data-nav-up="game-art"
               data-nav-default
               onClick={() => onPlay(game)}
               onMouseEnter={hoverFocus}
@@ -110,6 +122,7 @@ export function GamePage({
         {!isRunning && <Trailer game={game} />}
         <div className="gp-cover">
           <img
+            key={img(game, 'capsule')}
             src={img(game, 'capsule')}
             crossOrigin="anonymous"
             draggable={false}
@@ -138,6 +151,7 @@ export function GamePage({
             ))}
           </div>
         </div>
+        <PersonalPanel key={game.id} appId={game.appId} />
         <Achievements id={game.appId} onSettings={onSettings} />
         <div className="panel glass soon">
           <h2>Capturas de tela</h2>
