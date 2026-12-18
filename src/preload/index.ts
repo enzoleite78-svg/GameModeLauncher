@@ -14,7 +14,10 @@ const api: LauncherApi = {
   steamKeySuffix: () => ipcRenderer.invoke('steam:keySuffix'),
   saveSteamKey: (key) => ipcRenderer.invoke('steam:saveKey', key),
   isFullscreen: () => ipcRenderer.invoke('app:isFullscreen'),
-  toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
+  toggleFullscreen: (persist) => ipcRenderer.invoke('app:toggleFullscreen', persist),
+  saveSections: (sections) => ipcRenderer.invoke('catalog:sections', sections),
+  imageCacheSize: () => ipcRenderer.invoke('images:size'),
+  clearImageCache: () => ipcRenderer.invoke('images:clear'),
   onGameState(cb) {
     const h = (_: unknown, s: GameState) => cb(s);
     ipcRenderer.on('game:state', h);

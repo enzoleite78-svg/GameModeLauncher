@@ -2,6 +2,7 @@
 //   gameimg://steam/<appid>/<capsule|hero|logo|header>
 //   gameimg://avatar/self
 // Ordem: cache próprio -> cache local da Steam / CDN da Steam (conforme o tipo).
+import { ImageCache } from './imageCache';
 import { net } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -28,6 +29,7 @@ const PREFER_CDN: Record<ArtKind, boolean> = { capsule: true, hero: false, logo:
 const CDN = 'https://shared.cloudflare.steamstatic.com/store_item_assets/steam/apps';
 
 export class ImageService {
+  readonly cache: ImageCache;
   private localIndex = new Map<number, Map<string, string>>();
   private missing = new Set<string>();
   private inflight = new Map<string, Promise<string | null>>();
@@ -36,7 +38,9 @@ export class ImageService {
     private steamPath: string | null,
     private cacheDir: string,
     private getAvatarPath: () => string | null,
-  ) {}
+  ) {
+    this.cache = new ImageCache(cacheDir);
+  }
 
   setSteamPath(p: string | null) {
     this.steamPath = p;
@@ -61,8 +65,8 @@ export class ImageService {
       if (appId && kind in LOCAL_NAMES) file = await this.resolve(appId, kind);
     }
 
-    if (!file) return new Response(null, { status: 404, headers: { 'access-control-allow-origin': '*' } });
-    const body = await fs.readFile(file);
+    const body = file && await fs.readFile(file).catch(() => null);
+    if (!file || !body) return new Response(null, { status: 404, headers: { 'access-control-allow-origin': '*' } });
     return new Response(body, {
       headers: {
         'content-type': file.endsWith('.png') ? 'image/png' : 'image/jpeg',
@@ -73,6 +77,7 @@ export class ImageService {
   }
 
   private async achievement(id: string, name: string) {
+    const generation = this.cache.generation;
     const file = path.join(this.cacheDir, 'achievements', id, name);
     if (await exists(file)) return file;
     try {
@@ -80,9 +85,7 @@ export class ImageService {
       const res = await net.fetch(url, { redirect: 'error', signal: AbortSignal.timeout(8000) });
       if (!res.ok || !res.headers.get('content-type')?.startsWith('image/')) return null;
       const bytes = Buffer.from(await res.arrayBuffer());
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(file, bytes);
-      return file;
+      return await this.cache.write(file, bytes, generation);
     } catch {
       return null;
     }
@@ -101,6 +104,7 @@ export class ImageService {
 
   private async doResolve(appId: number, kind: ArtKind): Promise<string | null> {
     const key = `${appId}/${kind}`;
+    const generation = this.cache.generation;
     const ext = kind === 'logo' ? 'png' : 'jpg';
     const cached = path.join(this.cacheDir, 'steam', `${appId}-${kind}.${ext}`);
     if (await exists(cached)) return cached;
@@ -119,9 +123,7 @@ export class ImageService {
           const res = await net.fetch(`${CDN}/${appId}/${name}`);
           if (!res.ok) continue;
           const buf = Buffer.from(await res.arrayBuffer());
-          await fs.mkdir(path.dirname(cached), { recursive: true });
-          await fs.writeFile(cached, buf);
-          return cached;
+          return await this.cache.write(cached, buf, generation);
         } catch {
           /* offline ou bloqueado */
         }
@@ -130,7 +132,7 @@ export class ImageService {
     };
 
     const found = PREFER_CDN[kind] ? (await cdn()) ?? (await local()) : (await local()) ?? (await cdn());
-    if (!found) this.missing.add(key);
+    if (!found && generation === this.cache.generation) this.missing.add(key);
     return found;
   }
 

@@ -1,3 +1,6 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { captureLibrary } from './captureLibrary';
 import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -11,6 +14,12 @@ import { findSteamPath, getRunningAppId, scanSteam } from './steam';
 const args = process.argv.slice(1);
 const windowed = args.includes('--windowed');
 const captureDir = args.find((a) => a.startsWith('--capture='))?.slice('--capture='.length);
+const simulated = captureDir && process.env.CAPTURE_LARGE === '1' ? captureLibrary() : null;
+if (simulated) {
+  const dir = mkdtempSync(path.join(tmpdir(), 'launcher-capture-'));
+  app.setPath('userData', dir);
+  app.setPath('sessionData', dir);
+}
 const devUrl = process.env.VITE_DEV_URL;
 
 protocol.registerSchemesAsPrivileged([
@@ -118,12 +127,13 @@ function watchGame(appId: number, alreadyRunning = false) {
 
 function createWindow() {
   const capture = !!captureDir;
+  const fullscreen = !capture && (catalog.fullscreen ?? !windowed);
   win = new BrowserWindow({
     width: capture ? 1920 : 1600,
     height: capture ? 1080 : 900,
     useContentSize: true,
-    fullscreen: !windowed && !capture,
-    frame: windowed && !capture,
+    fullscreen,
+    frame: !capture && !fullscreen,
     backgroundColor: '#07090d',
     show: false,
     autoHideMenuBar: true,
@@ -165,6 +175,10 @@ function runCapture(dir: string) {
       await win!.webContents.executeJavaScript(`window.__debug?.go(${JSON.stringify(step)})`);
       await wait(2200);
       const after = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
+      if (simulated) {
+        const cards = await win!.webContents.executeJavaScript("document.querySelectorAll('.grid .card').length");
+        console.log(`[capture] ${cards} cards da grade no DOM / ${simulated.library.games.length} jogos`);
+      }
       console.log(`[capture] ${step}: ${before} -> ${after}`);
       const img = await win!.webContents.capturePage();
       await fs.writeFile(path.join(dir, `${step}.png`), img.toPNG());
@@ -192,16 +206,18 @@ app.whenReady().then(async () => {
     return details.achievements(id, steamId64, refresh === true);
   });
   ipcMain.handle('game:trailer', (_, id) => details.trailer(id));
-  ipcMain.handle('catalog:get', () => catalog.snapshot());
+  ipcMain.handle('catalog:get', () => simulated
+    ? { ...catalog.snapshot(), ...simulated, onboardingDone: true, migrated: true }
+    : catalog.snapshot());
   ipcMain.handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
-  ipcMain.handle('library:refresh', refreshLibrary);
+  ipcMain.handle('library:refresh', () => simulated?.library ?? refreshLibrary());
   ipcMain.handle('game:launch', async (_e, appId: number) => {
-    if (!Number.isInteger(appId)) return;
+    if (simulated || !Number.isInteger(appId)) return;
     await shell.openExternal(`steam://rungameid/${appId}`);
     watchGame(appId);
   });
   ipcMain.handle('steam:open', async (_e, appId: number) => {
-    if (!Number.isInteger(appId)) return;
+    if (simulated || !Number.isInteger(appId)) return;
     await shell.openExternal(`steam://nav/games/details/${appId}`);
   });
   ipcMain.handle('app:quit', () => app.quit());
@@ -209,10 +225,15 @@ app.whenReady().then(async () => {
   ipcMain.handle('steam:keySuffix', () => steamKeySuffix(catalog));
   ipcMain.handle('steam:saveKey', (_, key) => saveSteamKey(catalog, key));
   ipcMain.handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
-  ipcMain.handle('app:toggleFullscreen', () => {
-    if (!win) return false;
-    win.setFullScreen(!win.isFullScreen());
-    return win.isFullScreen();
+  ipcMain.handle('catalog:sections', (_, sections) => catalog.saveSections(sections));
+  ipcMain.handle('images:size', () => images.cache.size());
+  ipcMain.handle('images:clear', () => images.cache.clear());
+  ipcMain.handle('app:toggleFullscreen', async (_, persist) => {
+    if (!win || captureDir) return false;
+    const next = !win.isFullScreen();
+    if (persist === true) await catalog.saveFullscreen(next);
+    win?.setFullScreen(next);
+    return win?.isFullScreen() ?? false;
   });
 
   createWindow();

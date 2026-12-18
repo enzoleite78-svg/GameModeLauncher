@@ -65,8 +65,25 @@ function current(): HTMLElement | null {
   return a && a.hasAttribute('data-nav') ? a : null;
 }
 
+// Uma grade virtual pode precisar montar o destino antes de transferir o foco.
+type GridMove = (key: string, dir: Dir) => boolean | undefined;
+let gridMove: GridMove | undefined;
+
+export function registerGridMove(handler: GridMove) {
+  gridMove = handler;
+  return () => { if (gridMove === handler) gridMove = undefined; };
+}
+
+export function rememberedKey(screen: string) {
+  return screenMemory.get(screen);
+}
+
 export function move(dir: Dir): boolean {
   const cur = current();
+  if (cur?.dataset.navGroup === 'grid' && gridMove) {
+    const handled = gridMove(cur.dataset.navKey!, dir);
+    if (handled !== undefined) return handled;
+  }
   const list = focusables();
   if (!cur || !list.includes(cur)) return focusFirst();
 
@@ -85,6 +102,7 @@ export function move(dir: Dir): boolean {
 
   for (const el of list) {
     if (el === cur) continue;
+    if (horizontal && cur.dataset.navGroup?.startsWith('home-') && cur.dataset.navGroup !== el.dataset.navGroup) continue;
     const b = el.getBoundingClientRect();
     const bx = b.left + b.width / 2;
     const by = b.top + b.height / 2;

@@ -116,7 +116,9 @@ export function GameCard({
   badge,
   isDefault,
   navUp,
+  navDown,
 }: {
+  navDown?: string;
   navUp?: string;
   game: Game;
   group: string;
@@ -139,6 +141,7 @@ export function GameCard({
         data-nav-key={navKey}
         data-nav-default={isDefault ? '' : undefined}
         data-nav-up={navUp}
+        data-nav-down={navDown}
         style={{ '--glow': glow } as CSSProperties}
         onFocus={onFocus}
         onClick={onOpen}

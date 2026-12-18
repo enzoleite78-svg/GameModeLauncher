@@ -1,42 +1,60 @@
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { sectionNames, type HomeSection, type SectionId } from '../../shared/preferences';
+import { useUserData } from '../lib/store';
 import type { Game } from '../../shared/types';
 import { Backdrop, GameCard, GameLogo, hoverFocus } from '../components/ui';
 import { byRecent, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
 
 const ROW_SIZE = 10;
+const positions = new Map<SectionId, string>();
 
 export function Home({
   games,
+  sections,
   runningId,
   onOpen,
   onPlay,
   onLibrary,
 }: {
   games: Game[];
+  sections: HomeSection[];
   runningId: number;
   onOpen: (g: Game) => void;
   onPlay: (g: Game) => void;
   onLibrary: () => void;
 }) {
-  // Últimos jogados; sem histórico, uma seleção aleatória dos instalados
-  const row = useMemo(() => {
-    const played = games.filter((g) => g.lastPlayed > 0).sort(byRecent);
-    if (played.length >= ROW_SIZE) return played.slice(0, ROW_SIZE);
-    const rest = games
-      .filter((g) => !g.lastPlayed && g.installed)
-      .map((g) => [Math.random(), g] as const)
-      .sort((a, b) => a[0] - b[0])
-      .map(([, g]) => g);
-    return [...played, ...rest].slice(0, ROW_SIZE);
-  }, [games]);
+  const user = useUserData();
+  const rows = useMemo(() => {
+    const favorites = new Set(user.favorites);
+    const ordered = [...games].sort(byRecent);
+    const filters: Record<SectionId, (g: Game) => boolean> = {
+      continue: (g) => user.progress[g.id] === 'playing' || user.progress[g.id] === 'paused',
+      favorites: (g) => favorites.has(g.id),
+      recent: (g) => g.lastPlayed > 0,
+      never: (g) => !g.playtimeMin && !g.lastPlayed,
+    };
+    return sections.filter((s) => s.enabled).map(({ id }) => ({
+      id, games: ordered.filter(filters[id]).slice(0, ROW_SIZE),
+    })).filter((row) => row.games.length);
+  }, [games, sections, user]);
 
-  const [focusedId, setFocusedId] = useState<string | null>(row[0]?.id ?? null);
-  const hero = row.find((g) => g.id === focusedId) ?? row[0] ?? null;
+  const [focused, setFocused] = useState<{ id?: string }>({});
+  const hero = games.find((g) => g.id === focused.id) ?? rows[0]?.games[0] ?? games[0];
+  const target = (index: number) => {
+    const row = rows[index];
+    if (!row) return undefined;
+    const last = positions.get(row.id);
+    if (last === 'home-all' && index === 0) return last;
+    const game = row.games.find((g) => g.id === last) ?? row.games[0];
+    return `home-${row.id}-${game.id}`;
+  };
 
+  const first = useRef(true);
   useLayoutEffect(() => {
-    enterScreen('home', row[0] ? `home-${row[0].id}` : undefined);
-  }, []);
+    if (first.current || document.activeElement === document.body) enterScreen('home', target(0) ?? 'home-all');
+    first.current = false;
+  }, [rows]);
 
   if (!hero) {
     return (
@@ -48,6 +66,23 @@ export function Home({
   }
 
   const isRunning = runningId === hero.appId;
+  const allGames = (
+    <div className="card-slot">
+      <button className="card card-all" data-nav data-nav-group="home-main" data-nav-key="home-all"
+        data-nav-up="home-play" data-nav-down={target(1)}
+        onFocus={() => {
+          if (rows[0]) positions.set(rows[0].id, 'home-all');
+          setFocused({ id: hero.id });
+        }}
+        onClick={onLibrary} onMouseEnter={hoverFocus}>
+        <span className="all-grid">
+          {Array.from({ length: 9 }, (_, i) => <i key={i} />)}
+        </span>
+        <strong>Todos os Jogos</strong>
+        <span className="pill">{games.length} na biblioteca</span>
+      </button>
+    </div>
+  );
 
   return (
     <div className="screen home">
@@ -62,6 +97,7 @@ export function Home({
             data-nav-group="hero"
             data-nav-key="home-play"
             data-nav-up="tab-home"
+            data-nav-down={target(0) ?? 'home-all'}
             onClick={() => onPlay(hero)}
             onMouseEnter={hoverFocus}
           >
@@ -86,40 +122,28 @@ export function Home({
         </div>
       </section>
 
-      <div className="home-row">
-        {row.map((g, i) => (
-          <GameCard
-            key={g.id}
-            game={g}
-            group="home-row"
-            navKey={`home-${g.id}`}
-            eager
-            isDefault={i === 0}
-            navUp="home-play"
-            onFocus={() => setFocusedId(g.id)}
-            onOpen={() => onOpen(g)}
-            badge={runningId === g.appId ? <span className="card-live">● Jogando</span> : undefined}
-          />
-        ))}
-        <div className="card-slot">
-          <button
-            className="card card-all"
-            data-nav
-            data-nav-group="home-row"
-            data-nav-key="home-all"
-            data-nav-up="home-play"
-            onClick={onLibrary}
-            onMouseEnter={hoverFocus}
-          >
-            <span className="all-grid">
-              {Array.from({ length: 9 }, (_, i) => (
-                <i key={i} />
+      <div className="home-sections scroll">
+        {rows.map((row, index) => (
+          <section key={row.id}>
+            <h2>{sectionNames[row.id]}</h2>
+            <div className="home-row">
+              {row.games.map((g, i) => (
+                <GameCard key={g.id} game={g} group={index === 0 ? 'home-main' : `home-${row.id}`}
+                  navKey={`home-${row.id}-${g.id}`} eager={index === 0} isDefault={index === 0 && i === 0}
+                  navUp={target(index - 1) ?? 'home-play'} navDown={target(index + 1)}
+                  onFocus={() => {
+                    positions.set(row.id, g.id);
+                    setFocused({ id: g.id });
+                  }}
+                  onOpen={() => onOpen(g)}
+                  badge={runningId === g.appId ? <span className="card-live">● Jogando</span> : undefined}
+                />
               ))}
-            </span>
-            <strong>Todos os Jogos</strong>
-            <span className="pill">{games.length} na biblioteca</span>
-          </button>
-        </div>
+              {index === 0 && allGames}
+            </div>
+          </section>
+        ))}
+        {!rows.length && <div className="home-row">{allGames}</div>}
       </div>
     </div>
   );

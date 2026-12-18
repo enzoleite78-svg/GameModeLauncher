@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { defaultSections, type HomeSection } from '../shared/preferences';
 import type { Avatar, Game, GameState, LibraryPayload } from '../shared/types';
 import { Header, type Mode, type Tab } from './components/Header';
 import { Backdrop, GameLogo, Hints, Toasts, type ToastMsg } from './components/ui';
@@ -23,6 +24,7 @@ const api = window.api;
 export function App() {
   const [lib, setLib] = useState<LibraryPayload | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [sections, setSections] = useState<HomeSection[]>(defaultSections);
   const [avatar, setAvatar] = useState<Avatar>('steam');
   const [mode, setModeState] = useState<Mode>('pc');
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
@@ -60,6 +62,7 @@ export function App() {
     void loadCatalog((message) => toast(message, 'warn')).then(async (saved) => {
       if (!active) return;
       setAvatar(saved.avatar);
+      setSections(saved.homeSections);
       if (!saved.onboardingDone) setPanel('avatar');
       if (saved.library) showLibrary({ ...saved.library, runningAppId: 0, steamFound: true });
       showLibrary(await api.refreshLibrary());
@@ -206,6 +209,10 @@ export function App() {
           move('right');
         }
         if (step === 'library') setTab('library');
+        if (step === 'library-end') {
+          const root = document.querySelector('.library');
+          if (root) root.scrollTop = root.scrollHeight;
+        }
         if (step === 'game' && recent) {
           setTab('home');
           setTimeout(() => openGame(recent), 50);
@@ -222,7 +229,7 @@ export function App() {
 
   if (panel) return (
     <div className="app mode-pc">
-      <Setup key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
+      <Setup sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
         library={lib} update={setLib} toast={toast} />
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       <Toasts items={toasts} />
@@ -268,6 +275,7 @@ export function App() {
   } else {
     screen = (
       <Home
+        sections={sections}
         key="home"
         games={games}
         runningId={runningId}

@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { Game } from '../../shared/types';
 import { GameCard, hoverFocus } from '../components/ui';
 import { byRecent, cleanName } from '../lib/format';
 import { onAction } from '../lib/input';
-import { enterScreen, focusByKey } from '../lib/nav';
+import { enterScreen, focusByKey, registerGridMove, rememberedKey } from '../lib/nav';
 import { useUserData } from '../lib/store';
 
 type Filter = 'all' | 'recent' | 'never' | 'favorites';
@@ -24,6 +25,125 @@ const SORTS: [Sort, string][] = [
 // Filtros e busca sobrevivem à troca de tela
 const saved = { filter: 'all' as Filter, sort: 'name' as Sort, query: '' };
 
+const OVERSCAN = 2;
+
+function useVirtualGrid(list: Game[]) {
+  const viewport = useRef<HTMLDivElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const initialRange = { list, start: 0, end: 32, top: 0, bottom: 0, visible: 0 };
+  const [windowRange, setRange] = useState(initialRange);
+  const range = windowRange.list === list ? windowRange : initialRange;
+  const first = useRef(true);
+  const restore = useRef(true);
+  const scrolledFocus = useRef<string | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    const root = viewport.current!;
+    const el = grid.current;
+    const initial = first.current;
+    first.current = false;
+    if (!el || !list.length) {
+      root.scrollTop = 0;
+      return;
+    }
+    const indices = new Map(list.map((g, i) => [`lib-${g.id}`, i]));
+    let columns = 1;
+    let pitch = 1;
+    let rows = 1;
+    let previous = '';
+    let header = 0;
+
+    function renderWindow(row?: number) {
+      const offset = Math.max(0, root.scrollTop - el!.offsetTop);
+      const visible = row ?? Math.floor(offset / pitch);
+      const count = Math.ceil(root.clientHeight / pitch) + 1;
+      const start = Math.max(0, Math.min(rows - 1, visible) - OVERSCAN);
+      const end = Math.min(rows, visible + count + OVERSCAN);
+      const signature = [start, end, visible, columns, pitch].join('/');
+      if (previous === signature) return;
+      previous = signature;
+      setRange({
+        list, start: start * columns, end: end * columns, visible: visible * columns,
+        top: start * pitch, bottom: (rows - end) * pitch,
+      });
+    }
+
+    function measure() {
+      header = parseFloat(getComputedStyle(root).paddingTop);
+      const css = getComputedStyle(el!);
+      columns = css.gridTemplateColumns.split(' ').length;
+      const card = el!.querySelector<HTMLElement>('.card-slot');
+      if (!card) return;
+      pitch = parseFloat(getComputedStyle(card).height) + parseFloat(css.rowGap);
+      rows = Math.ceil(list.length / columns);
+      const active = (document.activeElement as HTMLElement)?.dataset.navKey;
+      const key = initial && !previous ? rememberedKey('library') : active;
+      const index = key ? indices.get(key) : undefined;
+      if (index !== undefined) renderWindow(Math.floor(index / columns));
+      else renderWindow();
+    }
+
+    if (!initial) root.scrollTop = 0;
+    measure();
+    const observer = new ResizeObserver(() => {
+      const active = document.activeElement as HTMLElement;
+      measure();
+      if (el.contains(active)) active.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+    });
+    observer.observe(root);
+    const scroll = () => {
+      const active = document.activeElement as HTMLElement;
+      // Se o mouse afastar o cartão focado da janela renderizada, manter a coluna.
+      if (el.contains(active)) {
+        const i = indices.get(active.dataset.navKey!);
+        const row = Math.ceil((root.scrollTop + header - el.offsetTop) / pitch);
+        const nearest = Math.max(0, Math.min(rows - 1, row)) * columns;
+        if (i !== undefined) scrolledFocus.current = `lib-${list[Math.min(list.length - 1, nearest + i % columns)].id}`;
+      }
+      renderWindow();
+    };
+    root.addEventListener('scroll', scroll, { passive: true });
+
+    const unregister = registerGridMove((key, dir) => {
+      const i = indices.get(key);
+      if (i === undefined) return;
+      if (dir === 'up' && i < columns) return;
+      if ((dir === 'left' && i % columns === 0) || (dir === 'right' && i % columns === columns - 1)) return false;
+      let next = i + ({ left: -1, right: 1, up: -columns, down: columns })[dir];
+      if (dir === 'down' && Math.floor(i / columns) < rows - 1) next = Math.min(next, list.length - 1);
+      if (!list[next]) return false;
+      const target = `lib-${list[next].id}`;
+      if (focusByKey(target)) return true;
+      // Repetição rápida do direcional pode ultrapassar a margem já montada.
+      flushSync(() => renderWindow(Math.floor(next / columns)));
+      return focusByKey(target, false);
+    });
+    return () => {
+      unregister();
+      observer.disconnect();
+      root.removeEventListener('scroll', scroll);
+    };
+  }, [list]);
+
+  useLayoutEffect(() => {
+    if (restore.current) {
+      const key = rememberedKey('library');
+      const index = list.findIndex((g) => `lib-${g.id}` === key);
+      if (index >= 0 && (index < range.start || index >= range.end)) return;
+      restore.current = false;
+      enterScreen('library', list[0] ? `lib-${list[0].id}` : 'filter-all');
+    } else if (document.activeElement === document.body && grid.current) {
+      const key = scrolledFocus.current;
+      const target = key && grid.current.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(key)}"]`);
+      if (target) target.focus({ preventScroll: true });
+      else focusByKey(`lib-${list[range.start].id}`, false);
+    }
+    scrolledFocus.current = undefined;
+  }, [list, range]);
+
+  return { viewport, grid, range };
+}
+
 export function Library({ games, runningId, onOpen }: { games: Game[]; runningId: number; onOpen: (g: Game) => void }) {
   const [filter, setFilter] = useState<Filter>(saved.filter);
   const [sort, setSort] = useState<Sort>(saved.sort);
@@ -35,13 +155,14 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
     Object.assign(saved, { filter, sort, query });
   }, [filter, sort, query]);
 
+  const favorites = useMemo(() => new Set(user.favorites), [user.favorites]);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     let out = games.filter((g) => {
       if (q && !g.name.toLowerCase().includes(q)) return false;
       if (filter === 'recent') return g.lastPlayed > 0;
       if (filter === 'never') return !g.playtimeMin;
-      if (filter === 'favorites') return user.favorites.includes(g.id);
+      if (filter === 'favorites') return favorites.has(g.id);
       return true;
     });
     out = [...out].sort(
@@ -52,11 +173,9 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
           : (a, b) => cleanName(a.name).localeCompare(cleanName(b.name), 'pt-BR'),
     );
     return out;
-  }, [games, filter, sort, query, user.favorites]);
+  }, [games, filter, sort, query, favorites]);
 
-  useLayoutEffect(() => {
-    enterScreen('library', list[0] ? `lib-${list[0].id}` : 'filter-all');
-  }, []);
+  const { viewport, grid, range } = useVirtualGrid(list);
 
   // Y / F: buscar
   useEffect(
@@ -77,7 +196,7 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
   };
 
   return (
-    <div className="screen library scroll">
+    <div className="screen library scroll" ref={viewport}>
       <div className="lib-head">
         <h1>Biblioteca</h1>
         <p>
@@ -120,6 +239,7 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
               ref={searchRef}
               data-nav
               data-nav-key="search"
+              data-nav-down={list[0] ? `lib-${list[0].id}` : undefined}
               placeholder="Buscar na biblioteca…"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -131,19 +251,20 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
       </div>
 
       {list.length ? (
-        <div className="grid">
-          {list.map((g) => (
+        <div className="grid" ref={grid} style={{ paddingTop: range.top, paddingBottom: range.bottom }}>
+          {list.slice(range.start, range.end).map((g, offset) => (
             <GameCard
               key={g.id}
               game={g}
               group="grid"
+              isDefault={range.start + offset === range.visible}
               navKey={`lib-${g.id}`}
               label
               onOpen={() => onOpen(g)}
               badge={
                 <>
                   {runningId === g.appId && <span className="card-live">● Jogando</span>}
-                  {user.favorites.includes(g.id) && <span className="card-fav">★</span>}
+                  {favorites.has(g.id) && <span className="card-fav">★</span>}
                 </>
               }
             />

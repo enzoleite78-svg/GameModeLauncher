@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { cacheLimit, sectionNames, type HomeSection } from '../../shared/preferences';
 import type { Avatar, LibraryPayload } from '../../shared/types';
 import { AvatarImage } from '../components/Header';
 import { hoverFocus, type ToastMsg } from '../components/ui';
-import { enterScreen } from '../lib/nav';
+import { enterScreen, focusByKey } from '../lib/nav';
 import { sfx } from '../lib/sound';
 
 const steps = ['avatar', 'accounts', 'play'] as const;
@@ -10,6 +11,8 @@ const titles = { avatar: 'Avatar', accounts: 'Contas', play: 'Jogar', settings: 
 export type Panel = keyof typeof titles;
 
 interface Props {
+  sections: HomeSection[];
+  changeSections: (sections: HomeSection[]) => void;
   panel: Panel;
   go: (panel: Panel | null) => void;
   avatar: Avatar;
@@ -114,7 +117,7 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
         Sons da interface <i />
       </button>
       <button data-nav data-nav-key="fullscreen" className="setup-line" role="switch" aria-checked={full}
-        onMouseEnter={hoverFocus} onClick={() => void window.api.toggleFullscreen().then(setFull)
+        onMouseEnter={hoverFocus} onClick={() => void window.api.toggleFullscreen(true).then(setFull)
           .catch(() => toast('Não foi possível alternar a tela cheia.', 'warn'))}>
         Tela cheia <i />
       </button>
@@ -125,7 +128,7 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
         }}>
         Reproduzir trailers automaticamente <i />
       </button>
-      <button data-nav data-nav-key="rescan" data-nav-down="steam-input" className="setup-line"
+      <button data-nav data-nav-key="rescan" data-nav-down="cache-clear" className="setup-line"
         onMouseEnter={hoverFocus} onClick={scan}>
         {scanning ? 'Procurando jogos…' : 'Reescanear biblioteca'}
         <span>{library.games.length} {library.games.length === 1 ? 'jogo' : 'jogos'} ↻</span>
@@ -134,7 +137,77 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
   );
 }
 
-export function Setup({ panel, go, avatar, choose, library, update, toast }: Props) {
+function HomePreferences({ sections, changeSections, toast }: Pick<Props, 'sections' | 'changeSections' | 'toast'>) {
+  async function edit(index: number, direction: -1 | 0 | 1) {
+    const next = [...sections];
+    const other = index + direction;
+    if (!next[other]) return;
+    if (direction) [next[index], next[other]] = [next[other], next[index]];
+    else next[index] = { ...next[index], enabled: !next[index].enabled };
+    changeSections(next);
+    if (direction) {
+      const key = `order-${sections[index].id}-${direction}`;
+      requestAnimationFrame(() => focusByKey(key, false));
+    }
+    try {
+      await window.api.saveSections(next);
+    } catch {
+      toast('Não foi possível salvar as seções do Início.', 'warn');
+    }
+  }
+
+  return (
+    <div className="preferences section-settings">
+      <h2>Seções do Início</h2>
+      {sections.map(({ id, enabled }, i) => (
+        <div key={id} className="section-setting">
+          <button data-nav data-nav-key={`section-${id}`} role="switch" aria-checked={enabled}
+            className="setup-line" onClick={() => edit(i, 0)} onMouseEnter={hoverFocus}>
+            {sectionNames[id]} <i />
+          </button>
+          {([-1, 1] as const).map((dir) => (
+            <button key={dir} data-nav data-nav-key={`order-${id}-${dir}`} aria-disabled={!sections[i + dir]}
+              aria-label={`${dir < 0 ? 'Subir' : 'Descer'} ${sectionNames[id]}`}
+              onClick={() => edit(i, dir)} onMouseEnter={hoverFocus}>{dir < 0 ? '↑' : '↓'}</button>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function CacheSettings({ toast }: Pick<Props, 'toast'>) {
+  const [bytes, setBytes] = useState<number>();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void window.api.imageCacheSize().then(setBytes).catch(() => toast('Falha ao medir o cache.', 'warn'));
+  }, [toast]);
+
+  async function clear() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      setBytes(await window.api.clearImageCache());
+      toast('Cache de imagens limpo.', 'ok');
+    } catch {
+      toast('Algumas imagens não puderam ser removidas.', 'warn');
+      setBytes(await window.api.imageCacheSize().catch(() => undefined));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const mb = (value: number) => (value / 1024 ** 2).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  return (
+    <button className="setup-line cache-setting" data-nav data-nav-key="cache-clear"
+      onMouseEnter={hoverFocus} onClick={clear}>
+      {busy ? 'Limpando…' : 'Limpar cache de imagens'}
+      <span>{bytes === undefined ? '—' : mb(bytes)} de {mb(cacheLimit)} MB</span>
+    </button>
+  );
+}
+
+export function Setup({ sections, changeSections, panel, go, avatar, choose, library, update, toast }: Props) {
   const settings = panel === 'settings';
   const [finishing, setFinishing] = useState(false);
   const step = settings ? -1 : steps.indexOf(panel);
@@ -155,14 +228,21 @@ export function Setup({ panel, go, avatar, choose, library, update, toast }: Pro
 
   return (
     <main className="screen scroll setup" data-nav-layer>
-      <section className="setup-body">
+      <section className={settings ? 'setup-body settings-body' : 'setup-body'}>
         {!settings && <ol className="setup-steps">
           {steps.map((id, i) => <li key={id} aria-current={panel === id ? 'step' : undefined}>
             <b>{i < step ? '✓' : i + 1}</b>{titles[id]}
           </li>)}
         </ol>}
         <h1>{settings ? titles.settings : ['Escolha seu avatar', 'Conecte a Steam', 'Tudo pronto!'][step]}</h1>
-        {settings && <Preferences library={library} update={update} toast={toast} />}
+        {settings && <div className="settings-columns">
+          <div>
+            <h2>Geral</h2>
+            <Preferences library={library} update={update} toast={toast} />
+            <CacheSettings toast={toast} />
+          </div>
+          <HomePreferences sections={sections} changeSections={changeSections} toast={toast} />
+        </div>}
         {panel === 'avatar' && <div className="portraits">
           {(['steam', 'planet', 'bolt'] as const).map((id) => (
             <button key={id} data-nav data-nav-key={`pick-${id}`} data-nav-down="continue"

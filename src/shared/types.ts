@@ -1,3 +1,5 @@
+import type { HomeSection } from './preferences';
+
 export type GameSource = 'steam';
 
 export interface Game {
@@ -48,6 +50,7 @@ export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
 export type Avatar = 'steam' | 'planet' | 'bolt';
 
 export interface CatalogSnapshot {
+  homeSections: HomeSection[];
   onboardingDone: boolean;
   avatar: Avatar;
   library: SavedLibrary | null;
@@ -77,7 +80,10 @@ export interface LauncherApi {
   openInSteam(appId: number): Promise<void>;
   quit(): Promise<void>;
   isFullscreen(): Promise<boolean>;
-  toggleFullscreen(): Promise<boolean>;
+  toggleFullscreen(persist?: boolean): Promise<boolean>;
+  saveSections(sections: HomeSection[]): Promise<void>;
+  imageCacheSize(): Promise<number>;
+  clearImageCache(): Promise<number>;
   completeOnboarding(avatar: Avatar): Promise<void>;
   steamKeySuffix(): Promise<string | null>;
   saveSteamKey(key: string): Promise<string>;

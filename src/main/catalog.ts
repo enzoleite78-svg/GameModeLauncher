@@ -1,3 +1,4 @@
+import { defaultSections, validSections, type HomeSection } from '../shared/preferences';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
@@ -5,6 +6,8 @@ import { isUserData } from '../shared/userData';
 
 interface Catalog {
   version: 1;
+  homeSections?: HomeSection[];
+  fullscreen?: boolean;
   onboardingDone?: boolean;
   avatar?: Avatar;
   encryptedSteamKey?: string;
@@ -65,9 +68,24 @@ export class CatalogStore {
     const { library, userData, migrated, avatar, onboardingDone } = this.data;
     return {
       library, userData, migrated, readOnly: this.readOnly,
+      homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
       avatar: avatar === 'planet' || avatar === 'bolt' ? avatar : 'steam',
     };
+  }
+
+  get fullscreen() {
+    return typeof this.data.fullscreen === 'boolean' ? this.data.fullscreen : undefined;
+  }
+
+  saveFullscreen(fullscreen: boolean) {
+    return this.update((current) => ({ ...current, fullscreen }));
+  }
+
+  saveSections(sections: HomeSection[]) {
+    if (!validSections(sections)) throw new Error('Seções inválidas');
+    const homeSections = sections.map(({ id, enabled }) => ({ id, enabled }));
+    return this.update((current) => ({ ...current, homeSections }));
   }
 
   completeOnboarding(avatar: Avatar) {
