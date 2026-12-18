@@ -1,0 +1,181 @@
+// Entrada híbrida: controle (Gamepad API), teclado e mouse.
+// Tudo vira "ações" para a UI. O dispositivo ativo troca em silêncio:
+// mexer o mouse mostra o cursor; apertar o controle/teclado esconde.
+
+export type Action =
+  | 'up' | 'down' | 'left' | 'right'
+  | 'accept' | 'back' | 'x' | 'y'
+  | 'lb' | 'rb' | 'start' | 'select';
+
+export type Device = 'xbox' | 'playstation' | 'nintendo' | 'keyboard' | 'mouse';
+
+type Handler = (a: Action) => boolean | void;
+
+const handlers: Handler[] = [];
+const deviceListeners = new Set<(d: Device) => void>();
+let device: Device = 'keyboard';
+let padFamily: Exclude<Device, 'keyboard' | 'mouse'> = 'xbox';
+
+/** Registra um tratador. O mais recente tem prioridade; retornar true consome. */
+export function onAction(h: Handler) {
+  handlers.unshift(h);
+  return () => {
+    const i = handlers.indexOf(h);
+    if (i >= 0) handlers.splice(i, 1);
+  };
+}
+
+function emit(a: Action) {
+  for (const h of [...handlers]) if (h(a) === true) return;
+}
+
+export function getDevice() {
+  return device;
+}
+
+/** Família de glyphs a mostrar: controle conectado ou teclado. */
+export function glyphFamily(): Device {
+  return device === 'mouse' ? (navigator.getGamepads().some(Boolean) ? padFamily : 'keyboard') : device;
+}
+
+export function onDeviceChange(cb: (d: Device) => void) {
+  deviceListeners.add(cb);
+  return () => {
+    deviceListeners.delete(cb);
+  };
+}
+
+function setDevice(d: Device) {
+  if (d === device) return;
+  device = d;
+  document.documentElement.dataset.input = d === 'mouse' ? 'mouse' : 'pad';
+  deviceListeners.forEach((cb) => cb(d));
+}
+
+function familyOf(id: string): typeof padFamily {
+  if (/054c|playstation|dualsense|dualshock|wireless controller/i.test(id)) return 'playstation';
+  if (/057e|nintendo|pro controller|joy-con/i.test(id)) return 'nintendo';
+  return 'xbox';
+}
+
+// ---------------- Teclado ----------------
+const KEYMAP: Record<string, Action> = {
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
+  Enter: 'accept', ' ': 'accept', Escape: 'back', Backspace: 'back',
+  q: 'lb', e: 'rb', f: 'y', x: 'x', m: 'select', Tab: 'start',
+};
+
+window.addEventListener('keydown', (ev) => {
+  const typing = (ev.target as HTMLElement)?.tagName === 'INPUT';
+  let key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+  if (typing) {
+    // No campo de texto, só setas verticais, Enter e Esc navegam
+    if (key === 'Escape' || key === 'ArrowUp' || key === 'ArrowDown') (ev.target as HTMLElement).blur();
+    else if (key === 'Enter') {
+      (ev.target as HTMLElement).blur();
+      key = 'ArrowDown';
+    } else return;
+  }
+  if (ev.key === 'F11') return; // reservado para captura de tela (futuro)
+  const action = KEYMAP[key];
+  if (!action) return;
+  ev.preventDefault();
+  setDevice('keyboard');
+  emit(action);
+});
+
+// ---------------- Mouse ----------------
+let lastMouse = { x: -1, y: -1 };
+window.addEventListener('mousemove', (ev) => {
+  // Ignora "movimentos" falsos gerados por rolagem/layout
+  if (Math.abs(ev.screenX - lastMouse.x) + Math.abs(ev.screenY - lastMouse.y) < 3) return;
+  lastMouse = { x: ev.screenX, y: ev.screenY };
+  setDevice('mouse');
+});
+window.addEventListener('mousedown', (ev) => {
+  if (ev.button === 3) emit('back'); // botão "voltar" do mouse
+});
+window.addEventListener('contextmenu', (ev) => ev.preventDefault());
+
+// ---------------- Controle ----------------
+// Mapeamento "standard": 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 View, 9 Menu, 12-15 D-pad
+const BUTTONS: [number, Action][] = [
+  [0, 'accept'], [1, 'back'], [2, 'x'], [3, 'y'],
+  [4, 'lb'], [5, 'rb'], [8, 'select'], [9, 'start'],
+];
+const DIRS: Action[] = ['up', 'down', 'left', 'right'];
+const REPEAT_DELAY = 360;
+const REPEAT_RATE = 85;
+
+const prevButtons = new Map<string, boolean>();
+const dirHeld = new Map<Action, number>(); // ação -> próximo disparo (ms)
+
+function pollPads(now: number) {
+  const pads = navigator.getGamepads();
+  const dirNow = new Set<Action>();
+
+  for (const pad of pads) {
+    if (!pad || !pad.connected) continue;
+    const b = (i: number) => !!pad.buttons[i]?.pressed;
+
+    for (const [i, action] of BUTTONS) {
+      const key = `${pad.index}:${i}`;
+      const pressed = b(i);
+      if (pressed && !prevButtons.get(key)) {
+        padFamily = familyOf(pad.id);
+        setDevice(padFamily);
+        emit(action);
+      }
+      prevButtons.set(key, pressed);
+    }
+
+    const ax = pad.axes[0] ?? 0;
+    const ay = pad.axes[1] ?? 0;
+    if (b(12) || ay < -0.55) dirNow.add('up');
+    if (b(13) || ay > 0.55) dirNow.add('down');
+    if (b(14) || ax < -0.55) dirNow.add('left');
+    if (b(15) || ax > 0.55) dirNow.add('right');
+  }
+
+  for (const d of DIRS) {
+    if (dirNow.has(d)) {
+      const next = dirHeld.get(d);
+      if (next === undefined) {
+        const pad = [...pads].find(Boolean);
+        if (pad) {
+          padFamily = familyOf(pad.id);
+          setDevice(padFamily);
+        }
+        emit(d);
+        dirHeld.set(d, now + REPEAT_DELAY);
+      } else if (now >= next) {
+        emit(d);
+        dirHeld.set(d, now + REPEAT_RATE);
+      }
+    } else dirHeld.delete(d);
+  }
+}
+
+let polling = false;
+function loop(now: number) {
+  pollPads(now);
+  if (polling) requestAnimationFrame(loop);
+}
+function startPolling() {
+  if (polling) return;
+  polling = true;
+  requestAnimationFrame(loop);
+}
+window.addEventListener('gamepadconnected', (e) => {
+  padFamily = familyOf(e.gamepad.id);
+  startPolling();
+  deviceListeners.forEach((cb) => cb(device));
+});
+window.addEventListener('gamepaddisconnected', () => {
+  if (!navigator.getGamepads().some(Boolean)) polling = false;
+  deviceListeners.forEach((cb) => cb(device));
+});
+// Controles já conectados antes de a página abrir só aparecem após um input
+startPolling();
+
+document.documentElement.dataset.input = 'pad';

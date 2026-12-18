@@ -1,0 +1,39 @@
+import type { Game } from '../../shared/types';
+
+export function playtime(min: number) {
+  if (!min) return 'Nunca jogado';
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+}
+
+export function lastPlayed(ts: number) {
+  if (!ts) return 'Nunca';
+  const d = new Date(ts * 1000);
+  const today = new Date();
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((start(today) - start(d)) / 86_400_000);
+  if (days <= 0) return 'Hoje';
+  if (days === 1) return 'Ontem';
+  if (days < 7) return `Há ${days} dias`;
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short', year: d.getFullYear() === today.getFullYear() ? undefined : 'numeric' });
+}
+
+export function size(bytes: number) {
+  if (!bytes) return '—';
+  const gb = bytes / 1024 ** 3;
+  return gb >= 1 ? `${gb.toFixed(1).replace('.', ',')} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
+}
+
+export function img(game: Pick<Game, 'appId'>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
+  return `gameimg://steam/${game.appId}/${kind}`;
+}
+
+export function byRecent(a: Game, b: Game) {
+  return b.lastPlayed - a.lastPlayed || a.name.localeCompare(b.name, 'pt-BR');
+}
+
+export function cleanName(name: string) {
+  return name.replace(/[™®©]/g, '').trim();
+}

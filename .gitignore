@@ -1,0 +1,20 @@
+node_modules/
+dist/
+release/
+.captures/
+*.log
+
+# Segredos / configs locais
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+config.local.*
+
+# SO / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

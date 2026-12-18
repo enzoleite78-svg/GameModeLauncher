@@ -1,0 +1,207 @@
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import type { Game } from '../../shared/types';
+import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
+import { cleanName, img } from '../lib/format';
+import { getDevice, glyphFamily, onDeviceChange, type Action, type Device } from '../lib/input';
+
+/** Com o mouse, passar por cima foca o item (sem rolar a tela). */
+export function hoverFocus(e: MouseEvent<HTMLElement>) {
+  if (getDevice() === 'mouse' && document.activeElement !== e.currentTarget) {
+    e.currentTarget.focus({ preventScroll: true });
+  }
+}
+
+export function useDevice() {
+  const [d, setD] = useState<Device>(glyphFamily());
+  useEffect(() => onDeviceChange(() => setD(glyphFamily())), []);
+  return d;
+}
+
+// ---------------- Glyphs dinâmicos ----------------
+const GLYPHS: Record<string, Partial<Record<Action, string>>> = {
+  xbox: { accept: 'A', back: 'B', x: 'X', y: 'Y', lb: 'LB', rb: 'RB', start: '≡', select: '⧉' },
+  playstation: { accept: '✕', back: '○', x: '□', y: '△', lb: 'L1', rb: 'R1', start: '≡', select: '⧉' },
+  nintendo: { accept: 'A', back: 'B', x: 'Y', y: 'X', lb: 'L', rb: 'R', start: '+', select: '−' },
+  keyboard: { accept: 'Enter', back: 'Esc', x: 'X', y: 'F', lb: 'Q', rb: 'E', start: 'Tab', select: 'M' },
+};
+
+export function Glyph({ action }: { action: Action }) {
+  const fam = useDevice();
+  const family = fam === 'mouse' ? 'keyboard' : fam;
+  const label = GLYPHS[family]?.[action] ?? action;
+  return (
+    <span className={`glyph glyph-${family} glyph-${action}`} data-wide={label.length > 1 ? '' : undefined}>
+      {label}
+    </span>
+  );
+}
+
+export function Hints({ items }: { items: [Action, string][] }) {
+  return (
+    <footer className="hints">
+      {items.map(([a, label]) => (
+        <span key={a + label} className="hint">
+          <Glyph action={a} />
+          {label}
+        </span>
+      ))}
+    </footer>
+  );
+}
+
+// ---------------- Relógio ----------------
+export function Clock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const t = setInterval(() => setNow(new Date()), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="clock">{now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span>;
+}
+
+// ---------------- Fundo dinâmico com crossfade ----------------
+interface Layer {
+  id: number;
+  srcs: string[];
+}
+
+export function Backdrop({ game, blur = false }: { game: Game | null; blur?: boolean }) {
+  const [layers, setLayers] = useState<Layer[]>([]);
+  const counter = useRef(0);
+
+  useEffect(() => {
+    if (!game) return;
+    const t = setTimeout(() => {
+      const id = ++counter.current;
+      setLayers((ls) => [...ls.slice(-1), { id, srcs: [img(game, 'hero'), img(game, 'header')] }]);
+    }, 70); // debounce: segurar o direcional não carrega todos os heróis
+    return () => clearTimeout(t);
+  }, [game?.id]);
+
+  return (
+    <div className={`backdrop${blur ? ' backdrop-blur' : ''}`} aria-hidden>
+      {layers.map((l, i) => (
+        <BackdropImage key={l.id} srcs={l.srcs} top={i === layers.length - 1} />
+      ))}
+      <div className="backdrop-shade" />
+    </div>
+  );
+}
+
+function BackdropImage({ srcs, top }: { srcs: string[]; top: boolean }) {
+  const [i, setI] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  if (i >= srcs.length) return null;
+  return (
+    <img
+      className={`backdrop-img${loaded && top ? ' in' : ''}${i > 0 ? ' fallback' : ''}`}
+      src={srcs[i]}
+      decoding="async"
+      draggable={false}
+      onLoad={() => setLoaded(true)}
+      onError={() => setI(i + 1)}
+    />
+  );
+}
+
+// ---------------- Card de jogo ----------------
+export function GameCard({
+  game,
+  group,
+  navKey,
+  onOpen,
+  onFocus,
+  label,
+  eager,
+  badge,
+  isDefault,
+  navUp,
+}: {
+  navUp?: string;
+  game: Game;
+  group: string;
+  navKey: string;
+  onOpen: () => void;
+  onFocus?: () => void;
+  label?: boolean;
+  eager?: boolean;
+  badge?: ReactNode;
+  isDefault?: boolean;
+}) {
+  const [glow, setGlow] = useState(getColor(game.id) ?? DEFAULT_GLOW);
+  const [failed, setFailed] = useState(false);
+  return (
+    <div className="card-slot">
+      <button
+        className="card"
+        data-nav
+        data-nav-group={group}
+        data-nav-key={navKey}
+        data-nav-default={isDefault ? '' : undefined}
+        data-nav-up={navUp}
+        style={{ '--glow': glow } as CSSProperties}
+        onFocus={onFocus}
+        onClick={onOpen}
+        onMouseEnter={hoverFocus}
+        aria-label={game.name}
+      >
+        {!failed ? (
+          <img
+            className="card-img"
+            src={img(game, 'capsule')}
+            crossOrigin="anonymous"
+            loading={eager ? 'eager' : 'lazy'}
+            decoding="async"
+            draggable={false}
+            onLoad={(e) => setGlow(extractColor(game.id, e.currentTarget))}
+            onError={() => setFailed(true)}
+          />
+        ) : (
+          <div className="card-fallback">
+            <img src={img(game, 'header')} draggable={false} onError={(e) => (e.currentTarget.style.display = 'none')} />
+            <span>{cleanName(game.name)}</span>
+          </div>
+        )}
+        {badge}
+        {!game.installed && <span className="card-badge">Não instalado</span>}
+      </button>
+      {label && <span className="card-label">{cleanName(game.name)}</span>}
+    </div>
+  );
+}
+
+// ---------------- Logo do jogo (PNG transparente) ou título ----------------
+export function GameLogo({ game, className = '' }: { game: Game; className?: string }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [game.id]);
+  if (failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
+  return (
+    <img
+      key={game.id}
+      className={`game-logo ${className}`}
+      src={img(game, 'logo')}
+      alt={game.name}
+      draggable={false}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+// ---------------- Toasts ----------------
+export interface ToastMsg {
+  id: number;
+  text: string;
+  tone?: 'info' | 'ok' | 'warn';
+}
+
+export function Toasts({ items }: { items: ToastMsg[] }) {
+  return (
+    <div className="toasts">
+      {items.map((t) => (
+        <div key={t.id} className={`toast toast-${t.tone ?? 'info'}`}>
+          {t.text}
+        </div>
+      ))}
+    </div>
+  );
+}

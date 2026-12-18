@@ -1,0 +1,141 @@
+import { useLayoutEffect, useState, type CSSProperties } from 'react';
+import type { Game } from '../../shared/types';
+import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
+import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
+import { img, lastPlayed, playtime, size } from '../lib/format';
+import { enterScreen } from '../lib/nav';
+import { PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
+import { PlayIcon, SteamIcon } from './Home';
+
+export function GamePage({
+  game,
+  runningId,
+  onPlay,
+  onSteam,
+  onToast,
+}: {
+  game: Game;
+  runningId: number;
+  onPlay: (g: Game) => void;
+  onSteam: (g: Game) => void;
+  onToast: (t: string) => void;
+}) {
+  const user = useUserData();
+  const fav = user.favorites.includes(game.id);
+  const progress: Progress = user.progress[game.id] ?? (game.playtimeMin ? 'playing' : 'none');
+  const [glow, setGlow] = useState(getColor(game.id) ?? DEFAULT_GLOW);
+  const isRunning = runningId === game.appId;
+
+  useLayoutEffect(() => {
+    enterScreen(`game:${game.id}`, 'game-play');
+  }, [game.id]);
+
+  return (
+    <div className="screen game-page scroll" style={{ '--glow': glow } as CSSProperties}>
+      <Backdrop game={game} />
+
+      <section className="gp-top">
+        <div className="gp-info">
+          <GameLogo game={game} className="gp-logo" />
+          <div className="gp-meta">
+            <span className="store-badge small">
+              <SteamIcon /> Steam
+            </span>
+            <span>{game.installed ? 'Instalado' : 'Não instalado'}</span>
+            {game.installDir && <span className="gp-path">{game.installDir}</span>}
+          </div>
+
+          <div className="gp-actions">
+            <button
+              className={`btn-play big${isRunning ? ' is-running' : ''}`}
+              data-nav
+              data-nav-group="gp-actions"
+              data-nav-key="game-play"
+              data-nav-default
+              onClick={() => onPlay(game)}
+              onMouseEnter={hoverFocus}
+            >
+              <PlayIcon />
+              {isRunning ? 'JOGANDO' : game.installed ? 'JOGAR' : 'INSTALAR'}
+            </button>
+            <button
+              className={`btn-ghost${fav ? ' on' : ''}`}
+              data-nav
+              data-nav-group="gp-actions"
+              data-nav-key="game-fav"
+              onClick={() => onToast(toggleFavorite(game.id) ? 'Adicionado aos favoritos' : 'Removido dos favoritos')}
+              onMouseEnter={hoverFocus}
+            >
+              {fav ? '★' : '☆'} Favorito
+            </button>
+            <button
+              className="btn-ghost"
+              data-nav
+              data-nav-group="gp-actions"
+              data-nav-key="game-steam"
+              onClick={() => onSteam(game)}
+              onMouseEnter={hoverFocus}
+            >
+              <SteamIcon /> Abrir na Steam
+            </button>
+          </div>
+
+          <div className="gp-stats">
+            <Stat label="Tempo jogado" value={playtime(game.playtimeMin)} />
+            <Stat label="Última sessão" value={lastPlayed(game.lastPlayed)} />
+            <Stat label="Espaço em disco" value={size(game.sizeBytes)} />
+            <Stat label="Progresso" value={PROGRESS_LABEL[progress]} />
+          </div>
+        </div>
+
+        <div className="gp-cover">
+          <img
+            src={img(game, 'capsule')}
+            crossOrigin="anonymous"
+            draggable={false}
+            onLoad={(e) => setGlow(extractColor(game.id, e.currentTarget))}
+            onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
+          />
+        </div>
+      </section>
+
+      <section className="gp-panels">
+        <div className="panel glass">
+          <h2>Meu progresso</h2>
+          <div className="progress-chips">
+            {(Object.keys(PROGRESS_LABEL) as Progress[]).map((p) => (
+              <button
+                key={p}
+                data-nav
+                data-nav-group="progress"
+                data-nav-key={`progress-${p}`}
+                className={`chip-btn${progress === p ? ' active' : ''}`}
+                onClick={() => setProgress(game.id, p)}
+                onMouseEnter={hoverFocus}
+              >
+                {PROGRESS_LABEL[p]}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="panel glass soon">
+          <h2>Conquistas</h2>
+          <p>Lista completa com ícones e progresso: chega quando conectarmos sua chave da API da Steam nas Configurações.</p>
+        </div>
+        <div className="panel glass soon">
+          <h2>Capturas de tela</h2>
+          <p>Com F11 durante o jogo, cada captura vai para a pasta deste jogo e aparece aqui.</p>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="stat glass">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}

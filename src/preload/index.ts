@@ -1,0 +1,23 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
+
+const api: LauncherApi = {
+  getLibrary: () => ipcRenderer.invoke('library:get'),
+  refreshLibrary: () => ipcRenderer.invoke('library:refresh'),
+  launch: (appId) => ipcRenderer.invoke('game:launch', appId),
+  openInSteam: (appId) => ipcRenderer.invoke('steam:open', appId),
+  quit: () => ipcRenderer.invoke('app:quit'),
+  toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
+  onGameState(cb) {
+    const h = (_: unknown, s: GameState) => cb(s);
+    ipcRenderer.on('game:state', h);
+    return () => ipcRenderer.removeListener('game:state', h);
+  },
+  onLibraryUpdated(cb) {
+    const h = (_: unknown, p: LibraryPayload) => cb(p);
+    ipcRenderer.on('library:updated', h);
+    return () => ipcRenderer.removeListener('library:updated', h);
+  },
+};
+
+contextBridge.exposeInMainWorld('api', api);

@@ -1,0 +1,279 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { Game, GameState, LibraryPayload } from '../shared/types';
+import { Header, type Mode, type Tab } from './components/Header';
+import { Backdrop, GameLogo, Hints, Toasts, type ToastMsg } from './components/ui';
+import { cleanName } from './lib/format';
+import { onAction, type Action } from './lib/input';
+import { activate, move } from './lib/nav';
+import { sfx } from './lib/sound';
+import { GamePage } from './screens/GamePage';
+import { Home } from './screens/Home';
+import { Library } from './screens/Library';
+import { Retro } from './screens/Retro';
+
+type Route = { name: 'home' } | { name: 'library' } | { name: 'game'; id: string };
+
+/** Sequência percorrida com LB/RB: abas do PC e depois o ambiente Retrô. */
+const CYCLE = ['home', 'library', 'retro'] as const;
+
+const api = window.api;
+
+export function App() {
+  const [lib, setLib] = useState<LibraryPayload | null>(null);
+  const [mode, setModeState] = useState<Mode>('pc');
+  const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
+  const [game, setGame] = useState<GameState | null>(null);
+  const [launching, setLaunching] = useState<Game | null>(null);
+  const [toasts, setToasts] = useState<ToastMsg[]>([]);
+
+  const route = stack[stack.length - 1];
+  const games = lib?.games ?? [];
+  const runningId = game?.phase === 'running' ? game.appId : 0;
+  const runningGame = games.find((g) => g.appId === runningId) ?? null;
+
+  // refs para os tratadores registrados uma vez só
+  const st = useRef({ mode, stack, launching, games });
+  st.current = { mode, stack, launching, games };
+
+  const toast = useCallback((text: string, tone: ToastMsg['tone'] = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts((t) => [...t.slice(-2), { id, text, tone }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  }, []);
+
+  // ---- Dados ----
+  useEffect(() => {
+    api.getLibrary().then((l) => {
+      setLib(l);
+      if (l.runningAppId) setGame({ appId: l.runningAppId, phase: 'running' });
+    });
+    const offLib = api.onLibraryUpdated(setLib);
+    const offState = api.onGameState((s) => {
+      const g = st.current.games.find((x) => x.appId === s.appId);
+      const name = g ? cleanName(g.name) : 'Jogo';
+      setGame((prev) => {
+        if (s.phase === 'stopped' && prev?.phase === 'running') toast(`${name} fechou. Tempo jogado atualizado.`, 'ok');
+        return s;
+      });
+      if (s.phase === 'running') {
+        setTimeout(() => setLaunching(null), 600);
+      }
+      if (s.phase === 'stopped') setLaunching(null);
+    });
+    return () => {
+      offLib();
+      offState();
+    };
+  }, [toast]);
+
+  // ---- Navegação entre telas ----
+  const setMode = useCallback((m: Mode) => {
+    if (m === st.current.mode) return;
+    sfx.mode();
+    setModeState(m);
+    document.documentElement.dataset.mode = m;
+    if (m === 'pc') setStack([{ name: 'home' }]);
+  }, []);
+
+  const setTab = useCallback(
+    (t: Tab) => {
+      setMode('pc');
+      const cur = st.current.stack[st.current.stack.length - 1];
+      if (st.current.mode === 'pc' && cur.name === t) return;
+      sfx.tab();
+      setStack([{ name: t }]);
+    },
+    [setMode],
+  );
+
+  const openGame = useCallback((g: Game) => setStack((s) => [...s, { name: 'game', id: g.id }]), []);
+
+  const play = useCallback(
+    (g: Game) => {
+      if (runningId === g.appId) {
+        toast(`${cleanName(g.name)} já está aberto`);
+        return;
+      }
+      sfx.launch();
+      setLaunching(g);
+      setTimeout(() => setLaunching((cur) => (cur?.id === g.id ? null : cur)), 9000);
+      void api.launch(g.appId);
+    },
+    [runningId, toast],
+  );
+
+  const goBack = useCallback(() => {
+    const { stack, launching, mode } = st.current;
+    if (launching) {
+      setLaunching(null);
+      sfx.back();
+      return;
+    }
+    if (mode === 'retro') return;
+    if (stack.length > 1) {
+      sfx.back();
+      setStack(stack.slice(0, -1));
+    } else if (stack[0].name !== 'home') {
+      sfx.back();
+      setStack([{ name: 'home' }]);
+    }
+  }, []);
+
+  const cycle = useCallback(
+    (delta: number) => {
+      const { mode, stack } = st.current;
+      const cur = mode === 'retro' ? 'retro' : stack[0].name === 'library' ? 'library' : 'home';
+      const i = CYCLE.indexOf(cur as (typeof CYCLE)[number]);
+      const next = CYCLE[Math.min(CYCLE.length - 1, Math.max(0, i + delta))];
+      if (next === cur && stack.length === 1) return;
+      if (next === 'retro') setMode('retro');
+      else setTab(next);
+    },
+    [setMode, setTab],
+  );
+
+  // ---- Entrada (controle/teclado) ----
+  useEffect(
+    () =>
+      onAction((a: Action) => {
+        switch (a) {
+          case 'up':
+          case 'down':
+          case 'left':
+          case 'right':
+            if (move(a)) sfx.move();
+            else bump();
+            return true;
+          case 'accept':
+            if (activate()) sfx.accept();
+            return true;
+          case 'back':
+            goBack();
+            return true;
+          case 'lb':
+            cycle(-1);
+            return true;
+          case 'rb':
+            cycle(1);
+            return true;
+          case 'select':
+            setMode(st.current.mode === 'pc' ? 'retro' : 'pc');
+            return true;
+        }
+      }),
+    [goBack, cycle, setMode],
+  );
+
+  // ---- Gancho de verificação (capturas automáticas) ----
+  useEffect(() => {
+    window.__debug = {
+      go(step: string) {
+        const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+        if (step === 'home') setTab('home');
+        if (step === 'home-move') {
+          move('right');
+          move('right');
+        }
+        if (step === 'library') setTab('library');
+        if (step === 'game' && recent) {
+          setTab('home');
+          setTimeout(() => openGame(recent), 50);
+        }
+        if (step === 'retro') setMode('retro');
+        // ex.: "move-down-right" → baixo, direita
+        if (step.startsWith('move-')) step.slice(5).split('-').forEach((d) => move(d as 'up'));
+      },
+    };
+  }, [setTab, setMode, openGame]);
+
+  if (!lib) return <div className="boot" />;
+
+  const current = route.name === 'game' ? games.find((g) => g.id === route.id) : null;
+  const tab: Tab | null = mode === 'pc' && route.name !== 'game' ? route.name : null;
+
+  let screen;
+  let hints: [Action, string][];
+  if (mode === 'retro') {
+    screen = <Retro key="retro" onToast={toast} />;
+    hints = [
+      ['accept', 'Selecionar'],
+      ['lb', 'Abas'],
+      ['select', 'Modo PC'],
+    ];
+  } else if (route.name === 'library') {
+    screen = <Library key="library" games={games} runningId={runningId} onOpen={openGame} />;
+    hints = [
+      ['accept', 'Abrir'],
+      ['y', 'Buscar'],
+      ['back', 'Voltar'],
+      ['lb', 'Abas'],
+    ];
+  } else if (current) {
+    screen = (
+      <GamePage
+        key={current.id}
+        game={current}
+        runningId={runningId}
+        onPlay={play}
+        onSteam={(g) => void api.openInSteam(g.appId)}
+        onToast={toast}
+      />
+    );
+    hints = [
+      ['accept', 'Selecionar'],
+      ['back', 'Voltar'],
+    ];
+  } else {
+    screen = (
+      <Home
+        key="home"
+        games={games}
+        runningId={runningId}
+        onOpen={openGame}
+        onPlay={play}
+        onLibrary={() => setTab('library')}
+      />
+    );
+    hints = [
+      ['accept', 'Abrir'],
+      ['lb', 'Abas'],
+      ['select', 'PC / Retrô'],
+    ];
+  }
+
+  return (
+    <div className={`app mode-${mode}`}>
+      {!lib.steamFound && <div className="banner-warn">Steam não encontrada neste computador.</div>}
+      <Header
+        profile={lib.profile}
+        mode={mode}
+        tab={tab}
+        running={runningGame}
+        onMode={setMode}
+        onTab={setTab}
+      />
+      <main className="stage">{screen}</main>
+      <Hints items={hints} />
+      <Toasts items={toasts} />
+      {launching && (
+        <div className="launch-overlay" data-nav-layer>
+          <Backdrop game={launching} blur />
+          <div className="launch-card">
+            <GameLogo game={launching} className="launch-logo" />
+            <div className="spinner" />
+            <p>Iniciando pela Steam…</p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function bump() {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el?.hasAttribute('data-nav')) return;
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
+  setTimeout(() => el.classList.remove('bump'), 260);
+}
