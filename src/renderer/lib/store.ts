@@ -30,7 +30,7 @@ export async function loadCatalog(onWarning: typeof warn) {
       warn('Falha ao migrar favoritos e progresso. Dados antigos preservados.');
     }
   }
-  return saved.library;
+  return saved;
 }
 
 function commit(next: UserData) {

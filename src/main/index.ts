@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload } from '../shared/types';
+import { saveSteamKey, steamKeySuffix } from './steamKey';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { findSteamPath, getRunningAppId, scanSteam } from './steam';
@@ -195,7 +196,15 @@ app.whenReady().then(async () => {
     await shell.openExternal(`steam://nav/games/details/${appId}`);
   });
   ipcMain.handle('app:quit', () => app.quit());
-  ipcMain.handle('app:toggleFullscreen', () => win?.setFullScreen(!win.isFullScreen()));
+  ipcMain.handle('catalog:completeOnboarding', (_, avatar) => catalog.completeOnboarding(avatar));
+  ipcMain.handle('steam:keySuffix', () => steamKeySuffix(catalog));
+  ipcMain.handle('steam:saveKey', (_, key) => saveSteamKey(catalog, key));
+  ipcMain.handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
+  ipcMain.handle('app:toggleFullscreen', () => {
+    if (!win) return false;
+    win.setFullScreen(!win.isFullScreen());
+    return win.isFullScreen();
+  });
 
   createWindow();
 });

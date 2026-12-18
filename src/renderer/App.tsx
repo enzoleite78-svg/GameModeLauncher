@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Game, GameState, LibraryPayload } from '../shared/types';
+import type { Avatar, Game, GameState, LibraryPayload } from '../shared/types';
 import { Header, type Mode, type Tab } from './components/Header';
 import { Backdrop, GameLogo, Hints, Toasts, type ToastMsg } from './components/ui';
 import { cleanName } from './lib/format';
@@ -10,6 +10,7 @@ import { loadCatalog } from './lib/store';
 import { GamePage } from './screens/GamePage';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
+import { Setup, type Panel } from './screens/Setup';
 import { Retro } from './screens/Retro';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'game'; id: string };
@@ -21,6 +22,8 @@ const api = window.api;
 
 export function App() {
   const [lib, setLib] = useState<LibraryPayload | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [avatar, setAvatar] = useState<Avatar>('steam');
   const [mode, setModeState] = useState<Mode>('pc');
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
@@ -56,7 +59,9 @@ export function App() {
     const offLib = api.onLibraryUpdated(showLibrary);
     void loadCatalog((message) => toast(message, 'warn')).then(async (saved) => {
       if (!active) return;
-      if (saved) showLibrary({ ...saved, runningAppId: 0, steamFound: true });
+      setAvatar(saved.avatar);
+      if (!saved.onboardingDone) setPanel('avatar');
+      if (saved.library) showLibrary({ ...saved.library, runningAppId: 0, steamFound: true });
       showLibrary(await api.refreshLibrary());
     }).catch(() => {
       if (!active) return;
@@ -152,6 +157,14 @@ export function App() {
   useEffect(
     () =>
       onAction((a: Action) => {
+        if (panel) {
+          if (a === 'back') {
+            sfx.back();
+            setPanel(panel === 'settings' ? null : panel === 'play' ? 'accounts' : 'avatar');
+            return true;
+          }
+          if (a !== 'accept' && !['up', 'down', 'left', 'right'].includes(a)) return true;
+        }
         switch (a) {
           case 'up':
           case 'down':
@@ -177,7 +190,7 @@ export function App() {
             return true;
         }
       }),
-    [goBack, cycle, setMode],
+    [goBack, cycle, setMode, panel],
   );
 
   // ---- Gancho de verificação (capturas automáticas) ----
@@ -185,6 +198,8 @@ export function App() {
     window.__debug = {
       go(step: string) {
         const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+        if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
+        if (['home', 'home-move', 'library', 'game', 'retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
         if (step === 'home-move') {
           move('right');
@@ -203,6 +218,15 @@ export function App() {
   }, [setTab, setMode, openGame]);
 
   if (!lib) return <div className="boot" />;
+
+  if (panel) return (
+    <div className="app mode-pc">
+      <Setup key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
+        library={lib} update={setLib} toast={toast} />
+      <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
+      <Toasts items={toasts} />
+    </div>
+  );
 
   const current = route.name === 'game' ? games.find((g) => g.id === route.id) : null;
   const tab: Tab | null = mode === 'pc' && route.name !== 'game' ? route.name : null;
@@ -261,6 +285,8 @@ export function App() {
     <div className={`app mode-${mode}`}>
       {!lib.steamFound && <div className="banner-warn">Steam não encontrada neste computador.</div>}
       <Header
+        avatar={avatar}
+        onSettings={() => setPanel('settings')}
         profile={lib.profile}
         mode={mode}
         tab={tab}

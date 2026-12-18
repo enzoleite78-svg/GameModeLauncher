@@ -8,6 +8,10 @@ const api: LauncherApi = {
   launch: (appId) => ipcRenderer.invoke('game:launch', appId),
   openInSteam: (appId) => ipcRenderer.invoke('steam:open', appId),
   quit: () => ipcRenderer.invoke('app:quit'),
+  completeOnboarding: (avatar) => ipcRenderer.invoke('catalog:completeOnboarding', avatar),
+  steamKeySuffix: () => ipcRenderer.invoke('steam:keySuffix'),
+  saveSteamKey: (key) => ipcRenderer.invoke('steam:saveKey', key),
+  isFullscreen: () => ipcRenderer.invoke('app:isFullscreen'),
   toggleFullscreen: () => ipcRenderer.invoke('app:toggleFullscreen'),
   onGameState(cb) {
     const h = (_: unknown, s: GameState) => cb(s);

@@ -45,7 +45,11 @@ export interface UserData {
 
 export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
 
+export type Avatar = 'steam' | 'planet' | 'bolt';
+
 export interface CatalogSnapshot {
+  onboardingDone: boolean;
+  avatar: Avatar;
   library: SavedLibrary | null;
   userData: UserData;
   migrated: boolean;
@@ -59,7 +63,11 @@ export interface LauncherApi {
   launch(appId: number): Promise<void>;
   openInSteam(appId: number): Promise<void>;
   quit(): Promise<void>;
-  toggleFullscreen(): Promise<void>;
+  isFullscreen(): Promise<boolean>;
+  toggleFullscreen(): Promise<boolean>;
+  completeOnboarding(avatar: Avatar): Promise<void>;
+  steamKeySuffix(): Promise<string | null>;
+  saveSteamKey(key: string): Promise<string>;
   onGameState(cb: (s: GameState) => void): () => void;
   onLibraryUpdated(cb: (p: LibraryPayload) => void): () => void;
 }

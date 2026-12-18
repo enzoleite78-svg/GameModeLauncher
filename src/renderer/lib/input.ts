@@ -69,12 +69,10 @@ window.addEventListener('keydown', (ev) => {
   const typing = (ev.target as HTMLElement)?.tagName === 'INPUT';
   let key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   if (typing) {
-    // No campo de texto, só setas verticais, Enter e Esc navegam
-    if (key === 'Escape' || key === 'ArrowUp' || key === 'ArrowDown') (ev.target as HTMLElement).blur();
-    else if (key === 'Enter') {
-      (ev.target as HTMLElement).blur();
-      key = 'ArrowDown';
-    } else return;
+    if (!['Escape', 'ArrowUp', 'ArrowDown', 'Enter'].includes(key)) return;
+    // Campos focáveis são a origem da navegação espacial.
+    if (!(ev.target as HTMLElement).hasAttribute('data-nav')) (ev.target as HTMLElement).blur();
+    if (key === 'Enter') key = 'ArrowDown';
   }
   if (ev.key === 'F11') return; // reservado para captura de tela (futuro)
   const action = KEYMAP[key];

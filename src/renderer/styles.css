@@ -1240,3 +1240,126 @@ html[data-mode='retro'] #root {
     transition-duration: 1ms !important;
   }
 }
+
+/* Configurações e primeira abertura */
+.settings-link {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 50%;
+  background: var(--glass);
+}
+.settings-link:focus, .setup [data-nav]:focus {
+  outline: 0.2rem solid var(--accent);
+  outline-offset: 0.22rem;
+  box-shadow: 0 0 2rem #5ce4ff29;
+}
+.setup {
+  display: flex;
+  padding: 4rem 0 7rem;
+  background: radial-gradient(ellipse at 10% 0%, #123444, transparent 58%),
+    radial-gradient(ellipse at 95% 100%, #211b3e, transparent 52%), var(--bg);
+}
+.setup-body {
+  margin: auto;
+  width: min(55rem, 88vw);
+  text-align: center;
+}
+.setup h1 {
+  font-size: 3.3rem;
+  letter-spacing: -0.04em;
+  margin: 0 0 2.4rem;
+}
+.setup-steps, .setup-steps li, .setup-actions, .portraits, .setup-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.2rem;
+}
+.setup-steps {
+  padding: 0;
+  margin: 0 0 3.4rem;
+  color: #a4afc1;
+  font-weight: 600;
+  font-size: 1.18rem;
+}
+.setup-steps li { gap: 0.65rem; }
+.setup-steps li + li::before {
+  content: '';
+  width: 4rem;
+  height: 1px;
+  background: #ffffff30;
+  margin-right: 0.6rem;
+}
+.setup-steps b {
+  border-radius: 50%;
+  background: var(--glass-strong);
+  width: 2.1rem;
+  line-height: 2.1rem;
+}
+.setup-steps [aria-current], .setup-line span { color: var(--accent); }
+.setup-steps [aria-current] b, .setup .primary {
+  background: var(--accent);
+  color: #06202a;
+}
+.setup [data-nav] {
+  padding: 1rem 1.65rem;
+  min-height: 4rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  border-radius: 1.1rem;
+  border: 1px solid var(--glass-border);
+  scroll-margin: 2rem 0 7rem;
+  transition: background 160ms, box-shadow 160ms;
+}
+.setup button:not(.primary) { background: var(--glass); }
+.setup button:not(.primary):focus { background: var(--glass-strong); }
+.setup .setup-actions { margin-top: 2.4rem; }
+.setup-actions button { min-width: 11rem; }
+.setup .portraits button {
+  width: 30%;
+  padding: 2.2rem 1rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.setup .portraits [aria-pressed=true] {
+  border-color: var(--accent);
+  background: #5ce4ff1a;
+  color: var(--accent);
+}
+.setup .avatar {
+  width: 9rem;
+  height: 9rem;
+  margin: 0 auto 1.4rem;
+  background: var(--glass-strong);
+}
+.setup .avatar span { font-size: 3rem; }
+.avatar .portrait-planet { background: linear-gradient(145deg, #9362ff, #362178); color: #f3bdff; }
+.avatar .portrait-bolt { background: linear-gradient(145deg, #ff8959, #b83257); color: #fff4ba; }
+.ready-profile strong { font-size: 1.8rem; }
+.setup p { color: #b1bdce; font-size: 1.2rem; margin: 0.8rem 0 1.6rem; }
+.preferences { display: grid; gap: 0.85rem; margin-bottom: 1.6rem; }
+.setup-line { justify-content: space-between; }
+.setup-line span { font-size: 1.15rem; }
+.preferences i {
+  width: 3.3rem;
+  border-radius: 2rem;
+  background: #657284;
+  padding: 0.24rem;
+}
+.preferences i::before {
+  content: '';
+  display: block;
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  background: white;
+  transition: transform 160ms var(--ease);
+}
+.preferences [aria-checked=true] i { background: var(--accent); }
+.preferences [aria-checked=true] i::before { transform: translateX(1.47rem); background: #09212c; }
+.key-box { text-align: left; padding: 1.8rem; border-radius: 1.4rem; font-size: 1.35rem; }
+.key-box input { flex: 1; min-width: 0; background: #0004; }
+.key-box [role=alert] { margin-top: 1rem; font-size: 1.15rem; color: #ffb89f; }

@@ -69,6 +69,7 @@ export const sfx = {
     if (!enabled) return;
     blip(220, 0.12, 'square', 0.15);
   },
+  get enabled() { return enabled; },
   setEnabled(v: boolean) {
     enabled = v;
     localStorage.setItem('ui-sound', v ? 'on' : 'off');

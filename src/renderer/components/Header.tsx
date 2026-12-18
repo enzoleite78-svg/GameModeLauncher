@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Game, Profile } from '../../shared/types';
+import type { Avatar, Game, Profile } from '../../shared/types';
 import { cleanName } from '../lib/format';
 import { Clock, hoverFocus, useDevice } from './ui';
 
@@ -12,7 +12,29 @@ const PAD_LABEL: Record<string, string> = {
   nintendo: 'Controle Nintendo',
 };
 
+export function AvatarImage({ avatar, profile }: { avatar: Avatar; profile: Profile | null }) {
+  const [failed, setFailed] = useState(false);
+  if (avatar === 'steam') {
+    return profile?.hasAvatar && !failed
+      ? <img src="gameimg://avatar/self" draggable={false} alt="" onError={() => setFailed(true)} />
+      : <span>{profile?.name[0]?.toUpperCase() || 'J'}</span>;
+  }
+  return (
+    <span className={`portrait portrait-${avatar}`}>
+      <svg viewBox="0 0 48 48" width="78%" aria-hidden>
+        {avatar === 'bolt' ? <path fill="currentColor" d="M27 3 9 27h12l-2 18 20-26H26z" /> : <>
+          <circle cx="24" cy="24" r="14" fill="currentColor" />
+          <ellipse cx="24" cy="24" rx="23" ry="6" transform="rotate(-30 24 24)" fill="none" stroke="#382969" strokeWidth="5" />
+          <ellipse cx="24" cy="24" rx="23" ry="6" transform="rotate(-30 24 24)" fill="none" stroke="white" strokeWidth="2" />
+        </>}
+      </svg>
+    </span>
+  );
+}
+
 export function Header({
+  avatar,
+  onSettings,
   profile,
   mode,
   tab,
@@ -20,6 +42,8 @@ export function Header({
   onMode,
   onTab,
 }: {
+  avatar: Avatar;
+  onSettings: () => void;
   profile: Profile | null;
   mode: Mode;
   tab: Tab | null;
@@ -27,7 +51,6 @@ export function Header({
   onMode: (m: Mode) => void;
   onTab: (t: Tab) => void;
 }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
   const device = useDevice();
   const name = profile?.name ?? 'Jogador';
 
@@ -35,11 +58,7 @@ export function Header({
     <header className="topbar">
       <div className="profile">
         <div className={`avatar${running ? ' avatar-playing' : ''}`}>
-          {profile?.hasAvatar && !avatarFailed ? (
-            <img src="gameimg://avatar/self" draggable={false} onError={() => setAvatarFailed(true)} />
-          ) : (
-            <span>{name[0]?.toUpperCase()}</span>
-          )}
+          <AvatarImage avatar={avatar} profile={profile} />
           <i className="avatar-dot" />
         </div>
         <div className="profile-text">
@@ -59,6 +78,7 @@ export function Header({
               data-nav
               data-nav-group="topnav"
               data-nav-key={`mode-${m}`}
+              data-nav-right={m === 'pc' ? 'mode-retro' : mode === 'pc' ? 'tab-home' : 'tab-settings'}
               className={mode === m ? 'active' : ''}
               onClick={() => onMode(m)}
               onMouseEnter={hoverFocus}
@@ -81,6 +101,7 @@ export function Header({
                 data-nav
                 data-nav-group="topnav"
                 data-nav-key={`tab-${t}`}
+                data-nav-right={t === 'home' ? 'tab-library' : 'tab-settings'}
                 className={`tab${tab === t ? ' active' : ''}`}
                 onClick={() => onTab(t)}
                 onMouseEnter={hoverFocus}
@@ -103,6 +124,14 @@ export function Header({
             </svg>
           </span>
         )}
+        <button className="settings-link" data-nav data-nav-key="tab-settings" data-nav-group="topnav"
+          data-nav-left={mode === 'pc' ? 'tab-library' : 'mode-retro'}
+          aria-label="Configurações" title="Configurações" onClick={onSettings} onMouseEnter={hoverFocus}>
+          <svg width="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+            <circle cx="12" cy="12" r="7.5" strokeWidth="4" strokeDasharray="3.2 2.69" />
+            <circle cx="12" cy="12" r="6" /><circle cx="12" cy="12" r="2" />
+          </svg>
+        </button>
         <Clock />
       </div>
     </header>

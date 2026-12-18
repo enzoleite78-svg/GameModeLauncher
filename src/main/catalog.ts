@@ -1,10 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Game, SavedLibrary, UserData } from '../shared/types';
+import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { isUserData } from '../shared/userData';
 
 interface Catalog {
   version: 1;
+  onboardingDone?: boolean;
+  avatar?: Avatar;
+  encryptedSteamKey?: string;
   library: SavedLibrary | null;
   userData: UserData;
   migrated: boolean;
@@ -58,9 +61,26 @@ export class CatalogStore {
     }
   }
 
-  snapshot() {
-    const { library, userData, migrated } = this.data;
-    return { library, userData, migrated, readOnly: this.readOnly };
+  snapshot(): CatalogSnapshot {
+    const { library, userData, migrated, avatar, onboardingDone } = this.data;
+    return {
+      library, userData, migrated, readOnly: this.readOnly,
+      onboardingDone: onboardingDone === true,
+      avatar: avatar === 'planet' || avatar === 'bolt' ? avatar : 'steam',
+    };
+  }
+
+  completeOnboarding(avatar: Avatar) {
+    if (avatar !== 'steam' && avatar !== 'planet' && avatar !== 'bolt') throw new Error('Avatar inválido');
+    return this.update((current) => ({ ...current, avatar, onboardingDone: true }));
+  }
+
+  get encryptedSteamKey() {
+    return this.data.encryptedSteamKey;
+  }
+
+  saveEncryptedSteamKey(bytes: Buffer) {
+    return this.update((current) => ({ ...current, encryptedSteamKey: bytes.toString('base64') }));
   }
 
   saveUser(userData: UserData, migrate = false) {

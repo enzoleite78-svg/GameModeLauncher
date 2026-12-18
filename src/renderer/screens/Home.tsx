@@ -61,6 +61,7 @@ export function Home({
             data-nav
             data-nav-group="hero"
             data-nav-key="home-play"
+            data-nav-up="tab-home"
             onClick={() => onPlay(hero)}
             onMouseEnter={hoverFocus}
           >
