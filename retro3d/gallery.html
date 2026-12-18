@@ -41,13 +41,18 @@ const back = new THREE.Mesh(new THREE.BoxGeometry(1.4, .6, .02), new THREE.MeshS
 
 let cur = null;
 const ui = document.getElementById('ui'), btns = {};
-function show(id) {
+function show(id, onlyPad) {
   if (cur) scene.remove(cur);
-  cur = ConsoleModels.build(id, THREE, RoundedBoxGeometry); scene.add(cur);
-  const s = cur.userData.size, r = Math.max(s.x, s.y * 1.25, s.z);
-  controls.target.set(0, s.y / 2, 0);
-  camera.position.set(r * .9, s.y / 2 + r * .55, r * 1.6);
-  document.getElementById('name').textContent = cur.userData.info.name;
+  const con = ConsoleModels.build(id, THREE, RoundedBoxGeometry), pad = ConsoleModels.buildController(id, THREE, RoundedBoxGeometry);
+  cur = new THREE.Group(); if (!onlyPad) cur.add(con); scene.add(cur);
+  if (pad) { // controle deitado na frente, um pouco à direita (como nas fotos)
+    const cs = con.userData.size, ps = pad.userData.size;
+    if (!onlyPad) { pad.position.set(cs.x * .2, 0, cs.z / 2 + ps.z / 2 + .01); pad.rotation.y = -.25; } cur.add(pad);
+  }
+  const box = new THREE.Box3().setFromObject(cur), s = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3()), r = Math.max(s.x, s.y * 1.25, s.z);
+  controls.target.set(c.x, s.y / 2, c.z);
+  camera.position.set(c.x + r * .9, s.y / 2 + r * .55, c.z + r * 1.6);
+  document.getElementById('name').textContent = con.userData.info.name;
   Object.values(btns).forEach(b => b.classList.remove('on')); btns[id].classList.add('on');
   history.replaceState(null, '', '#' + id);
 }

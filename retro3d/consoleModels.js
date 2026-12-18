@@ -124,7 +124,7 @@
 
   const B = {
     ps1(k, g) {
-      const G = '#c3c2be', L = '#cfceca';
+      const G = '#b3b2ae', L = '#bfbeba';
       k.at(g, k.b(270, 42, 188, 6, G), 0, 21, 0);
       k.at(g, k.b(72, 18, 186, 5, L), -99, 46, 0); k.at(g, k.b(72, 18, 186, 5, L), 99, 46, 0);
       k.at(g, k.b(130, 12, 186, 4, L), 0, 44, -2);
@@ -264,7 +264,7 @@
       for (const x of [98, 116]) k.at(g, k.b(13, 20, 2, 2, '#57575a'), x, 22, 102);
     },
     snes(k, g) { // modelo americano: quadrado, deslizantes roxos
-      const L = '#cbcad2', M = '#b9b8c1';
+      const L = '#bdbcc6', M = '#acabb5';
       k.at(g, k.b(250, 14, 196, 3, '#a9a8b0'), 0, 7, 0);
       k.at(g, k.b(255, 36, 200, 4, M), 0, 30, 0);
       k.at(g, k.b(240, 20, 190, 4, L), 0, 56, -2);
@@ -418,8 +418,121 @@
     k.led(g, dw / 2 - 14, 12, dd / 2 + 15.2, '#3cff6a');
   }
 
+  /* Controles: deitados no tampo (face para cima, +y), parte de cima do controle para trás (-z).
+     Medidas em mm. Os portáteis não têm controle separado; o Wii U já vem com o GamePad no modelo do console. */
+  function pad(k, g, o) {
+    const t = o.t || 24, c = o.c, mo = o.o || { r: .55 };
+    k.at(g, k.b(o.w, t, o.d, Math.min(10, t / 2 - .5), c, mo), 0, t / 2, o.cz || 0);
+    if (o.h) for (const s of (o.h.mid ? [-1, 0, 1] : [-1, 1])) {
+      const h = o.h, r = s === 0 ? h.r * .85 : h.r, m = new k.THREE.Mesh(new k.THREE.CapsuleGeometry(r, s === 0 ? h.len * .6 : h.len, 6, 18), k.mat(h.c || c, mo));
+      m.rotation.order = 'YXZ'; m.rotation.set(Math.PI / 2, -s * h.ang, 0); m.scale.set(1, 1, h.flat || .85);
+      m.position.set(s * h.x, r * (h.flat || .85), h.z + (s === 0 ? 4 : 0)); g.add(m);
+    }
+    return t;
+  }
+  const stick = (k, g, x, z, y, c = '#1a1a1c', r = 9) => { k.at(g, k.cy(r * .5, 6, '#101012'), x, y + 2, z); k.at(g, k.cy(r, 3.2, c), x, y + 6, z); k.at(g, new k.THREE.Mesh(new k.THREE.TorusGeometry(r * .78, .9, 6, 24), k.mat('#000', { op: .35 })), x, y + 7.7, z, Math.PI / 2); };
+  const btns = (k, g, y, list) => list.forEach(([x, z, r, c, h = 2.4]) => k.at(g, k.cy(r, h, c), x, y + h / 2 - .4, z));
+  const ring4 = (x, z, s, r, cols) => [[x, z - s, r, cols[0]], [x + s, z, r, cols[1]], [x, z + s, r, cols[2]], [x - s, z, r, cols[3]]];
+  const PSYM = ['#39c08a', '#e8505b', '#5a8de8', '#d77cc4'];
+  const XCOL = ['#f2c12e', '#d8362f', '#3fae3a', '#2f6fd1'];
+
+  function dualshock(k, g, o) {
+    const t = pad(k, g, { w: o.w || 100, d: 50, t: 24, c: o.c, o: o.o, h: { r: 14, len: o.hl || 40, x: 44, z: 22, ang: .3, c: o.hc } });
+    k.dpad(g, 22, -34, t + .6, -4, o.btn, true);
+    btns(k, g, t, ring4(34, -4, 9, 4.6, [o.btn, o.btn, o.btn, o.btn]));
+    btns(k, g, t + 1.5, ring4(34, -4, 9, 1.8, PSYM).map(b => [...b, 1.2]));
+    if (o.sticks) { stick(k, g, -17, 15, t - 3, o.stickC); stick(k, g, 17, 15, t - 3, o.stickC); }
+    return t;
+  }
+  function xpad(k, g, o) {
+    const t = pad(k, g, { w: 96, d: 52, t: 26, c: o.c, o: o.o, h: { r: 15.5, len: 36, x: 42, z: 22, ang: .35 } });
+    stick(k, g, -30, -6, t - 3, o.stickC); stick(k, g, 17, 14, t - 3, o.stickC);
+    k.dpad(g, 18, -16, t + .6, 14, o.dpadC || '#2a2a2e', true);
+    btns(k, g, t, ring4(32, -6, 8.5, 4.6, o.face || XCOL));
+    if (o.guide) btns(k, g, t, [[0, -14, 6.5, o.guide, 2]]);
+    btns(k, g, t, [[-8, -4, 2.4, '#333'], [8, -4, 2.4, '#333']]);
+    return t;
+  }
+
+  const C = {
+    ps1(k, g) { const t = dualshock(k, g, { c: '#b2b1b5', btn: '#8e8d92', hl: 34 }); k.at(g, k.b(10, 2, 4, 1.5, '#8d8c90'), -8, t + .6, 6, 0, -.3); k.at(g, k.b(10, 2, 4, 1.5, '#8d8c90'), 8, t + .6, 6, 0, -.3); },
+    ps2(k, g) { const t = dualshock(k, g, { c: '#151517', btn: '#2c2c31', sticks: true }); btns(k, g, t, [[-7, -4, 2.2, '#2c2c31'], [7, -4, 2.2, '#2c2c31']]); },
+    ps3(k, g) { const t = dualshock(k, g, { c: '#111113', o: { cc: .8, r: .25 }, btn: '#2c2c31', sticks: true }); btns(k, g, t, [[0, 2, 4.5, '#2a2a2e']]); },
+    ps4(k, g) {
+      const t = dualshock(k, g, { w: 106, c: '#1c1c1f', btn: '#2c2c31', sticks: true });
+      k.at(g, k.b(42, 2, 24, 3, '#141416'), 0, t + .4, -9);
+      k.at(g, k.b(36, 4, 2, 1, '#3d7dff', { e: 0x2a5cff, ei: 2 }), 0, t - 6, -25.6);
+      btns(k, g, t, [[0, 6, 3.6, '#2a2a2e']]);
+    },
+    ps5(k, g) {
+      const t = dualshock(k, g, { w: 108, c: '#f3f3f1', hc: '#f3f3f1', btn: '#d9d9dd', sticks: true, stickC: '#1a1a1c' });
+      k.at(g, k.b(60, 1.6, 30, 6, '#141416'), 0, t + .1, 12);
+      k.at(g, k.b(44, 2, 26, 4, '#f7f7f5'), 0, t + .6, -9);
+      for (const s of [-1, 1]) k.at(g, k.b(1.4, 1.4, 22, .5, '#4f8cff', { e: 0x3f7cff, ei: 2.5 }), s * 23.5, t + .8, -9);
+    },
+    xbox(k, g) { xpad(k, g, { c: '#1e1f22', stickC: '#202124', guide: '#49c94c' }); },
+    x360(k, g) { xpad(k, g, { c: '#efefec', stickC: '#77787c', dpadC: '#9a9b9e', guide: '#c9cacd' }); btns(k, g, 26, [[0, -14, 4, '#3fbf3f', 2.6]]); },
+    xone(k, g) { xpad(k, g, { c: '#1c1c1f', stickC: '#202023', guide: '#2a2a2d' }); },
+    xsx(k, g) { xpad(k, g, { c: '#1c1c1f', stickC: '#202023', guide: '#2a2a2d' }); },
+    xss(k, g) { xpad(k, g, { c: '#f1f1ef', stickC: '#f1f1ef', dpadC: '#d9d9d9', guide: '#f1f1ef' }); },
+    nes(k, g) {
+      k.at(g, k.b(117, 16, 52, 3, '#cfcec8'), 0, 8, 0);
+      k.at(g, k.b(108, 1, 44, 1.5, '#1e1e20'), 0, 16.3, 0);
+      k.dpad(g, 20, -36, 17.4, 4, '#2a2a2c', true);
+      for (let i = 0; i < 3; i++) k.at(g, k.b(26, 1.2, 4, 1, '#8d8c88'), 0, 17.1, -12 + i * 6);
+      k.at(g, k.b(32, 1.2, 12, 2, '#a9a8a3'), 0, 17.1, 10);
+      for (const x of [-7, 7]) k.at(g, k.b(10, 2, 3.5, 1.5, '#2a2a2c'), x, 17.9, 10);
+      btns(k, g, 16.8, [[28, 6, 5.5, '#d4232f', 3], [42, 6, 5.5, '#d4232f', 3]]);
+    },
+    snes(k, g) {
+      const C0 = '#babac2';
+      k.at(g, k.b(70, 20, 48, 6, C0), 0, 10, 0);
+      for (const s of [-1, 1]) { const e = k.cy(27, 20, C0); e.scale.set(1, 1, .9); k.at(g, e, s * 42, 10, 0); }
+      k.dpad(g, 20, -42, 20.6, 0, '#3a3a3f', true);
+      btns(k, g, 20, ring4(42, 0, 9, 5.2, ['#b7a8e6', '#5b3fa6', '#5b3fa6', '#b7a8e6']));
+      for (const x of [-7, 7]) k.at(g, k.b(10, 2, 3.5, 1.5, '#55545c'), x, 20.8, 2, 0, .5);
+    },
+    n64(k, g) {
+      const t = pad(k, g, { w: 96, d: 46, t: 24, c: '#a8a9ad', cz: -6, h: { r: 13.5, len: 34, x: 40, z: 22, ang: .12, mid: true } });
+      stick(k, g, 0, 22, t - 4, '#8c8d91', 7);
+      k.dpad(g, 18, -36, t + .6, -8, '#6e6f74', true);
+      btns(k, g, t, [[0, -10, 4, '#d8312b'], [30, 2, 5.5, '#2f5fd0'], [20, -6, 5.5, '#2c9a4a'], ...ring4(38, -14, 6, 3.4, Array(4).fill('#f2c12e'))]);
+    },
+    gc(k, g) {
+      const P = '#4f4c95', t = pad(k, g, { w: 82, d: 46, t: 26, c: P, h: { r: 16, len: 30, x: 38, z: 20, ang: .38 } });
+      stick(k, g, -30, -6, t - 3, '#b9b9bf'); stick(k, g, 18, 16, t - 3, '#f2c12e', 7.5);
+      k.dpad(g, 15, -18, t + .6, 16, '#b9b9bf', true);
+      btns(k, g, t, [[30, -4, 9, '#2bb38a'], [17, 5, 5, '#d8312b'], [43, -14, 4.2, '#b9b9bf'], [28, -18, 4.2, '#b9b9bf'], [0, -4, 3, '#b9b9bf']]);
+    },
+    wii(k, g) {
+      const W = '#f6f6f3';
+      k.at(g, k.b(148, 30, 36, 10, W, { cc: .6, r: .25 }), 0, 15, -24);
+      k.dpad(g, 16, -52, 30.6, -24, '#c9c9cc', true);
+      btns(k, g, 30, [[-28, -24, 8, '#efefec', 3], [-2, -32, 2.6, '#cfcfd2'], [-2, -24, 3, '#5a8de8'], [-2, -16, 2.6, '#cfcfd2'], [38, -24, 4.5, '#e8e8e6'], [52, -24, 4.5, '#e8e8e6']]);
+      for (let i = 0; i < 4; i++) k.led(g, 68, 30.4, -33 + i * 6, '#4fa8ff');
+      const n = new k.THREE.Mesh(new k.THREE.CapsuleGeometry(17, 56, 6, 18), k.mat(W, { cc: .6, r: .25 }));
+      k.at(g, n, -6, 14, 26, 0, 0, Math.PI / 2); n.scale.set(.85, 1, 1);
+      stick(k, g, -26, 26, 24, '#d9d9dc', 8);
+    },
+    switch(k, g) {
+      for (const s of [-1, 1]) {
+        const x = s * 19.5, col = s < 0 ? '#00b6e9' : '#ff4c40';
+        k.at(g, k.slab(36, 102, 14, s < 0 ? [14, 0, 0, 14] : [0, 14, 14, 0], col, { cc: .4, r: .4 }), x, 7, 0, -Math.PI / 2);
+        stick(k, g, x, s < 0 ? -22 : 12, 11, '#1a1a1c', 7);
+        btns(k, g, 14, ring4(x, s < 0 ? 12 : -22, 6, 3, Array(4).fill('#1a1a1c')));
+      }
+    },
+    switch2(k, g) { xpad(k, g, { c: '#2b2b2e', stickC: '#1a1a1c', dpadC: '#1a1a1c', face: Array(4).fill('#1a1a1c'), guide: '#1a1a1c' }); },
+  };
   function build(id, THREE, RB) {
     const fn = B[id]; if (!fn) throw new Error('console desconhecido: ' + id);
+    return make(fn, id, THREE, RB);
+  }
+  // controle do console (null para portáteis e Wii U, que já trazem os controles no próprio modelo)
+  function buildController(id, THREE, RB) {
+    return C[id] ? make(C[id], id, THREE, RB) : null;
+  }
+  function make(fn, id, THREE, RB) {
     const k = kit(THREE, RB), g = new THREE.Group();
     fn(k, g);
     g.traverse(n => { if (n.isMesh) { n.castShadow = true; n.receiveShadow = true; } });
@@ -437,5 +550,5 @@
     model.scale.setScalar(.001 * f); return f;
   }
 
-  root.ConsoleModels = { LIST, build, fit };
+  root.ConsoleModels = { LIST, build, buildController, fit };
 })(typeof window !== 'undefined' ? window : globalThis);
