@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Game } from '../../shared/types';
 import { GameCard, hoverFocus } from '../components/ui';
-import { byRecent, cleanName } from '../lib/format';
+import { byRecent, cleanName, hasPlayed } from '../lib/format';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey, registerGridMove, rememberedKey } from '../lib/nav';
 import { useUserData } from '../lib/store';
@@ -27,12 +27,16 @@ const saved = { filter: 'all' as Filter, sort: 'name' as Sort, query: '' };
 
 const OVERSCAN = 2;
 
-function useVirtualGrid(list: Game[]) {
+function useVirtualGrid(list: Game[], criteria: string) {
   const viewport = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const initialRange = { list, start: 0, end: 32, top: 0, bottom: 0, visible: 0 };
+  const initialRange = { list, criteria, columns: 1, pitch: 0, start: 0, end: 32, top: 0, bottom: 0, visible: 0 };
   const [windowRange, setRange] = useState(initialRange);
-  const range = windowRange.list === list ? windowRange : initialRange;
+  // Conservar a janela e os espaçadores durante um rescan. Só filtros reiniciam a grade.
+  const keep = windowRange.criteria === criteria && list.length > 0;
+  const range = keep && windowRange.start < list.length ? windowRange : initialRange;
+  const anchor = useRef<string | undefined>(undefined);
+  const scrollTop = useRef(0);
   const first = useRef(true);
   const restore = useRef(true);
   const scrolledFocus = useRef<string | undefined>(undefined);
@@ -42,6 +46,10 @@ function useVirtualGrid(list: Game[]) {
     const el = grid.current;
     const initial = first.current;
     first.current = false;
+    if (!keep) {
+      anchor.current = undefined;
+      scrollTop.current = 0;
+    }
     if (!el || !list.length) {
       root.scrollTop = 0;
       return;
@@ -63,7 +71,7 @@ function useVirtualGrid(list: Game[]) {
       if (previous === signature) return;
       previous = signature;
       setRange({
-        list, start: start * columns, end: end * columns, visible: visible * columns,
+        list, criteria, columns, pitch, start: start * columns, end: end * columns, visible: visible * columns,
         top: start * pitch, bottom: (rows - end) * pitch,
       });
     }
@@ -83,15 +91,38 @@ function useVirtualGrid(list: Game[]) {
       else renderWindow();
     }
 
-    if (!initial) root.scrollTop = 0;
+    if (!initial) root.scrollTop = scrollTop.current;
     measure();
+    const key = anchor.current;
+    if (key && windowRange.list !== list) {
+      const old = windowRange.list.findIndex(g => `lib-${g.id}` === key);
+      const next = indices.get(key) ?? Math.min(old, list.length - 1);
+      if (old >= 0) {
+        const row = Math.floor(next / columns);
+        const delta = row * pitch - Math.floor(old / windowRange.columns) * windowRange.pitch;
+        root.scrollTop = Math.max(0, scrollTop.current + delta);
+        scrolledFocus.current = `lib-${list[next].id}`;
+        renderWindow(row);
+      }
+    }
+    const focus = (event: FocusEvent) => {
+      const target = event.target as HTMLElement;
+      anchor.current = el.contains(target) ? target.dataset.navKey : undefined;
+    };
+    document.addEventListener('focusin', focus);
+    let measuredWidth = root.clientWidth;
+    let measuredHeight = root.clientHeight;
     const observer = new ResizeObserver(() => {
+      if (root.clientWidth === measuredWidth && root.clientHeight === measuredHeight) return;
+      measuredWidth = root.clientWidth;
+      measuredHeight = root.clientHeight;
       const active = document.activeElement as HTMLElement;
       measure();
       if (el.contains(active)) active.scrollIntoView({ block: 'nearest', behavior: 'instant' });
     });
     observer.observe(root);
     const scroll = () => {
+      scrollTop.current = root.scrollTop;
       const active = document.activeElement as HTMLElement;
       // Se o mouse afastar o cartão focado da janela renderizada, manter a coluna.
       if (el.contains(active)) {
@@ -119,11 +150,12 @@ function useVirtualGrid(list: Game[]) {
       return focusByKey(target, false);
     });
     return () => {
+      document.removeEventListener('focusin', focus);
       unregister();
       observer.disconnect();
       root.removeEventListener('scroll', scroll);
     };
-  }, [list]);
+  }, [list, criteria]);
 
   useLayoutEffect(() => {
     if (restore.current) {
@@ -132,8 +164,11 @@ function useVirtualGrid(list: Game[]) {
       if (index >= 0 && (index < range.start || index >= range.end)) return;
       restore.current = false;
       enterScreen('library', list[0] ? `lib-${list[0].id}` : 'filter-all');
+    } else if (document.activeElement === document.body && !grid.current) {
+      focusByKey('filter-all', false);
     } else if (document.activeElement === document.body && grid.current) {
       const key = scrolledFocus.current;
+      if (key && windowRange.list !== list) return;
       const target = key && grid.current.querySelector<HTMLElement>(`[data-nav-key="${CSS.escape(key)}"]`);
       if (target) target.focus({ preventScroll: true });
       else focusByKey(`lib-${list[range.start].id}`, false);
@@ -160,8 +195,8 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
     const q = query.trim().toLowerCase();
     let out = games.filter((g) => {
       if (q && !g.name.toLowerCase().includes(q)) return false;
-      if (filter === 'recent') return g.lastPlayed > 0;
-      if (filter === 'never') return !g.playtimeMin;
+      if (filter === 'recent') return hasPlayed(g);
+      if (filter === 'never') return !hasPlayed(g);
       if (filter === 'favorites') return favorites.has(g.id);
       return true;
     });
@@ -175,7 +210,7 @@ export function Library({ games, runningId, onOpen }: { games: Game[]; runningId
     return out;
   }, [games, filter, sort, query, favorites]);
 
-  const { viewport, grid, range } = useVirtualGrid(list);
+  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, sort, query]));
 
   // Y / F: buscar
   useEffect(

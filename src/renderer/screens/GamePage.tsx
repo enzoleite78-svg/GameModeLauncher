@@ -26,7 +26,7 @@ export function GamePage({
 }) {
   const user = useUserData();
   const fav = user.favorites.includes(game.id);
-  const progress: Progress = user.progress[game.id] ?? (game.playtimeMin ? 'playing' : 'none');
+  const progress = user.progress[game.id];
   const [glow, setGlow] = useState(getColor(game.id) ?? DEFAULT_GLOW);
   const isRunning = runningId === game.appId;
 
@@ -87,10 +87,10 @@ export function GamePage({
           </div>
 
           <div className="gp-stats">
-            <Stat label="Tempo jogado" value={playtime(game.playtimeMin)} />
-            <Stat label="Última sessão" value={lastPlayed(game.lastPlayed)} />
+            <Stat label="Tempo jogado" value={playtime(game)} />
+            <Stat label="Última sessão" value={lastPlayed(game)} />
             <Stat label="Espaço em disco" value={size(game.sizeBytes)} />
-            <Stat label="Progresso" value={PROGRESS_LABEL[progress]} />
+            <Stat label="Progresso" value={progress ? PROGRESS_LABEL[progress] : 'Não definido'} />
           </div>
         </div>
 

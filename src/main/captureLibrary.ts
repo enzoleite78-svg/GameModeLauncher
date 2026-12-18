@@ -1,5 +1,9 @@
 import type { Game, LibraryPayload, UserData } from '../shared/types';
 
+export function validCaptureStep(step: string) {
+  return /^[a-z][a-z0-9-]{0,99}$/i.test(step) && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/i.test(step);
+}
+
 // IDs exclusivos em memória. Reutilizar as artes de uma amostra pequena evita
 // que o teste faça milhares de requisições de imagens.
 export function captureLibrary() {

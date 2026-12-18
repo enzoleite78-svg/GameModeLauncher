@@ -136,8 +136,9 @@ export function move(dir: Dir): boolean {
 
 export function activate() {
   const cur = current();
-  if (cur) cur.click();
-  return !!cur;
+  if (!cur || !navRoot().contains(cur)) return false;
+  cur.click();
+  return true;
 }
 
 // Lembra o último item focado por grupo

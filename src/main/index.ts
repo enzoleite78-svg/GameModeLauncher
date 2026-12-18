@@ -1,6 +1,7 @@
 import { mkdtempSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import { captureLibrary } from './captureLibrary';
+import { validCaptureStep, captureLibrary } from './captureLibrary';
 import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -15,12 +16,25 @@ const args = process.argv.slice(1);
 const windowed = args.includes('--windowed');
 const captureDir = args.find((a) => a.startsWith('--capture='))?.slice('--capture='.length);
 const simulated = captureDir && process.env.CAPTURE_LARGE === '1' ? captureLibrary() : null;
-if (simulated) {
+if (captureDir && (simulated || process.env.CAPTURE_REAL !== '1')) {
   const dir = mkdtempSync(path.join(tmpdir(), 'launcher-capture-'));
   app.setPath('userData', dir);
   app.setPath('sessionData', dir);
 }
-const devUrl = process.env.VITE_DEV_URL;
+const devUrl = app.isPackaged ? undefined : process.env.VITE_DEV_URL;
+const rendererFile = path.join(__dirname, '../renderer/index.html');
+const rendererURL = devUrl ? new URL(devUrl).href : pathToFileURL(rendererFile).href;
+
+function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
+  ipcMain.handle(channel, (event, ...args) => {
+    const frame = event.senderFrame;
+    if (!win || !frame || event.sender !== win.webContents ||
+        frame !== win.webContents.mainFrame || frame.url !== rendererURL) {
+      throw new Error('Origem IPC inválida.');
+    }
+    return listener(event, ...args);
+  });
+}
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -53,8 +67,8 @@ async function scanLibrary(): Promise<LibraryPayload> {
     const scan = await scanSteam(steamPath);
     steamId64 = scan.steamId64;
     avatarPath = scan.avatarPath;
-    const runningAppId = await getRunningAppId();
-    if (runningAppId && !watchTimer && !captureDir) watchGame(runningAppId, true);
+    const runningAppId = await getRunningAppId() ?? 0;
+    if (runningAppId && !session && !captureDir) watchGame(runningAppId, true);
 
     // Uma unidade offline ou um manifesto ilegível não indica desinstalação.
     const previous = new Map(saved.games.map((g) => [g.id, g]));
@@ -71,7 +85,7 @@ async function scanLibrary(): Promise<LibraryPayload> {
       games: scan.games,
       profile: scan.profileName ? { name: scan.profileName, hasAvatar: !!avatarPath } : saved.profile,
     };
-    const result: LibraryPayload = { ...library, steamFound: true, runningAppId };
+    const result: LibraryPayload = { ...library, steamFound: true, hasHistory: scan.hasHistory, runningAppId };
     if (!snapshot.readOnly && JSON.stringify(library) !== JSON.stringify(snapshot.library)) {
       try {
         await catalog.saveLibrary(library);
@@ -86,43 +100,64 @@ async function scanLibrary(): Promise<LibraryPayload> {
 }
 
 // ---- Acompanhamento do jogo em execução (via RunningAppID da Steam) ----
-let watchTimer: NodeJS.Timeout | null = null;
+let session: { appId: number; running: boolean } | null = null;
 
 function sendState(s: GameState) {
   win?.webContents.send('game:state', s);
 }
 
-function watchGame(appId: number, alreadyRunning = false) {
-  if (watchTimer) clearInterval(watchTimer);
+async function launch(appId: number) {
+  if (session && (!session.running || session.appId === appId)) throw new Error('Já existe um jogo em execução ou iniciando.');
+  const previous = session;
+  session = { appId, running: false };
+  try {
+    await shell.openExternal(`steam://rungameid/${appId}`);
+    watchGame(appId);
+  } catch {
+    session = null;
+    if (previous) watchGame(previous.appId, true);
+    throw new Error('Não foi possível iniciar pela Steam.');
+  }
+}
+
+function watchGame(appId: number, seen = false) {
+  const current = { appId, running: seen };
+  session = current;
   const started = Date.now();
-  let seen = alreadyRunning;
-  sendState({ appId, phase: alreadyRunning ? 'running' : 'launching' });
-  watchTimer = setInterval(async () => {
+  let misses = 0;
+  sendState({ appId, phase: seen ? 'running' : 'launching' });
+
+  async function poll() {
     const running = await getRunningAppId();
-    if (running === appId) {
-      if (!seen) {
-        seen = true;
-        sendState({ appId, phase: 'running' });
-      }
-      return;
+    if (session !== current) return;
+    if (running === appId && !current.running) {
+      current.running = true;
+      sendState({ appId, phase: 'running' });
     }
-    const gaveUp = !seen && Date.now() - started > 120_000;
-    if (seen || gaveUp) {
-      clearInterval(watchTimer!);
-      watchTimer = null;
+    misses = running === null || running === appId ? 0 : misses + 1;
+    if (!current.running && Date.now() - started > 120_000) {
+      session = null;
       sendState({ appId, phase: 'stopped' });
-      if (seen) {
-        // Jogo fechou: atualiza horas e devolve o foco ao launcher
-        const updated = await refreshLibrary();
-        win?.webContents.send('library:updated', updated);
-        if (win) {
-          if (win.isMinimized()) win.restore();
-          win.show();
-          win.focus();
-        }
+    } else if (current.running && misses >= 2) {
+      // Esperar um scan anterior para ler as horas após o fechamento.
+      await refreshing;
+      const updated = await refreshLibrary();
+      if (session !== current) return;
+      session = null;
+      win?.webContents.send('library:updated', updated);
+      sendState({ appId, phase: 'stopped', hoursUpdated: !!updated.hasHistory && !updated.error });
+      if (updated.runningAppId) {
+        watchGame(updated.runningAppId, true);
+      } else {
+        if (win?.isMinimized()) win.restore();
+        win?.show();
+        win?.focus();
       }
+    } else {
+      setTimeout(poll, 2500);
     }
-  }, 2500);
+  }
+  setTimeout(poll, 2500);
 }
 
 function createWindow() {
@@ -133,7 +168,7 @@ function createWindow() {
     height: capture ? 1080 : 900,
     useContentSize: true,
     fullscreen,
-    frame: !capture && !fullscreen,
+    frame: !capture,
     backgroundColor: '#07090d',
     show: false,
     autoHideMenuBar: true,
@@ -150,12 +185,12 @@ function createWindow() {
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => {
-    if (!devUrl || !url.startsWith(devUrl)) e.preventDefault();
+    if (url !== rendererURL) e.preventDefault();
   });
   if (!capture) win.once('ready-to-show', () => win?.show());
 
   if (devUrl) win.loadURL(devUrl);
-  else win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  else win.loadFile(rendererFile);
 
   if (capture) runCapture(captureDir!);
 }
@@ -171,10 +206,23 @@ function runCapture(dir: string) {
     await wait(4000);
     const steps = (process.env.CAPTURE_STEPS ?? 'home,home-move,library,game,retro').split(',');
     for (const step of steps) {
+      if (!validCaptureStep(step)) {
+        console.error('Nome de passo de captura inválido.');
+        app.exit(1);
+        return;
+      }
+      const checkGrid = simulated && step === 'library-refresh';
+      const scroll = () => win!.webContents.executeJavaScript("document.querySelector('.library')?.scrollTop");
+      const top = checkGrid && await scroll();
       const before = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
       await win!.webContents.executeJavaScript(`window.__debug?.go(${JSON.stringify(step)})`);
       await wait(2200);
       const after = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
+      if (checkGrid && (!before || before !== after || top === undefined || top !== await scroll())) {
+        console.error('A atualização alterou o foco ou a rolagem da Biblioteca.');
+        app.exit(1);
+        return;
+      }
       if (simulated) {
         const cards = await win!.webContents.executeJavaScript("document.querySelectorAll('.grid .card').length");
         console.log(`[capture] ${cards} cards da grade no DOM / ${simulated.library.games.length} jogos`);
@@ -187,7 +235,8 @@ function runCapture(dir: string) {
   });
 }
 
-app.whenReady().then(async () => {
+async function start() {
+  await app.whenReady();
   catalog = new CatalogStore(app.getPath('userData'));
   await catalog.load();
 
@@ -201,34 +250,33 @@ app.whenReady().then(async () => {
   });
 
   const details = new GameDetails(app.getPath('userData'), catalog);
-  ipcMain.handle('game:achievements', async (_, id, refresh) => {
+  handle('game:achievements', async (_, id, refresh) => {
     if (!steamId64 && refreshing) await refreshing;
     return details.achievements(id, steamId64, refresh === true);
   });
-  ipcMain.handle('game:trailer', (_, id) => details.trailer(id));
-  ipcMain.handle('catalog:get', () => simulated
+  handle('game:trailer', (_, id) => details.trailer(id));
+  handle('catalog:get', () => simulated
     ? { ...catalog.snapshot(), ...simulated, onboardingDone: true, migrated: true }
     : catalog.snapshot());
-  ipcMain.handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
-  ipcMain.handle('library:refresh', () => simulated?.library ?? refreshLibrary());
-  ipcMain.handle('game:launch', async (_e, appId: number) => {
-    if (simulated || !Number.isInteger(appId)) return;
-    await shell.openExternal(`steam://rungameid/${appId}`);
-    watchGame(appId);
+  handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
+  handle('library:refresh', () => simulated?.library ?? refreshLibrary());
+  handle('game:launch', async (_e, appId: number) => {
+    if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
+    await launch(appId);
   });
-  ipcMain.handle('steam:open', async (_e, appId: number) => {
-    if (simulated || !Number.isInteger(appId)) return;
+  handle('steam:open', async (_e, appId: number) => {
+    if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
     await shell.openExternal(`steam://nav/games/details/${appId}`);
   });
-  ipcMain.handle('app:quit', () => app.quit());
-  ipcMain.handle('catalog:completeOnboarding', (_, avatar) => catalog.completeOnboarding(avatar));
-  ipcMain.handle('steam:keySuffix', () => steamKeySuffix(catalog));
-  ipcMain.handle('steam:saveKey', (_, key) => saveSteamKey(catalog, key));
-  ipcMain.handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
-  ipcMain.handle('catalog:sections', (_, sections) => catalog.saveSections(sections));
-  ipcMain.handle('images:size', () => images.cache.size());
-  ipcMain.handle('images:clear', () => images.cache.clear());
-  ipcMain.handle('app:toggleFullscreen', async (_, persist) => {
+  handle('app:quit', () => app.quit());
+  handle('catalog:completeOnboarding', (_, avatar) => catalog.completeOnboarding(avatar));
+  handle('steam:keySuffix', () => steamKeySuffix(catalog));
+  handle('steam:saveKey', (_, key) => saveSteamKey(catalog, key));
+  handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
+  handle('catalog:sections', (_, sections) => catalog.saveSections(sections));
+  handle('images:size', () => images.cache.size());
+  handle('images:clear', () => images.clearCache());
+  handle('app:toggleFullscreen', async (_, persist) => {
     if (!win || captureDir) return false;
     const next = !win.isFullScreen();
     if (persist === true) await catalog.saveFullscreen(next);
@@ -237,7 +285,18 @@ app.whenReady().then(async () => {
   });
 
   createWindow();
-});
+}
+
+if (app.requestSingleInstanceLock()) {
+  app.on('second-instance', () => {
+    if (win?.isMinimized()) win.restore();
+    win?.show();
+    win?.focus();
+  });
+  void start();
+} else {
+  app.quit();
+}
 
 let flushed = false;
 app.on('before-quit', (event) => {

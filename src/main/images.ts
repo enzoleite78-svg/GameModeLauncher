@@ -31,7 +31,8 @@ const CDN = 'https://shared.cloudflare.steamstatic.com/store_item_assets/steam/a
 export class ImageService {
   readonly cache: ImageCache;
   private localIndex = new Map<number, Map<string, string>>();
-  private missing = new Set<string>();
+  private missing = new Map<string, number>();
+  private revision = 0;
   private inflight = new Map<string, Promise<string | null>>();
 
   constructor(
@@ -44,7 +45,19 @@ export class ImageService {
 
   setSteamPath(p: string | null) {
     this.steamPath = p;
+    this.resetMissing();
+  }
+
+  private resetMissing() {
+    this.revision++;
     this.localIndex.clear();
+    this.missing.clear();
+    this.inflight.clear();
+  }
+
+  clearCache() {
+    this.resetMissing();
+    return this.cache.clear();
   }
 
   async handle(request: Request): Promise<Response> {
@@ -93,10 +106,13 @@ export class ImageService {
 
   private resolve(appId: number, kind: ArtKind): Promise<string | null> {
     const key = `${appId}/${kind}`;
-    if (this.missing.has(key)) return Promise.resolve(null);
+    if ((this.missing.get(key) ?? 0) > Date.now()) return Promise.resolve(null);
+    this.missing.delete(key);
     let p = this.inflight.get(key);
     if (!p) {
-      p = this.doResolve(appId, kind).finally(() => this.inflight.delete(key));
+      p = this.doResolve(appId, kind).finally(() => {
+        if (this.inflight.get(key) === p) this.inflight.delete(key);
+      });
       this.inflight.set(key, p);
     }
     return p;
@@ -105,6 +121,7 @@ export class ImageService {
   private async doResolve(appId: number, kind: ArtKind): Promise<string | null> {
     const key = `${appId}/${kind}`;
     const generation = this.cache.generation;
+    const revision = this.revision;
     const ext = kind === 'logo' ? 'png' : 'jpg';
     const cached = path.join(this.cacheDir, 'steam', `${appId}-${kind}.${ext}`);
     if (await exists(cached)) return cached;
@@ -120,7 +137,7 @@ export class ImageService {
     const cdn = async () => {
       for (const name of CDN_NAMES[kind]) {
         try {
-          const res = await net.fetch(`${CDN}/${appId}/${name}`);
+          const res = await net.fetch(`${CDN}/${appId}/${name}`, { signal: AbortSignal.timeout(8000) });
           if (!res.ok) continue;
           const buf = Buffer.from(await res.arrayBuffer());
           return await this.cache.write(cached, buf, generation);
@@ -132,12 +149,13 @@ export class ImageService {
     };
 
     const found = PREFER_CDN[kind] ? (await cdn()) ?? (await local()) : (await local()) ?? (await cdn());
-    if (!found && generation === this.cache.generation) this.missing.add(key);
+    if (!found && revision === this.revision) this.missing.set(key, Date.now() + 600_000);
     return found;
   }
 
   /** Indexa appcache/librarycache/<appid>/ (arquivos ficam em subpastas com hash). */
   private async indexLocal(appId: number): Promise<Map<string, string>> {
+    const revision = this.revision;
     const hit = this.localIndex.get(appId);
     if (hit) return hit;
     const idx = new Map<string, string>();
@@ -166,7 +184,7 @@ export class ImageService {
         }
       }
     }
-    this.localIndex.set(appId, idx);
+    if (revision === this.revision && idx.size) this.localIndex.set(appId, idx);
     return idx;
   }
 }

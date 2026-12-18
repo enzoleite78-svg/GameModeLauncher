@@ -6,10 +6,11 @@ export function parseVdf(text: string): VdfNode {
   let i = 0;
   const n = text.length;
 
+  const space = (c: string) => /\s/.test(c);
   const skip = () => {
     while (i < n) {
       const c = text[i];
-      if (c === ' ' || c === '\t' || c === '\r' || c === '\n' || c === '\uFEFF') i++;
+      if (space(c)) i++;
       else if (c === '/' && text[i + 1] === '/') {
         while (i < n && text[i] !== '\n') i++;
       } else break;
@@ -29,28 +30,33 @@ export function parseVdf(text: string): VdfNode {
       }
       if (c === '"') {
         i++;
-        break;
+        return out;
       }
       out += c;
       i++;
     }
-    return out;
+    throw new SyntaxError('Texto VDF sem aspas de fechamento');
   };
 
   const bare = (): string => {
     const start = i;
-    while (i < n && !/[\s{}"]/.test(text[i])) i++;
+    while (i < n && !space(text[i]) && !'{}"'.includes(text[i])) i++;
+    if (i === start) throw new SyntaxError('Token VDF ausente');
     return text.slice(start, i);
   };
 
   const token = () => (text[i] === '"' ? quoted() : bare());
 
-  const object = (): VdfNode => {
+  const object = (nested = false): VdfNode => {
     const obj: VdfNode = {};
     for (;;) {
       skip();
-      if (i >= n) return obj;
+      if (i >= n) {
+        if (nested) throw new SyntaxError('Bloco VDF incompleto');
+        return obj;
+      }
       if (text[i] === '}') {
+        if (!nested) throw new SyntaxError('Fechamento VDF inesperado');
         i++;
         return obj;
       }
@@ -58,7 +64,7 @@ export function parseVdf(text: string): VdfNode {
       skip();
       if (text[i] === '{') {
         i++;
-        obj[key] = object();
+        obj[key] = object(true);
       } else {
         obj[key] = token();
       }

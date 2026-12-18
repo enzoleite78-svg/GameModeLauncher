@@ -22,7 +22,7 @@ const EXCLUDED_NAME = /redistributable|proton|steam linux runtime|steamvr|dedica
 
 function regQuery(key: string, value: string): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile('reg', ['query', key, '/v', value], { windowsHide: true }, (err, stdout) => {
+    execFile('reg', ['query', key, '/v', value], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
       if (err) return resolve(null);
       const m = stdout.match(new RegExp(`${value}\\s+REG_\\w+\\s+(.*)`, 'i'));
       resolve(m ? m[1].trim() : null);
@@ -55,9 +55,9 @@ export async function findSteamPath(): Promise<string | null> {
 }
 
 /** AppID do jogo que a Steam diz estar rodando (0 = nenhum). */
-export async function getRunningAppId(): Promise<number> {
+export async function getRunningAppId(): Promise<number | null> {
   const v = await regQuery('HKCU\\Software\\Valve\\Steam', 'RunningAppID');
-  return v ? parseInt(v, 16) || 0 : 0;
+  return v && /^(?:0x)?[0-9a-f]+$/i.test(v) ? parseInt(v, 16) : null;
 }
 
 export interface SteamScan {
@@ -185,7 +185,8 @@ export async function scanSteam(steamPath: string): Promise<SteamScan> {
         g.playtimeMin = Number(vstr(a, 'Playtime') ?? 0);
         g.lastPlayed = Number(vstr(a, 'LastPlayed') ?? 0);
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof SyntaxError) incomplete();
       /* o catálogo usa o último histórico disponível */
     }
     const av = path.join(steamPath, 'config', 'avatarcache', `${user.steamId64}.png`);

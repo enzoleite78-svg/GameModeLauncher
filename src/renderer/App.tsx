@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { defaultSections, type HomeSection } from '../shared/preferences';
 import type { Avatar, Game, GameState, LibraryPayload } from '../shared/types';
 import { Header, type Mode, type Tab } from './components/Header';
@@ -30,6 +30,18 @@ export function App() {
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
   const [launching, setLaunching] = useState<Game | null>(null);
+  useEffect(() => {
+    if (!launching) return;
+    const timeout = setTimeout(() => setLaunching(null), 9000);
+    return () => clearTimeout(timeout);
+  }, [launching]);
+  const launchFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (launching || !launchFocus.current) return;
+    launchFocus.current.focus({ preventScroll: true });
+    launchFocus.current = null;
+  }, [launching]);
+
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
 
   const route = stack[stack.length - 1];
@@ -74,12 +86,13 @@ export function App() {
     const offState = api.onGameState((s) => {
       const g = st.current.games.find((x) => x.appId === s.appId);
       const name = g ? cleanName(g.name) : 'Jogo';
-      setGame((prev) => {
-        if (s.phase === 'stopped' && prev?.phase === 'running') toast(`${name} fechou. Tempo jogado atualizado.`, 'ok');
-        return s;
-      });
+      setGame(s);
+      if (s.phase === 'stopped') {
+        if (s.hoursUpdated) toast(`${name} fechou. Tempo jogado atualizado.`, 'ok');
+        else if (s.hoursUpdated === undefined) toast('A Steam não confirmou a abertura do jogo.', 'warn');
+      }
       if (s.phase === 'running') {
-        setTimeout(() => setLaunching(null), 600);
+        setLaunching(null);
       }
       if (s.phase === 'stopped') setLaunching(null);
     });
@@ -118,10 +131,14 @@ export function App() {
         toast(`${cleanName(g.name)} já está aberto`);
         return;
       }
+      if (st.current.launching) return;
+      launchFocus.current = document.activeElement as HTMLElement;
       sfx.launch();
       setLaunching(g);
-      setTimeout(() => setLaunching((cur) => (cur?.id === g.id ? null : cur)), 9000);
-      void api.launch(g.appId);
+      void api.launch(g.appId).catch(() => {
+        setLaunching(null);
+        toast('Não foi possível iniciar. Confira a Steam e tente novamente.', 'warn');
+      });
     },
     [runningId, toast],
   );
@@ -160,6 +177,10 @@ export function App() {
   useEffect(
     () =>
       onAction((a: Action) => {
+        if (st.current.launching) {
+          if (a === 'back') goBack();
+          return true;
+        }
         if (panel) {
           if (a === 'back') {
             sfx.back();
@@ -212,6 +233,10 @@ export function App() {
         if (step === 'library-end') {
           const root = document.querySelector('.library');
           if (root) root.scrollTop = root.scrollHeight;
+        }
+        if (step === 'library-refresh' && recent?.id.startsWith('capture:')) {
+          setLib(prev => prev && { ...prev, games: prev.games.map(g =>
+            g.id === recent.id ? { ...g, playtimeMin: g.playtimeMin + 1 } : g) });
         }
         if (step === 'game' && recent) {
           setTab('home');

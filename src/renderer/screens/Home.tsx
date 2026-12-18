@@ -3,7 +3,7 @@ import { sectionNames, type HomeSection, type SectionId } from '../../shared/pre
 import { useUserData } from '../lib/store';
 import type { Game } from '../../shared/types';
 import { Backdrop, GameCard, GameLogo, hoverFocus } from '../components/ui';
-import { byRecent, lastPlayed, playtime, size } from '../lib/format';
+import { byRecent, hasPlayed, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
 
 const ROW_SIZE = 10;
@@ -31,8 +31,8 @@ export function Home({
     const filters: Record<SectionId, (g: Game) => boolean> = {
       continue: (g) => user.progress[g.id] === 'playing' || user.progress[g.id] === 'paused',
       favorites: (g) => favorites.has(g.id),
-      recent: (g) => g.lastPlayed > 0,
-      never: (g) => !g.playtimeMin && !g.lastPlayed,
+      recent: hasPlayed,
+      never: (g) => !hasPlayed(g),
     };
     return sections.filter((s) => s.enabled).map(({ id }) => ({
       id, games: ordered.filter(filters[id]).slice(0, ROW_SIZE),
@@ -106,7 +106,7 @@ export function Home({
           </button>
           <div className="hero-stat">
             <span>Tempo jogado</span>
-            <strong>{playtime(hero.playtimeMin)}</strong>
+            <strong>{playtime(hero)}</strong>
           </div>
           <span className="store-badge">
             <SteamIcon /> STEAM
@@ -114,7 +114,7 @@ export function Home({
         </div>
         <div className="hero-chips">
           <span className="chip">
-            <ClockIcon /> Última sessão: <b>{lastPlayed(hero.lastPlayed)}</b>
+            <ClockIcon /> Última sessão: <b>{lastPlayed(hero)}</b>
           </span>
           <span className="chip">
             <DiskIcon /> {size(hero.sizeBytes)}

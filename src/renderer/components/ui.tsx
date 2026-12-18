@@ -6,7 +6,7 @@ import { getDevice, glyphFamily, onDeviceChange, type Action, type Device } from
 
 /** Com o mouse, passar por cima foca o item (sem rolar a tela). */
 export function hoverFocus(e: MouseEvent<HTMLElement>) {
-  if (getDevice() === 'mouse' && document.activeElement !== e.currentTarget) {
+  if (document.hasFocus() && getDevice() === 'mouse' && document.activeElement !== e.currentTarget) {
     e.currentTarget.focus({ preventScroll: true });
   }
 }

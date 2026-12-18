@@ -66,6 +66,7 @@ const KEYMAP: Record<string, Action> = {
 };
 
 window.addEventListener('keydown', (ev) => {
+  if (!document.hasFocus()) return;
   const typing = (ev.target as HTMLElement)?.tagName === 'INPUT';
   let key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
   if (typing) {
@@ -85,12 +86,14 @@ window.addEventListener('keydown', (ev) => {
 // ---------------- Mouse ----------------
 let lastMouse = { x: -1, y: -1 };
 window.addEventListener('mousemove', (ev) => {
+  if (!document.hasFocus()) return;
   // Ignora "movimentos" falsos gerados por rolagem/layout
   if (Math.abs(ev.screenX - lastMouse.x) + Math.abs(ev.screenY - lastMouse.y) < 3) return;
   lastMouse = { x: ev.screenX, y: ev.screenY };
   setDevice('mouse');
 });
 window.addEventListener('mousedown', (ev) => {
+  if (!document.hasFocus()) return;
   if (ev.button === 3) emit('back'); // botão "voltar" do mouse
 });
 window.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -108,7 +111,7 @@ const REPEAT_RATE = 85;
 const prevButtons = new Map<string, boolean>();
 const dirHeld = new Map<Action, number>(); // ação -> próximo disparo (ms)
 
-function pollPads(now: number) {
+function pollPads(now: number, resume: boolean) {
   const pads = navigator.getGamepads();
   const dirNow = new Set<Action>();
 
@@ -119,7 +122,7 @@ function pollPads(now: number) {
     for (const [i, action] of BUTTONS) {
       const key = `${pad.index}:${i}`;
       const pressed = b(i);
-      if (pressed && !prevButtons.get(key)) {
+      if (!resume && pressed && !prevButtons.get(key)) {
         padFamily = familyOf(pad.id);
         setDevice(padFamily);
         emit(action);
@@ -137,6 +140,7 @@ function pollPads(now: number) {
 
   for (const d of DIRS) {
     if (dirNow.has(d)) {
+      if (resume) dirHeld.set(d, Infinity); // Esperar soltar após voltar do jogo.
       const next = dirHeld.get(d);
       if (next === undefined) {
         const pad = [...pads].find(Boolean);
@@ -154,23 +158,37 @@ function pollPads(now: number) {
   }
 }
 
-let polling = false;
+let frame: number | undefined;
+let resume = false;
+function stopPolling() {
+  if (frame !== undefined) cancelAnimationFrame(frame);
+  frame = undefined;
+  prevButtons.clear();
+  dirHeld.clear();
+}
 function loop(now: number) {
-  pollPads(now);
-  if (polling) requestAnimationFrame(loop);
+  frame = undefined;
+  if (!document.hasFocus()) return;
+  pollPads(now, resume);
+  resume = false;
+  if (navigator.getGamepads().some(Boolean)) startPolling();
 }
 function startPolling() {
-  if (polling) return;
-  polling = true;
-  requestAnimationFrame(loop);
+  if (frame === undefined && document.hasFocus()) frame = requestAnimationFrame(loop);
 }
+window.addEventListener('blur', stopPolling);
+window.addEventListener('focus', () => {
+  resume = true;
+  startPolling();
+});
 window.addEventListener('gamepadconnected', (e) => {
   padFamily = familyOf(e.gamepad.id);
   startPolling();
   deviceListeners.forEach((cb) => cb(device));
 });
-window.addEventListener('gamepaddisconnected', () => {
-  if (!navigator.getGamepads().some(Boolean)) polling = false;
+window.addEventListener('gamepaddisconnected', (e) => {
+  for (const [i] of BUTTONS) prevButtons.delete(`${e.gamepad.index}:${i}`);
+  if (!navigator.getGamepads().some(Boolean)) stopPolling();
   deviceListeners.forEach((cb) => cb(device));
 });
 // Controles já conectados antes de a página abrir só aparecem após um input

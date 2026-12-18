@@ -1,15 +1,22 @@
 import type { Game } from '../../shared/types';
 
-export function playtime(min: number) {
-  if (!min) return 'Nunca jogado';
+export function hasPlayed(game: Game) {
+  return game.playtimeMin > 0 || game.lastPlayed > 0;
+}
+
+export function playtime(game: Game) {
+  const min = game.playtimeMin;
+  if (!hasPlayed(game)) return 'Nunca jogado';
+  if (!min) return 'Menos de 1 min';
   if (min < 60) return `${min} min`;
   const h = Math.floor(min / 60);
   const m = min % 60;
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-export function lastPlayed(ts: number) {
-  if (!ts) return 'Nunca';
+export function lastPlayed(game: Game) {
+  const ts = game.lastPlayed;
+  if (!ts) return hasPlayed(game) ? 'Sem data' : 'Nunca';
   const d = new Date(ts * 1000);
   const today = new Date();
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
