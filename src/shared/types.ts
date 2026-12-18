@@ -1,3 +1,4 @@
+import type { Organization } from './organization';
 import type { Collections } from './collections';
 import type { HomeSection } from './preferences';
 
@@ -15,6 +16,7 @@ export interface Game {
   playtimeMin: number;
   /** unix timestamp (segundos), 0 = nunca */
   lastPlayed: number;
+  originalName?: string;
   installDir?: string;
 }
 
@@ -53,6 +55,7 @@ export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile'>;
 export type Avatar = 'steam' | 'planet' | 'bolt';
 
 export interface CatalogSnapshot {
+  organization: Organization;
   collections: Collections;
   homeSections: HomeSection[];
   onboardingDone: boolean;
@@ -75,6 +78,7 @@ export type AchievementResult =
   | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
 
 export interface LauncherApi {
+  saveOrganization(data: Organization): Promise<void>;
   saveCollections(data: Collections): Promise<void>;
   achievements(appId: number, refresh?: boolean): Promise<AchievementResult>;
   trailer(appId: number): Promise<string | null>;

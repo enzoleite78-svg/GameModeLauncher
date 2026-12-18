@@ -15,6 +15,7 @@ const api: LauncherApi = {
   saveSteamKey: (key) => ipcRenderer.invoke('steam:saveKey', key),
   isFullscreen: () => ipcRenderer.invoke('app:isFullscreen'),
   toggleFullscreen: (persist) => ipcRenderer.invoke('app:toggleFullscreen', persist),
+  saveOrganization: data => ipcRenderer.invoke('catalog:organization', data),
   saveCollections: data => ipcRenderer.invoke('catalog:collections', data),
   saveSections: (sections) => ipcRenderer.invoke('catalog:sections', sections),
   imageCacheSize: () => ipcRenderer.invoke('images:size'),

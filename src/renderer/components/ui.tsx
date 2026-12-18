@@ -117,7 +117,11 @@ export function GameCard({
   isDefault,
   navUp,
   navDown,
+  wide,
+  details,
 }: {
+  wide?: boolean;
+  details?: ReactNode;
   navDown?: string;
   navUp?: string;
   game: Game;
@@ -151,7 +155,7 @@ export function GameCard({
         {!failed ? (
           <img
             className="card-img"
-            src={img(game, 'capsule')}
+            src={img(game, wide ? 'header' : 'capsule')}
             crossOrigin="anonymous"
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
@@ -165,6 +169,7 @@ export function GameCard({
             <span>{cleanName(game.name)}</span>
           </div>
         )}
+        {details}
         {badge}
         {!game.installed && <span className="card-badge">Não instalado</span>}
       </button>
@@ -177,7 +182,7 @@ export function GameCard({
 export function GameLogo({ game, className = '' }: { game: Game; className?: string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [game.id]);
-  if (failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
+  if (game.originalName || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
   return (
     <img
       key={game.id}

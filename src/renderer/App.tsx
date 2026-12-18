@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { defaults, organize, orderedGames, type Organization } from '../shared/organization';
+import { Organizer } from './lib/organization';
 import { emptyCollections, resolveFolders, type Collections } from '../shared/collections';
 import { FolderList, Folders } from './components/Folders';
 import { defaultSections, type HomeSection } from '../shared/preferences';
@@ -17,7 +19,7 @@ import { Setup, type Panel } from './screens/Setup';
 import { Retro } from './screens/Retro';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'game'; id: string }
-  | { name: 'folders' } | { name: 'folder'; id: string };
+  | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
 
 /** Sequência percorrida com LB/RB: abas do PC e depois o ambiente Retrô. */
 const CYCLE = ['home', 'library', 'retro'] as const;
@@ -48,7 +50,25 @@ export function App() {
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
 
   const route = stack[stack.length - 1];
-  const games = lib?.games ?? [];
+  const [organization, setOrganization] = useState(defaults);
+  const { all, visible: games, hidden } = useMemo(() => organize(lib?.games ?? [], organization),
+    [lib?.games, organization.titles, organization.hidden]);
+  const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
+  const sequence = useMemo(() => series && orderedGames(series, games), [series, games]);
+  const pending = useRef(false);
+  async function saveOrganization(next: Organization) {
+    if (pending.current) return false;
+    pending.current = true;
+    try {
+      await api.saveOrganization(next);
+      setOrganization(next);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      pending.current = false;
+    }
+  }
   const [data, setData] = useState(emptyCollections);
   const favorites = useUserData().favorites;
   const folders = useMemo(() => resolveFolders(data, games, favorites), [data, games, favorites]);
@@ -92,6 +112,7 @@ export function App() {
     const offLib = api.onLibraryUpdated(showLibrary);
     void loadCatalog((message) => toast(message, 'warn')).then(async (saved) => {
       if (!active) return;
+      setOrganization(saved.organization);
       setData(saved.collections);
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
@@ -256,8 +277,8 @@ export function App() {
           setStack([{ name: 'library' }, { name: 'folders' }]);
         }
         if (step === 'folder-installed') setStack([{ name: 'library' }, { name: 'folders' }, { name: 'folder', id: 'smart:installed' }]);
-        if (['folder-new', 'game-folders', 'name-pad'].includes(step))
-          document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
+        if (['folder-new', 'game-folders', 'name-pad', 'game-organize', 'series-menu', 'series-new', 'pick-games', 'filters', 'filter-hidden', 'layout', 'layout-list', 'game-series'].includes(step))
+          document.querySelector<HTMLElement>(`[data-nav-key="${step === 'layout-list' ? 'layout' : step}"]`)?.click();
         if (step === 'library-end') {
           const root = document.querySelector('.library');
           if (root) root.scrollTop = root.scrollHeight;
@@ -289,7 +310,7 @@ export function App() {
     </div>
   );
 
-  const current = route.name === 'game' ? games.find((g) => g.id === route.id) : null;
+  const current = route.name === 'game' ? all.find((g) => g.id === route.id) : null;
   const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : 'library';
 
   let screen;
@@ -304,8 +325,9 @@ export function App() {
   } else if (route.name === 'folders') {
     screen = <FolderList open={openFolder} back={goBack} />;
     hints = [['accept', 'Selecionar'], ['back', 'Voltar']];
-  } else if (route.name === 'library' || folder) {
-    screen = <Library key={folder?.id ?? 'library'} games={folder?.games ?? games} folder={folder}
+  } else if (route.name === 'library' || folder || series) {
+    screen = <Library key={series?.id ?? folder?.id ?? 'library'} games={sequence ?? folder?.games ?? games} folder={folder}
+      series={series} openSeries={id => setStack(s => [...s, { name: 'series', id }])}
       back={goBack} showFolders={() => setStack(s => [...s, { name: 'folders' }])}
       runningId={runningId} onOpen={openGame} />;
     hints = [
@@ -363,7 +385,11 @@ export function App() {
         onMode={setMode}
         onTab={setTab}
       />
-      <main className="stage"><Folders.Provider value={{ data, folders, save }}>{screen}</Folders.Provider></main>
+      <main className="stage">
+        <Organizer.Provider value={{ data: organization, visible: games, hidden, save: saveOrganization }}>
+          <Folders.Provider value={{ data, folders, save }}>{screen}</Folders.Provider>
+        </Organizer.Provider>
+      </main>
       <Hints items={hints} />
       <Toasts items={toasts} />
       {launching && (

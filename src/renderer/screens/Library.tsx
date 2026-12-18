@@ -1,23 +1,21 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Game } from '../../shared/types';
+import { layouts, matches, noFilters, type Franchise, type Layout } from '../../shared/organization';
+import { useOrganization } from '../lib/organization';
+import { FilterEditor, SeriesEditor, SeriesMenu } from '../components/Organization';
+import { nav } from '../components/Modal';
 import type { Folder } from '../../shared/collections';
 import { FolderActions } from '../components/Folders';
 import { GameCard, hoverFocus } from '../components/ui';
-import { byRecent, cleanName, hasPlayed } from '../lib/format';
+import { byRecent, cleanName, playtime } from '../lib/format';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey, registerGridMove, rememberedKey } from '../lib/nav';
-import { useUserData } from '../lib/store';
+import { PROGRESS_LABEL, useUserData } from '../lib/store';
 
-type Filter = 'all' | 'recent' | 'never' | 'favorites';
-type Sort = 'name' | 'recent' | 'playtime';
+type Filter = 'all' | 'hidden';
+type Sort = 'name' | 'recent' | 'playtime' | 'sequence';
 
-const FILTERS: [Filter, string][] = [
-  ['all', 'Todos'],
-  ['recent', 'Jogados'],
-  ['never', 'Nunca jogados'],
-  ['favorites', 'Favoritos'],
-];
 const SORTS: [Sort, string][] = [
   ['name', 'Nome'],
   ['recent', 'Último jogado'],
@@ -181,14 +179,25 @@ function useVirtualGrid(list: Game[], criteria: string, screen: string) {
   return { viewport, grid, range };
 }
 
-export function Library({ games, runningId, onOpen, folder, back, showFolders }: {
+export function Library({ games, runningId, onOpen, folder, back, showFolders, series, openSeries }: {
+  series?: Franchise; openSeries: (id: string) => void;
   games: Game[]; runningId: number; onOpen: (g: Game) => void;
   folder?: Folder; back: () => void; showFolders: () => void;
 }) {
-  const screen = folder?.id ?? 'library';
+  const screen = series?.id ?? folder?.id ?? 'library';
+  const { data, hidden, save } = useOrganization();
+  const [dialog, setDialog] = useState<'filters' | 'series' | 'edit'>();
+  const close = () => setDialog(undefined);
+  const [error, setError] = useState(false);
+  const sorts: [Sort, string][] = series ? [['sequence', 'Sequência'], ...SORTS] : SORTS;
+  const layout = data.layout;
+  async function changeLayout() {
+    const options = Object.keys(layouts) as Layout[];
+    setError(!await save({ ...data, layout: options[(options.indexOf(layout) + 1) % options.length] }));
+  }
   const saved = preferences.get(screen);
   const [filter, setFilter] = useState<Filter>(saved?.filter ?? 'all');
-  const [sort, setSort] = useState<Sort>(saved?.sort ?? 'name');
+  const [sort, setSort] = useState<Sort>(saved?.sort ?? sorts[0][0]);
   const [query, setQuery] = useState(saved?.query ?? '');
   const searchRef = useRef<HTMLInputElement>(null);
   const user = useUserData();
@@ -197,17 +206,18 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders }:
     preferences.set(screen, { filter, sort, query });
   }, [screen, filter, sort, query]);
 
+  const source = filter === 'hidden' ? hidden : games;
+  const scope = filter === 'hidden' ? 'hidden' : screen;
+  const filters = data.filters[scope] ?? noFilters;
+  const active = Object.values(filters).filter(v => v !== 'all').length;
   const favorites = useMemo(() => new Set(user.favorites), [user.favorites]);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    let out = games.filter((g) => {
-      if (q && !g.name.toLowerCase().includes(q)) return false;
-      if (filter === 'recent') return hasPlayed(g);
-      if (filter === 'never') return !hasPlayed(g);
-      if (filter === 'favorites') return favorites.has(g.id);
-      return true;
-    });
-    out = [...out].sort(
+    const out = source.filter(g =>
+      (!q || g.name.toLowerCase().includes(q) || g.originalName?.toLowerCase().includes(q)) &&
+      matches(g, filters, user, favorites.has(g.id)));
+    if (sort === 'sequence') return out;
+    out.sort(
       sort === 'recent'
         ? byRecent
         : sort === 'playtime'
@@ -215,9 +225,9 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders }:
           : (a, b) => cleanName(a.name).localeCompare(cleanName(b.name), 'pt-BR'),
     );
     return out;
-  }, [games, filter, sort, query, favorites]);
+  }, [source, filters, sort, query, favorites, user]);
 
-  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, sort, query]), screen);
+  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, filters, sort, query, layout]), screen);
 
   // Y / F: buscar
   useEffect(
@@ -231,50 +241,52 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders }:
     [],
   );
 
-  const totalHours = Math.round(games.reduce((s, g) => s + g.playtimeMin, 0) / 60);
+  const installed = list.filter(g => g.installed).length;
+  const totalHours = Math.round(list.reduce((s, g) => s + g.playtimeMin, 0) / 60);
   const nextSort = () => {
-    const i = SORTS.findIndex(([s]) => s === sort);
-    setSort(SORTS[(i + 1) % SORTS.length][0]);
+    const i = sorts.findIndex(([s]) => s === sort);
+    setSort(sorts[(i + 1) % sorts.length][0]);
   };
 
   return (
     <div className="screen library scroll" ref={viewport}>
+      {dialog === 'filters' && <FilterEditor scope={scope} close={close} />}
+      {dialog === 'series' && <SeriesMenu open={openSeries} close={close} />}
+      {dialog === 'edit' && <SeriesEditor existing={series} close={close} deleted={back} />}
       <div className="lib-head">
         <div className="folder-head">
-          <h1>{folder?.name ?? 'Biblioteca'}</h1>
+          <h1>{series?.name ?? folder?.name ?? 'Biblioteca'}</h1>
+          {series && <>
+            <button className="btn-ghost" {...nav('folder-back')} onClick={back}>Voltar</button>
+            <button className="btn-ghost" {...nav('series-edit')} onClick={() => setDialog('edit')}>Editar franquia</button>
+          </>}
           {folder && <FolderActions folder={folder} back={back} />}
         </div>
         <p>
-          {games.length} jogos <i>•</i> {games.filter((g) => g.installed).length} instalados <i>•</i>{' '}
-          {totalHours.toLocaleString('pt-BR')} horas jogadas
+          {list.length} {list.length === 1 ? 'jogo' : 'jogos'} <i>•</i> {installed} {installed === 1 ? 'instalado' : 'instalados'} <i>•</i>{' '}
+          {totalHours.toLocaleString('pt-BR')} {totalHours === 1 ? 'hora jogada' : 'horas jogadas'}
         </p>
       </div>
 
+      {error && <p role="alert">Não foi possível salvar o layout.</p>}
       <div className="lib-toolbar">
         <div className="segmented glass">
-          {!folder && <button data-nav data-nav-key="filter-folders" data-nav-group="filters"
-            onClick={showFolders} onMouseEnter={hoverFocus}>Coleções</button>}
-          {FILTERS.map(([f, label]) => (
-            <button
-              key={f}
-              data-nav
-              data-nav-group="filters"
-              data-nav-up={folder ? 'folder-back' : undefined}
-              data-nav-key={`filter-${f}`}
-              className={filter === f ? 'active' : ''}
-              onClick={() => {
-                setFilter(f);
-                requestAnimationFrame(() => focusByKey(`filter-${f}`));
-              }}
-              onMouseEnter={hoverFocus}
-            >
-              {label}
-            </button>
-          ))}
+          <button {...nav('filter-all')} data-nav-group="filters" data-nav-up={folder || series ? 'folder-back' : undefined}
+            className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>Todos</button>
+          {!folder && !series && <>
+            <button {...nav('filter-folders')} data-nav-group="filters" onClick={showFolders}>Coleções</button>
+            <button {...nav('series-menu')} data-nav-group="filters" onClick={() => setDialog('series')}>Franquias</button>
+            <button {...nav('filter-hidden')} data-nav-group="filters" className={filter === 'hidden' ? 'active' : ''}
+              onClick={() => setFilter('hidden')}>Ocultos</button>
+          </>}
         </div>
         <div className="toolbar-right">
+          <button className="select glass" {...nav('filters')} onClick={() => setDialog('filters')}>
+            Filtros{active > 0 && <b>({active})</b>}
+          </button>
+          <button className="select glass" {...nav('layout')} onClick={changeLayout}>Layout <b>{layouts[layout]}</b></button>
           <button className="select glass" data-nav data-nav-key="sort" onClick={nextSort} onMouseEnter={hoverFocus}>
-            Ordenar por: <b>{SORTS.find(([s]) => s === sort)![1]}</b>
+            Ordem <b>{sorts.find(([s]) => s === sort)![1]}</b>
           </button>
           <label className="search glass">
             <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden>
@@ -299,15 +311,22 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders }:
       </div>
 
       {list.length ? (
-        <div className="grid" ref={grid} style={{ paddingTop: range.top, paddingBottom: range.bottom }}>
+        <div className={'grid grid-' + layout} ref={grid} style={{ paddingTop: range.top, paddingBottom: range.bottom }}>
           {list.slice(range.start, range.end).map((g, offset) => (
             <GameCard
-              key={g.id}
+              key={layout + g.id}
               game={g}
               group="grid"
               isDefault={range.start + offset === range.visible}
               navKey={`lib-${g.id}`}
-              label
+              label={layout !== 'list'}
+              wide={layout !== 'vertical'}
+              details={layout === 'list' && <span className="row-details">
+                <strong>{cleanName(g.name)}</strong>
+                <span>{g.installed ? 'Instalado' : 'Não instalado'}</span>
+                <span>{user.progress[g.id] ? PROGRESS_LABEL[user.progress[g.id]] : 'Não definido'}</span>
+                <span>{playtime(g)}</span>
+              </span>}
               onOpen={() => onOpen(g)}
               badge={
                 <>
@@ -319,7 +338,8 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders }:
           ))}
         </div>
       ) : (
-        <p className="empty">{folder && !games.length ? 'Coleção vazia.' + (folder.id.startsWith('folder:') ? ' Abra um jogo na Biblioteca e escolha Coleções para adicioná-lo.' : '') : 'Nenhum jogo com esse filtro.'}</p>
+        <p className="empty">{series && !games.length ? 'Franquia vazia. Use Editar franquia para escolher jogos.' :
+          filter === 'hidden' && !hidden.length ? 'Nenhum jogo oculto.' : folder && !games.length ? 'Coleção vazia.' + (folder.id.startsWith('folder:') ? ' Abra um jogo na Biblioteca e escolha Coleções para adicioná-lo.' : '') : 'Nenhum jogo com esse filtro.'}</p>
       )}
     </div>
   );

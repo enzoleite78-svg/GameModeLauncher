@@ -1,3 +1,4 @@
+import { defaults, validOrganization, type Organization } from '../shared/organization';
 import { emptyCollections, validCollections, type Collections } from '../shared/collections';
 import { defaultSections, validSections, type HomeSection } from '../shared/preferences';
 import fs from 'node:fs/promises';
@@ -7,6 +8,7 @@ import { isUserData } from '../shared/userData';
 
 interface Catalog {
   version: 1;
+  organization?: Organization;
   collections?: Collections;
   homeSections?: HomeSection[];
   fullscreen?: boolean;
@@ -32,7 +34,8 @@ function validLibrary(lib: SavedLibrary) {
 async function read(file: string): Promise<Catalog | null> {
   try {
     const data = JSON.parse(await fs.readFile(file, 'utf8'));
-    if (data?.version !== 1 || (data.collections !== undefined && !validCollections(data.collections)) ||
+    if (data?.version !== 1 || (data.organization !== undefined && !validOrganization(data.organization)) ||
+        (data.collections !== undefined && !validCollections(data.collections)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     return data;
@@ -70,6 +73,7 @@ export class CatalogStore {
   snapshot(): CatalogSnapshot {
     const { library, userData, migrated, avatar, onboardingDone } = this.data;
     return {
+      organization: this.data.organization ?? defaults,
       collections: this.data.collections ?? emptyCollections,
       library, userData, migrated, readOnly: this.readOnly,
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
@@ -84,6 +88,12 @@ export class CatalogStore {
 
   saveFullscreen(fullscreen: boolean) {
     return this.update((current) => ({ ...current, fullscreen }));
+  }
+
+  saveOrganization(data: Organization) {
+    if (!validOrganization(data)) throw new Error('Organização inválida');
+    const organization = structuredClone(data);
+    return this.update(current => ({ ...current, organization }));
   }
 
   saveCollections(data: Collections) {

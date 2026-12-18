@@ -1,5 +1,7 @@
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Game } from '../../shared/types';
+import { useOrganization } from '../lib/organization';
+import { GameEditor } from '../components/Organization';
 import { Membership } from '../components/Folders';
 import { Achievements } from '../components/Achievements';
 import { Trailer } from '../components/Trailer';
@@ -26,6 +28,8 @@ export function GamePage({
   onToast: (t: string) => void;
 }) {
   const user = useUserData();
+  const [editing, setEditing] = useState(false);
+  const { data } = useOrganization();
   const [choosing, setChoosing] = useState(false);
   const fav = user.favorites.includes(game.id);
   const progress = user.progress[game.id];
@@ -39,6 +43,7 @@ export function GamePage({
   return (
     <div className="screen game-page scroll" style={{ '--glow': glow } as CSSProperties}>
       <Backdrop game={game} />
+      {editing && <GameEditor game={game} close={() => setEditing(false)} />}
       {choosing && <Membership game={game} close={() => setChoosing(false)} />}
 
       <section className="gp-top">
@@ -49,6 +54,7 @@ export function GamePage({
               <SteamIcon /> Steam
             </span>
             <span>{game.installed ? 'Instalado' : 'Não instalado'}</span>
+            {data.hidden.includes(game.id) && <span>Oculto</span>}
             {game.installDir && <span className="gp-path">{game.installDir}</span>}
           </div>
 
@@ -77,6 +83,8 @@ export function GamePage({
             </button>
             <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-folders"
               onMouseEnter={hoverFocus} onClick={() => setChoosing(true)}>Coleções</button>
+            <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-organize"
+              onClick={() => setEditing(true)} onMouseEnter={hoverFocus}>Organizar</button>
             <button
               className="btn-ghost"
               data-nav

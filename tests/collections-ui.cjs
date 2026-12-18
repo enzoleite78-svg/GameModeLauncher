@@ -1,46 +1,6 @@
 // Após npm run build, rodar node tests/collections-ui.cjs em um PC com jogos da Steam.
-const electron = require('electron');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
-
-async function exercise(win) {
-  const js = code => win.webContents.executeJavaScript(code);
-  const key = () => js('document.activeElement.dataset.navKey');
-  const catalog = () => js('window.api.getCatalog()');
-  const click = async id => {
-    const selector = JSON.stringify('[data-nav-key="' + id + '"]');
-    await js(`{ const el = document.querySelector(${selector}); el.focus(); el.click(); }`);
-    await wait(250);
-  };
-  const press = async code => {
-    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: code });
-    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: code });
-    await wait(160);
-  };
-  // Alimenta a mesma leitura de quadros da Gamepad API usada pelo controle físico.
-  const pad = button => js(`(async () => {
-    const controller = { index: 0, id: 'Xbox', connected: true, axes: [], buttons: [] };
-    navigator.getGamepads = () => [controller];
-    const connected = new Event('gamepadconnected');
-    connected.gamepad = controller;
-    window.dispatchEvent(connected);
-    const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
-    await frame();
-    controller.buttons[${button}] = { pressed: true };
-    await frame();
-    controller.buttons[${button}].pressed = false;
-    await frame();
-  })()`);
-  const capture = async name => {
-    const dir = path.join(__dirname, '../.captures');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, name + '.png'), (await win.webContents.capturePage()).toPNG());
-  };
-  for (let i = 0; i < 80 && !(await catalog()).library?.games.length; i++) await wait(150);
-  const before = (await catalog()).library;
-  assert.ok(before?.games.length, 'O teste requer um jogo instalado.');
+require('./electron-ui.cjs')(__filename, async ({ js, key, catalog, click, press, pad, capture, before, wait }) => {
   await js("window.__debug.go('game')");
   await wait(800);
   await click('game-folders');
@@ -105,24 +65,4 @@ async function exercise(win) {
   assert.deepEqual(after.library, before);
   assert.deepEqual(after.collections, { folders: [], pinned: [] });
   console.log('Coleções no Electron OK');
-}
-
-if (process.type === 'browser') {
-  const { app } = electron;
-  const dir = process.env.FOLDER_PROFILE;
-  assert.ok(dir);
-  app.setPath('userData', dir);
-  app.setPath('sessionData', dir);
-  app.once('browser-window-created', (_, win) => {
-    win.once('ready-to-show', () => setTimeout(() => {
-      exercise(win).then(() => app.quit(), error => { console.error(error); app.exit(1); });
-    }, 500));
-  });
-  require('../dist/main/index.cjs');
-} else {
-  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'launcher-folders-ui-'));
-  const child = require('node:child_process').spawn(electron, [__filename, '--windowed', '--user-data-dir=' + dir], {
-    stdio: 'inherit', env: { ...process.env, FOLDER_PROFILE: dir, VITE_DEV_URL: '' },
-  });
-  child.on('exit', code => { process.exitCode = code ?? 1; });
-}
+});

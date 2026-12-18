@@ -75,7 +75,7 @@ export function Home({
       <div className="screen home empty-state">
         {pins}
         <h1>Nenhum jogo encontrado</h1>
-        <p>Instale algum jogo pela Steam e ele aparece aqui automaticamente.</p>
+        <p>Confira os jogos ocultos na Biblioteca ou instale um jogo pela Steam.</p>
       </div>
     );
   }
