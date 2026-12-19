@@ -32,7 +32,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Backlog completo: notas, avaliação, histórico de sessões, guias e links (4.3, 4.16).
 - Roleta "O que jogar hoje?" e preview Ken Burns na Home (5.3, 5.4).
 
-## v0.4 — Capturas e identidade (Fase 2)
+## ✅ v0.4 — Capturas e identidade (Fase 2)
 - Capturas no F11 com pasta por jogo, toast e galeria na página do jogo (4.4).
 - Perfil com avatar customizado (PNG, JPG, WEBP, GIF) e painel de perfil (4.1, 4.8).
 - Aba Detalhes com o site pessoal em WebView isolada (4.5, 2).
