@@ -169,7 +169,15 @@ export async function groupGames(root: string, files: FileInfo[], images: Map<st
 export async function scanSystem(system: string, cfg: SystemConfig, previous: RetroGame[],
   cache: Map<string, { mtime: number; refs: string[] }>, opts: ScanOptions = {}): Promise<ScanResult> {
   const sys = systemById(system);
-  if (!sys || system === 'ports') return { games: previous, added: [], truncated: [], unreachable: [] }; // ports: etapa 7
+  if (!sys) return { games: previous, added: [], truncated: [], unreachable: [] };
+  // Ports/recomps não são lidos daqui: entram só pela revisão (retroPorts.ts). Aqui só atualizamos "missing".
+  if (system === 'ports') {
+    const games = await Promise.all(previous.map(async g => {
+      const missing = !(await fs.stat(g.path).catch(() => null))?.isFile();
+      return missing === g.missing ? g : { ...g, missing };
+    }));
+    return { games, added: [], truncated: [], unreachable: [] };
+  }
   const exts = new Set(sys.exts);
   const truncated: string[] = [], unreachable: string[] = [];
   const found: Candidate[] = [];

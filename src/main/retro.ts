@@ -69,7 +69,8 @@ export class RetroService {
       if (emu && !await check(emu.exe, false)) missing.push(emu.exe);
       const games = r.games.filter(g => g.system === s.id && !g.hidden).length;
       const needsEmu = s.id !== 'ports';
-      const hasDirs = cfg.dirs.length > 0, hasEmu = !needsEmu || !!emu;
+      // Ports cadastrados à mão (sem pasta monitorada) também contam como "pronto".
+      const hasDirs = cfg.dirs.length > 0 || (!needsEmu && this.catalog.retro.games.some(g => g.system === 'ports')), hasEmu = !needsEmu || !!emu;
       const state = missing.length ? 'missing' : hasDirs && hasEmu ? 'ready' : hasDirs || (needsEmu && emu) ? 'partial' : 'none';
       out[s.id] = { state, missing, games };
     }));

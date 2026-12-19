@@ -8,6 +8,7 @@ import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
 import { RetroModels } from './retroModels';
+import { RetroPorts } from './retroPorts';
 import { RetroService } from './retro';
 import { RetroScanner } from './retroScan';
 import { RetroLauncher } from './retroLaunch';
@@ -423,6 +424,14 @@ async function start() {
   handle('retro:hide', (_, id, on) => retro.hide(id, on));
   handle('retro:gameEmulator', (_, id, emulator) => retro.gameEmulator(id, emulator));
   handle('retro:reveal', (_, id) => retro.reveal(id));
+  // Ports e Recomps (etapa 7): revisão obrigatória antes de entrar na estante
+  const ports = new RetroPorts(catalog, () => win?.webContents.send('retro:changed'));
+  handle('retro:portCandidates', () => ports.candidates());
+  handle('retro:portManual', () => ports.manual(needWin()));
+  handle('retro:portConfirm', async (_, token, review) => { await ports.confirm(token, review); return retro.state(); });
+  handle('retro:portIgnore', async (_, token) => { await ports.ignore(token); return retro.state(); });
+  handle('retro:portRemove', async (_, id) => { await ports.remove(id); return retro.state(); });
+  handle('retro:portClearIgnored', async () => { await ports.clearIgnored(); return retro.state(); });
   handle('retro:modelImport', (_, system, part) => retro.modelImport(needWin(), system, part));
   handle('retro:modelRemove', (_, system, part) => retro.modelRemove(system, part));
   handle('retro:modelOptions', (_, system, options) => retro.modelOptions(system, options));
@@ -628,6 +637,11 @@ async function seedRetro() {
     [n64, ['Pilotos do Céu.z64', 'Futebol Total (Brazil).z64']],
   ];
   for (const [dir, names] of roms) for (const n of names) await fs.writeFile(path.join(dir, n), 'rom de exemplo ' + n);
+  // Ports: dois "a revisar" (exes vazios, nunca executados) + um desinstalador que o filtro esconde
+  const ports = await dir('Ports');
+  for (const f of ['Aventura Recompilada/AventuraRecompiled.exe', 'Aventura Recompilada/unins000.exe', 'Corrida Nativa/corrida.exe'])
+    await fs.mkdir(path.dirname(path.join(ports, f)), { recursive: true }).then(() => fs.writeFile(path.join(ports, f), ''));
+  await catalog.saveRetroSystem('ports', { dirs: [ports], recursive: true, emulator: null, alt: null });
 }
 
 /** Modo captura: capturas de exemplo no perfil temporário para a galeria aparecer nas imagens. */

@@ -102,6 +102,10 @@ export interface SystemStatus { state: 'none' | 'partial' | 'missing' | 'ready';
 export type ModelPart = 'console' | 'controle';
 export interface ModelOptions { girar?: number; escala?: number; controle?: { girar?: number; escala?: number } }
 export interface ModelInfo { console?: number; controle?: number; options: ModelOptions }
+/** Port/recomp "a revisar" (retroPorts.ts). exes[0] = o chute do exe principal. A interface devolve o token. */
+export interface PortCandidate { token: string; title: string; folder: string; exes: string[] }
+/** O que o usuário confirma na revisão. `exe` = índice em PortCandidate.exes; `args` = texto (splitArgs no main). */
+export interface PortReview { title: string; exe: number; args: string; origin: string; kind: 'port' | 'recomp' }
 export interface RetroState { data: RetroData; status: Record<string, SystemStatus>; models: Record<string, ModelInfo> }
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
 /** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
@@ -136,6 +140,12 @@ export interface LauncherApi {
   retroGameEmulator(gameId: string, emulatorId: string | null): Promise<RetroState>;
   retroReveal(gameId: string): Promise<void>;
   retroModelImport(system: string, part: ModelPart): Promise<RetroState | null>;
+  retroPortCandidates(): Promise<PortCandidate[]>;
+  retroPortManual(): Promise<PortCandidate | null>;
+  retroPortConfirm(token: string, review: PortReview): Promise<RetroState>;
+  retroPortIgnore(token: string): Promise<RetroState>;
+  retroPortRemove(gameId: string): Promise<RetroState>;
+  retroPortClearIgnored(): Promise<RetroState>;
   retroModelRemove(system: string, part: ModelPart): Promise<RetroState>;
   retroModelOptions(system: string, options: ModelOptions): Promise<RetroState>;
   onRetroReport(cb: (r: RetroReport) => void): () => void;

@@ -232,6 +232,11 @@ export class CatalogStore {
     await this.retroUpdate(r => ({ ...r, games }));
   }
 
+  /** Ports/recomps ignorados na revisão (retroPorts.ts). */
+  async saveRetroIgnored(ignored: string[]) {
+    await this.retroUpdate(r => ({ ...r, ignored }));
+  }
+
   /** Muda campos que o usuário controla num jogo: emulador próprio e ocultar. */
   async patchRetroGame(id: string, patch: { emulator?: string | null; hidden?: boolean }) {
     if (!gameKey(id) || !this.retro.games.some(g => g.id === id)) throw new Error('Jogo inválido.');

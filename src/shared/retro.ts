@@ -168,6 +168,8 @@ export interface RetroData {
   emulators: Emulator[];
   games: RetroGame[];
   play: Record<string, RetroPlay>;
+  /** Ports/recomps: .exe que o usuário mandou ignorar na revisão (não voltam a aparecer como "a revisar"). */
+  ignored?: string[];
 }
 
 export const emptyRetro = (): RetroData => ({ systems: {}, emulators: [], games: [], play: {} });
@@ -175,7 +177,7 @@ export const emptySystem = (): SystemConfig => ({ dirs: [], recursive: true, emu
 
 // ---- validação ----
 
-export const LIMITS = { dirs: 20, emulators: 40, games: 50000, args: 30, arg: 260, path: 1024, name: 80, files: 64, sessions: 500 };
+export const LIMITS = { ignored: 5000, dirs: 20, emulators: 40, games: 50000, args: 30, arg: 260, path: 1024, name: 80, files: 64, sessions: 500 };
 
 const CONTROL = /[\x00-\x1f\x7f]/;
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max && !CONTROL.test(v);
@@ -233,6 +235,7 @@ export function validRetro(d: RetroData): boolean {
   if (!Object.values(d.systems).every(c => (!c.emulator || emus.has(c.emulator)) && (!c.alt || emus.has(c.alt)))) return false;
   if (!Array.isArray(d.games) || d.games.length > LIMITS.games || !d.games.every(validRetroGame) ||
       new Set(d.games.map(g => g.id)).size !== d.games.length || !d.games.every(g => !g.emulator || emus.has(g.emulator))) return false;
+  if (d.ignored !== undefined && (!Array.isArray(d.ignored) || d.ignored.length > LIMITS.ignored || !d.ignored.every(absPath))) return false;
   return !!d.play && typeof d.play === 'object' && !Array.isArray(d.play) &&
     Object.entries(d.play).every(([id, p]) => gameKey(id) && !!p && typeof p.favorite === 'boolean' &&
       Array.isArray(p.sessions) && p.sessions.length <= LIMITS.sessions && p.sessions.every(validSession));
@@ -276,6 +279,13 @@ export function buildArgs(template: string[], rom: string, core: string | null =
 }
 
 /** Tira as tags do nome do arquivo: "Super Game (USA) (Rev 1) [!]" → título "Super Game", tags ['USA', 'Rev 1', '!']. */
+/**
+ * Ports/recomps: executáveis que nunca são o jogo (desinstaladores, instaladores, redistribuíveis, crash handlers...).
+ * Comparado com o nome do arquivo sem a pasta. Pastas com nomes assim também são puladas (PORT_IGNORE_DIR).
+ */
+export const PORT_IGNORE = /^(unins.*|.*setup.*|.*install.*|vc_?redist.*|dxsetup|dxwebsetup|directx.*|dotnet.*|ndp\d.*|unitycrashhandler.*|crashpad.*|.*crash_?(handler|report(er)?).*|ue[45]?prereq.*|createdump|notification_helper|.*updater|.*patcher|7za?|python[w\d.]*|cefsharp.*|uninstall.*)\.exe$/i;
+export const PORT_IGNORE_DIR = /^(_?commonredist|redist|redistributables?|directx|vcredist|dotnet|__installer|installers?|support|_?unins.*)$/i;
+
 export function parseTitle(fileName: string): { title: string; tags: string[] } {
   const base = fileName.replace(/\.[^.]+$/, '');
   const tags = [...base.matchAll(/[([]([^)\]]{1,40})[)\]]/g)].map(m => m[1].trim()).filter(Boolean).slice(0, 12);

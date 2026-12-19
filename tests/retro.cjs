@@ -286,6 +286,89 @@ test('lançamento: fechou logo com erro, emulador relançado, faltas com mensage
   assert.equal(cmd.cwd, path.join(f.dir, 'RA'));
 });
 
+// ---- Etapa 7: Ports e Recomps (main/retroPorts.ts) ----
+test('ports: filtro de exes, 2 níveis, revisão obrigatória, ignorar e tirar da estante', async t => {
+  const P = load('src/main/retroPorts.ts', ['electron']);
+  const dir = tmp(t), root = path.join(dir, 'Ports');
+  for (const f of ['Zelda64Recomp/Zelda64Recompiled.exe', 'Zelda64Recomp/unins000.exe', 'Zelda64Recomp/tools/helper.exe',
+    'Zelda64Recomp/_CommonRedist/vcredist_x64.exe', 'Zelda64Recomp/_CommonRedist/qualquer.exe', 'Zelda64Recomp/a/b/fundo-demais.exe',
+    'SoH/soh.exe', 'SoH/UnityCrashHandler64.exe', 'SoH/setup.exe', 'SoH/readme.txt', 'solto.exe']) write(path.join(root, f));
+  write(path.join(root, 'Zelda64Recomp/Zelda64Recompiled.exe'), 'x'.repeat(500));
+
+  const exes = (await P.findExes(root)).map(f => path.relative(root, f).replace(/\\/g, '/')).sort();
+  assert.deepEqual(exes, ['SoH/soh.exe', 'Zelda64Recomp/tools/helper.exe', 'Zelda64Recomp/Zelda64Recompiled.exe', 'solto.exe'].sort(),
+    'sem desinstalador/instalador/redist/crash handler e no máximo 2 níveis abaixo');
+  const groups = await P.groupPorts(root, await P.findExes(root));
+  const zelda = groups.find(g => g.folder.endsWith('Zelda64Recomp'));
+  assert.equal(path.basename(zelda.main), 'Zelda64Recompiled.exe', 'o exe com o nome da pasta vem primeiro');
+  assert.equal(groups.find(g => g.title === 'solto').folder, root);
+
+  const db = new CatalogStore(dir);
+  await db.load();
+  await db.saveRetroSystem('ports', { dirs: [root], recursive: true, emulator: null, alt: null });
+  let changed = 0;
+  const ports = new P.RetroPorts(db, () => changed++);
+  let cands = await ports.candidates();
+  assert.equal(cands.length, 3);
+  assert.equal(db.retro.games.length, 0, 'nada entra na estante sem revisão');
+
+  const z = cands.find(c => c.title === 'Zelda64Recomp');
+  const ok = { title: 'Zelda 64: Recompiled', exe: 0, args: '--fullscreen', origin: 'n64', kind: 'recomp' };
+  await assert.rejects(ports.confirm('token-falso', ok), /procure de novo/);
+  await assert.rejects(ports.confirm(z.token, { ...ok, origin: 'ports' }), /console de origem/);
+  await assert.rejects(ports.confirm(z.token, { ...ok, origin: '' }), /console de origem/);
+  await assert.rejects(ports.confirm(z.token, { ...ok, kind: 'rom' }), /port ou recomp/);
+  await assert.rejects(ports.confirm(z.token, { ...ok, args: '{rom}' }), /Argumentos inválidos/);
+  await assert.rejects(ports.confirm(z.token, { ...ok, exe: 9 }), /executável principal/);
+  await assert.rejects(ports.confirm(z.token, { ...ok, title: '  ' }), /título/);
+  await ports.confirm(z.token, ok);
+  const g = db.retro.games[0];
+  assert.equal(g.system, 'ports');
+  assert.equal(g.origin, 'n64');
+  assert.equal(g.kind, 'recomp');
+  assert.deepEqual(g.args, ['--fullscreen']);
+  assert.equal(path.basename(g.path), 'Zelda64Recompiled.exe');
+
+  cands = await ports.candidates();
+  assert.deepEqual(cands.map(c => c.title).sort(), ['SoH', 'solto'], 'a pasta revisada some (o helper.exe junto)');
+  await ports.ignore(cands.find(c => c.title === 'solto').token);
+  assert.deepEqual((await ports.candidates()).map(c => c.title), ['SoH']);
+  assert.equal(db.retro.ignored.length, 1);
+
+  await ports.remove(g.id);
+  assert.equal(db.retro.games.length, 0);
+  assert.ok(fs.existsSync(g.path), 'tirar da estante não apaga o jogo');
+  assert.deepEqual((await ports.candidates()).map(c => c.title).sort(), ['SoH', 'Zelda64Recomp'], 'volta para a revisão');
+  await ports.clearIgnored();
+  assert.equal((await ports.candidates()).length, 3);
+  assert.ok(changed >= 4);
+
+  // o scanner só marca "missing" nos ports (nunca os cria)
+  const S2 = load('src/main/retroScan.ts', ['electron']);
+  const port = game({ id: 'r00000000000c', system: 'ports', origin: 'n64', kind: 'port', path: path.join(root, 'sumiu.exe'), files: [path.join(root, 'sumiu.exe')], args: [] });
+  const res = await S2.scanSystem('ports', db.retroSystem('ports'), [port], new Map());
+  assert.equal(res.games.length, 1);
+  assert.equal(res.games[0].missing, true);
+});
+
+test('lançamento: port roda o próprio exe com os argumentos e cwd = pasta do exe', async t => {
+  const dir = tmp(t);
+  const script = fakeEmulator(dir);
+  const db = new CatalogStore(dir);
+  await db.load();
+  const exe = process.execPath;
+  await db.saveRetroGames([game({ id: 'r00000000000d', system: 'ports', origin: 'n64', kind: 'port', path: exe, files: [exe], args: [script, '--janela', 'a b'] })]);
+  let stopped;
+  const done = new Promise(r => { stopped = r; });
+  const launcher = new RetroLauncher(db, { state: () => {}, running: () => {}, stopped: () => stopped(), alive: async () => false, pollMs: 20 });
+  await launcher.launch('r00000000000d');
+  await done;
+  const out = JSON.parse(fs.readFileSync(path.join(dir, 'out.json'), 'utf8'));
+  assert.deepEqual(out.argv, ['--janela', 'a b']);
+  assert.equal(path.resolve(out.cwd).toLowerCase(), path.dirname(exe).toLowerCase());
+  assert.equal(db.retro.play.r00000000000d.sessions.length, 1);
+});
+
 module.exports = { load, tmp, emu, game };
 
 // ---- Etapa 6: modelos .glb do usuário (main/retroModels.ts) ----

@@ -7,9 +7,9 @@
 //
 // Tudo que muda dados chama o main por id; o main abre os diálogos nativos e devolve o estado novo.
 // B volta: fecha o modal → volta para Consoles → sai para a estante.
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
-import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart } from '../../shared/types';
+import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, PortCandidate, PortReview } from '../../shared/types';
 import { Modal, TextPad, nav } from '../components/Modal';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey } from '../lib/nav';
@@ -213,9 +213,99 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
         </div>
       </>}
       {!ports && <ModelSection id={id} info={state.models[id]} call={call} busy={busy} />}
-      {ports && <p className="rs-note">Ports e recomps rodam direto no Windows, sem emulador. A revisão dos executáveis encontrados chega na etapa 7.</p>}
+      {ports && <PortsSection state={state} call={call} busy={busy} />}
     </section>
   );
+}
+
+/**
+ * Ports e Recomps (etapa 7). Os .exe achados nas pastas ficam "a revisar": nada entra na estante sem o usuário
+ * confirmar título, exe principal, argumentos, console de origem e tipo. A busca (main/retroPorts.ts) nunca executa nada.
+ * Os candidatos vêm com token; a interface nunca manda caminho de volta.
+ */
+function PortsSection({ state, call, busy }: { state: RetroState; call: Call; busy: boolean }) {
+  const [list, setList] = useState<PortCandidate[] | null>(null);
+  const [review, setReview] = useState<PortCandidate | null>(null);
+  const find = useCallback(() => window.api.retroPortCandidates().then(setList).catch(() => setList([])), []);
+  // procura de novo quando muda a lista de pastas, os ports cadastrados ou os ignorados
+  const key = JSON.stringify([state.data.systems.ports?.dirs, state.data.games.filter(g => g.system === 'ports').map(g => g.id), state.data.ignored?.length]);
+  useEffect(() => { void find(); }, [key]);
+  const added = state.data.games.filter(g => g.system === 'ports');
+  const ro = catalogReadOnly || busy;
+  return <>
+    <h3>A revisar {list ? `(${list.length})` : ''}</h3>
+    <p className="rs-note">Ports e recomps rodam direto no Windows, sem emulador. Procuro .exe até 2 pastas abaixo, sem executar nada; confirme cada um antes de ir para a estante.</p>
+    {list?.map((p, i) => <div key={p.token} className="rs-row">
+      <span className="rs-plain">{p.title} <small>· {p.exes.length} exe</small></span>
+      <button {...nav('rs-port-review-' + i)} disabled={ro} onClick={() => setReview(p)}>Revisar</button>
+    </div>)}
+    {list && !list.length && <p className="rs-note">{state.data.systems.ports?.dirs.length ? 'Nada novo nas pastas.' : 'Adicione a pasta onde ficam seus ports, ou cadastre um .exe.'}</p>}
+    <div className="rs-actions">
+      <button {...nav('rs-port-manual')} disabled={ro} onClick={async () => {
+        const p = await call(() => window.api.retroPortManual());
+        if (p) setReview(p);
+      }}>Adicionar .exe</button>
+      <button {...nav('rs-port-find')} disabled={ro} onClick={() => void find()}>Procurar de novo</button>
+      {!!state.data.ignored?.length && <button {...nav('rs-port-unignore')} disabled={ro}
+        onClick={() => call(() => window.api.retroPortClearIgnored(), 'Os ignorados voltaram para a revisão.')}>Mostrar ignorados ({state.data.ignored.length})</button>}
+    </div>
+    {!!added.length && <h3>Na estante</h3>}
+    {added.map(g => <div key={g.id} className="rs-row">
+      <span className={'rs-plain' + (g.missing ? ' gone' : '')}>{g.title} <small>· {g.kind === 'recomp' ? 'Recomp' : 'Port'} de {systemById(g.origin)?.name}</small></span>
+      <button {...nav('rs-port-remove-' + g.id)} disabled={ro}
+        onClick={async () => { if (await call(() => window.api.retroPortRemove(g.id), 'Tirado da estante (o jogo no disco continua lá).')) focusByKey('rs-port-manual', false); }}>Tirar da estante</button>
+    </div>)}
+    {review && <PortReviewModal cand={review} call={call} close={() => { setReview(null); requestAnimationFrame(() => focusByKey('rs-port-manual', false)); }} />}
+  </>;
+}
+
+/** Formulário da revisão de um port/recomp. */
+function PortReviewModal({ cand, call, close }: { cand: PortCandidate; call: Call; close: () => void }) {
+  const guessRecomp = /recomp/i.test(cand.title + cand.exes[0]);
+  const [v, setV] = useState<PortReview>({ title: cand.title, exe: 0, args: '', origin: '', kind: guessRecomp ? 'recomp' : 'port' });
+  const [pad, setPad] = useState<null | 'title' | 'args' | 'origin'>(null);
+  const set = (p: Partial<PortReview>) => setV(o => ({ ...o, ...p }));
+  const exeName = (f: string) => f.slice(cand.folder.length + 1) || f;
+  if (pad === 'origin') return <Modal initial={'rs-origin-' + (v.origin || SYSTEMS[0].id)} close={() => setPad(null)}>
+    <h2 id="folder-title">Console de origem</h2>
+    <div className="rs-picks">
+      {SYSTEMS.filter(s => s.id !== 'ports').map(s => <button key={s.id} {...nav('rs-origin-' + s.id)} role="switch" aria-checked={v.origin === s.id}
+        onClick={() => { set({ origin: s.id }); setPad(null); }}>{s.name}</button>)}
+    </div>
+  </Modal>;
+  if (pad) return <Modal initial="key-0" close={() => setPad(null)}>
+    <h2 id="folder-title">{pad === 'title' ? 'Título' : 'Argumentos'}</h2>
+    <TextPad pad={pad === 'title' ? 'name' : 'args'} value={pad === 'title' ? v.title : v.args}
+      change={t => { if (t.length <= (pad === 'title' ? 200 : 2000)) set(pad === 'title' ? { title: t } : { args: t }); }} cancel={() => setPad(null)} />
+  </Modal>;
+  const confirm = async () => { if (await call(() => window.api.retroPortConfirm(cand.token, v), `${v.title} foi para a estante.`)) close(); };
+  return <Modal initial="rs-review-title" close={close}>
+    <h2 id="folder-title">Revisar port ou recomp</h2>
+    <p className="rs-note">{cand.folder}</p>
+    <div className="rs-review">
+      <label>Título</label>
+      <div className="folder-form-line">
+        <input {...nav('rs-review-title')} value={v.title} spellCheck={false} aria-label="Título" maxLength={200} onChange={e => set({ title: e.target.value })} />
+        <button {...nav('rs-review-title-pad')} onClick={() => setPad('title')}>Digitar</button>
+      </div>
+      <button {...nav('rs-review-exe')} className="rs-cycle" disabled={cand.exes.length < 2}
+        onClick={() => set({ exe: (v.exe + 1) % cand.exes.length })}>Executável <span>‹ {exeName(cand.exes[v.exe])} ›</span></button>
+      <button {...nav('rs-review-origin')} className="rs-cycle" onClick={() => setPad('origin')}>
+        Console de origem <span>{v.origin ? systemById(v.origin)?.name : 'Escolher'}</span></button>
+      <button {...nav('rs-review-kind')} className="rs-cycle" onClick={() => set({ kind: v.kind === 'port' ? 'recomp' : 'port' })}>
+        Tipo <span>‹ {v.kind === 'port' ? 'Port' : 'Recomp'} ›</span></button>
+      <label>Argumentos (opcional)</label>
+      <div className="folder-form-line">
+        <input {...nav('rs-review-args')} value={v.args} spellCheck={false} aria-label="Argumentos" onChange={e => set({ args: e.target.value })} />
+        <button {...nav('rs-review-args-pad')} onClick={() => setPad('args')}>Digitar</button>
+      </div>
+    </div>
+    <footer>
+      <button {...nav('rs-review-ignore')} onClick={async () => { if (await call(() => window.api.retroPortIgnore(cand.token), 'Ignorado.')) close(); }}>Ignorar</button>
+      <button {...nav('rs-review-cancel')} onClick={close}>Cancelar</button>
+      <button {...nav('rs-review-ok')} className="folder-primary" disabled={!v.title.trim() || !v.origin} onClick={confirm}>Confirmar</button>
+    </footer>
+  </Modal>;
 }
 
 /**

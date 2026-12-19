@@ -1935,3 +1935,9 @@ html[data-shelf] .mode-retro .toast { background: #0b0e16ee; color: #e8ecf5; }
   background: linear-gradient(140deg, hsl(var(--hue) 60% 45%), hsl(var(--hue) 50% 15%)); color: #fff; display: grid; place-items: center; padding: .5rem; text-align: center; font-weight: 700; }
 .rgrid small { font-size: .9rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-row .rs-plain { font-family: inherit; font-size: 1.05rem; }
+.rs-row small { opacity: .65; }
+.rs-review { display: grid; gap: .7rem; margin: 1rem 0; min-width: min(46rem, 80vw); }
+.rs-review label { font-size: .9rem; color: var(--muted); margin-top: .3rem; }
+/* Modais no modo Retrô: o tema claro do Retrô muda --text para escuro; o modal é sempre escuro, então fixa o texto claro. */
+.mode-retro .folder-dialog { --text: #eef2f8; color: #eef2f8; }
+.mode-retro .folder-dialog .rs-note { color: #aab6c8; }

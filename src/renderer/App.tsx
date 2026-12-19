@@ -362,7 +362,7 @@ export function App() {
         if (step === 'gallery') document.querySelector<HTMLElement>('[data-nav-key="capture-0"]')?.focus();
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
-        if (step === 'retro') setMode('retro');
+        if (step === 'retro') { setMode('retro'); setRetroView('shelf'); }
         if (step === 'retro-grid') { (window as unknown as { __museumOff?: boolean }).__museumOff = true; setMode('pc'); setTimeout(() => setMode('retro'), 50); }
         // Retrô (v0.5): tela de consoles com um console focado e a visão de emuladores.
         if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
@@ -370,6 +370,8 @@ export function App() {
         // Estante: teclas como o usuário apertaria (o Retro.tsx repassa para o Museu).
         const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-b': 'Escape' };
         if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
+        // Ports: abre a revisão do primeiro candidato (depois de retro-setup-ports)
+        if (step === 'port-review') document.querySelector<HTMLElement>('[data-nav-key="rs-port-review-0"]')?.click();
         if (step === 'retro-emus') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);
         // ex.: "move-down-right" → baixo, direita
         if (step.startsWith('move-')) step.slice(5).split('-').forEach((d) => move(d as 'up'));
