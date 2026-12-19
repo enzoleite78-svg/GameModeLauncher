@@ -7,11 +7,12 @@ import { Modal, nav } from './Modal';
 
 const SHOWN = 6;
 const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-const src = (appId: number, file: string, thumb = false) =>
-  `gameimg://capture/${appId}/${encodeURIComponent(file)}${thumb ? '?thumb=1' : ''}`;
+// URLs diferentes no protocolo, mas o visualizador e a navegação são compartilhados.
+const src = (appId: number | string, file: string, thumb = false) =>
+  `gameimg://capture/${typeof appId === 'string' ? 'retro/' + appId : appId}/${encodeURIComponent(file)}${thumb ? '?thumb=1' : ''}`;
 
 function Viewer({ appId, items, start, close, removed }: {
-  appId: number; items: CaptureItem[]; start: number; close: () => void; removed: (file: string) => void;
+  appId: number | string; items: CaptureItem[]; start: number; close: () => void; removed: (file: string) => void;
 }) {
   const [index, setIndex] = useState(start);
   const [confirm, setConfirm] = useState(false);
@@ -39,7 +40,7 @@ function Viewer({ appId, items, start, close, removed }: {
   useLayoutEffect(() => { if (confirm) focusByKey('viewer-cancel', false); }, [confirm]);
 
   async function remove() {
-    if (busy || !item) return;
+    if (busy || !item || typeof appId !== 'number') return;
     setBusy(true);
     setError('');
     try {
@@ -68,14 +69,14 @@ function Viewer({ appId, items, start, close, removed }: {
           {error && <p role="alert">{error}</p>}
           <button {...nav('viewer-prev')} aria-disabled={index === 0} aria-label="Captura anterior" onClick={() => step(-1)}>◀</button>
           <button {...nav('viewer-next')} aria-disabled={index === items.length - 1} aria-label="Próxima captura" onClick={() => step(1)}>▶</button>
-          <button {...nav('viewer-delete')} onClick={() => setConfirm(true)}>Excluir</button>
+          {typeof appId === 'number' && <button {...nav('viewer-delete')} onClick={() => setConfirm(true)}>Excluir</button>}
           <button {...nav('viewer-close')} className="folder-primary" onClick={close}>Voltar</button>
         </footer>}
     </div>
   </Modal>;
 }
 
-export function Gallery({ appId, onToast }: { appId: number; onToast: (t: string) => void }) {
+export function Gallery({ appId, onToast }: { appId: number | string; onToast: (t: string) => void }) {
   const [items, setItems] = useState<CaptureItem[]>();
   const [open, setOpen] = useState<number>();
   useEffect(() => {
@@ -85,7 +86,8 @@ export function Gallery({ appId, onToast }: { appId: number; onToast: (t: string
     void load();
     window.addEventListener('focus', load);
     const off = window.api.onGameState(s => { if (s.appId === appId && s.phase === 'stopped') void load(); });
-    return () => { active = false; window.removeEventListener('focus', load); off(); };
+    const offRetro = window.api.onRetroRun(s => { if (s.gameId === appId && s.phase === 'stopped') void load(); });
+    return () => { active = false; window.removeEventListener('focus', load); off(); offRetro(); };
   }, [appId]);
 
   const close = () => {

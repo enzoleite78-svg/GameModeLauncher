@@ -10,14 +10,15 @@
 //   B = voltar dentro do Museu; na visão geral, sobe para o Header. Analógico direito gira o que está na mão.
 // LB/RB/Select continuam com o App (abas e PC/Retrô).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { SYSTEMS, displayTitle, systemById, type RetroGame } from '../../shared/retro';
+import { SYSTEMS, displayTitle, systemById, retroArtUrl, recentRetroGames, type RetroData, type RetroGame } from '../../shared/retro';
 import type { RetroRun, RetroState } from '../../shared/types';
+import { manualPages } from '../components/RetroManualPanel';
 import { RetroGamePage } from './RetroGame';
 import { Modal, nav } from '../components/Modal';
 import { glyphText, hoverFocus } from '../components/ui';
 import { size as formatSize } from '../lib/format';
 import { onAction } from '../lib/input';
-import { loadMuseum, museumData, museumHost, perfLevel, preloadModels, retitleBoxes } from '../lib/museum';
+import { loadMuseum, museumData, museumHost, perfLevel, preloadModels, refreshBoxes } from '../lib/museum';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
 import { useSettings } from '../lib/settings';
@@ -26,11 +27,21 @@ import { catalogReadOnly } from '../lib/store';
 
 type Toast = (t: string, tone?: 'info' | 'ok' | 'warn') => void;
 
-export function Retro({ onToast, onSetup, run, onShelf }: { onToast: Toast; onSetup: () => void; run: RetroRun | null; onShelf: (on: boolean) => void }) {
+export function Retro({ onToast, onSetup, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; onToast: Toast; onSetup: () => void; run: RetroRun | null; onShelf: (on: boolean) => void }) {
   const state = useRetro();
   const visible = state?.data.games.filter(g => !g.hidden) ?? [];
-  if (state && visible.length) return <Shelf state={state} toast={onToast} run={run} onShelf={onShelf} />;
+  if (state && recent && !recentRetroGames(visible, recent).length) return <EmptyRecent close={clearRecent} />;
+  if (state && visible.length) return <Shelf state={state} toast={onToast} run={run} onShelf={onShelf}
+    recent={recent} clearRecent={clearRecent} />;
   return <Intro state={state} onSetup={onSetup} />;
+}
+
+// Uma remoção pode esvaziar o lote entre o aviso e a abertura da estante.
+function EmptyRecent({ close }: { close: () => void }) {
+  useLayoutEffect(() => { focusByKey('recent-back', false); }, []);
+  useLayoutEffect(() => onAction(a => { if (a === 'back') { close(); return true; } }), [close]);
+  return <div className="screen empty-state"><p>Nenhum jogo dessa leitura está disponível agora.</p>
+    <button {...nav('recent-back')} onClick={close}>Voltar à estante</button></div>;
 }
 
 /** Sem jogos ainda: convite para configurar e os consoles já configurados. */
@@ -70,7 +81,7 @@ function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => vo
 /** O que o Museu diz que está selecionado (hooks.onSelect → current()). */
 type Selection = { game?: { id: string }; row?: { name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
 
-function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (on: boolean) => void }) {
+function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (on: boolean) => void }) {
   const { fluidity, reduceMotion } = useSettings();
   const [mode, setMode] = useState<'loading' | 'museum' | 'grid'>('loading');
   const [sel, setSel] = useState<Selection>(null);
@@ -80,39 +91,43 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
   const light = useRef(0); // índice em Museum.lights() (o Museu não informa a iluminação atual)
   // Jogos com o título já resolvido (meta.title editado na página vence o nome do arquivo):
   // assim estante, grade, ficha e overlay mostram o mesmo nome.
-  const games = useMemo(() => state.data.games.map(g => { const t = displayTitle(state.data, g); return t === g.title ? g : { ...g, title: t }; }),
-    [state.data.games, state.data.meta]);
+  const selectedGames = useMemo(() => recent ? recentRetroGames(state.data.games, recent) : state.data.games, [state.data.games, recent]);
+  const games = useMemo(() => selectedGames.map(g => { const t = displayTitle(state.data, g); return t === g.title ? g : { ...g, title: t }; }),
+    [selectedGames, state.data.games, state.data.meta]);
   // primeiro jogo na ordem da grade (SYSTEMS, depois título) — foco inicial da lista simples
   const firstGrid = SYSTEMS.map(s => games.find(g => g.system === s.id && !g.hidden)).find(Boolean);
   const byId = useMemo(() => new Map(games.map(g => [g.id, g])), [games]);
   // Se a pasta for removida em segundo plano, a estante não fica pausada sem página.
   const detailed = page ? byId.get(page) : undefined;
   useEffect(() => { if (page && !detailed) setPage(null); }, [page, detailed]);
-  // Reabrir o Museu (reconstrói a sala e volta à primeira prateleira) só quando mudam as caixas: ids, títulos, capas.
-  // Favoritos e horas não entram: mudam pela ficha e reconstruir tiraria o usuário do lugar; aparecem na próxima abertura.
-  // (os modelos .glb também: trocar um modelo reconstrói a sala com ele)
-  // Usa o título do ARQUIVO (state.data.games), não o editado: título editado é trocado no lugar por retitleBoxes.
-  const signature = useMemo(() => JSON.stringify([state.data.games.filter(g => !g.hidden).map(g => [g.id, g.title, g.cover, g.missing]), state.models]),
-    [state.data.games, state.models]);
-  // Título editado na página: atualiza só as caixas afetadas, sem reabrir a estante.
-  const shownTitles = useRef(new Map<string, string>());
+  // Reconstruir a sala só se a composição das prateleiras ou os modelos mudarem.
+  const signature = useMemo(() => JSON.stringify([games.filter(g => !g.hidden).map(g => [g.id, g.system]), state.models]),
+    [games, state.models]);
+  // Título e artes mudam só na caixa afetada, conservando a prateleira e a seleção.
+  const shownArt = useRef(new Map<string, string>());
   useEffect(() => {
     if (mode !== 'museum') return;
-    const changed = new Map<string, string>();
-    for (const g of games) if (shownTitles.current.has(g.id) && shownTitles.current.get(g.id) !== g.title) changed.set(g.id, g.title);
-    shownTitles.current = new Map(games.map(g => [g.id, g.title]));
-    retitleBoxes(changed);
-  }, [games, mode]);
-  const latest = useRef(state);
-  latest.current = state;
+    const next = new Map<string, string>();
+    const changed = new Map<string, RetroGame>();
+    for (const g of games) {
+      const stamp = JSON.stringify([g.title, g.cover, g.mtime, g.missing, state.data.meta?.[g.id], state.data.art?.[g.id], state.data.artHidden?.[g.id]]);
+      next.set(g.id, stamp);
+      if (shownArt.current.has(g.id) && shownArt.current.get(g.id) !== stamp) changed.set(g.id, g);
+    }
+    shownArt.current = next;
+    refreshBoxes(changed, state.data);
+  }, [games, mode, state.data]);
+  const latest = useRef({ ...state, selectedGames });
+  latest.current = { ...state, selectedGames };
 
   // ---- abrir / fechar o Museu ----
   useEffect(() => {
     let alive = true;
+    let introTimer: ReturnType<typeof setInterval> | undefined;
     void loadMuseum().then(async ok => {
       if (!alive) return;
       if (ok) {
-        const shown = [...new Set(latest.current.data.games.filter(g => !g.hidden).map(g => g.system))];
+        const shown = [...new Set(latest.current.selectedGames.filter(g => !g.hidden).map(g => g.system))];
         const failed = await preloadModels(latest.current.models, shown);
         if (!alive) return;
         if (failed.length) toast(`Não consegui abrir ${failed.length === 1 ? 'um modelo 3D' : failed.length + ' modelos 3D'}; usando o console padrão.`, 'warn');
@@ -126,6 +141,12 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
       document.documentElement.dataset.shelf = '';
       const hooks = {
         onSelect: (c: Selection) => setSel(c),
+        // As páginas entram na caixa por URLs, sem carregar o manual inteiro no renderer.
+        booklet: async (box: { id: string; manual?: boolean }) => {
+          const info = await window.api.retroManualInfo(box.id);
+          box.manual = !!info;
+          return info?.kind === 'pages' ? manualPages(box.id, info) : [];
+        },
         okWord: () => glyphText('accept'),
         onSound: (n: string) => {
           if (n === 'caseOpen') sfx.tab();
@@ -134,16 +155,17 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
         log: (m: string) => console.debug('[museu]', m),
         // Com muitas prateleiras a visão geral fica longe: ao abrir, entra direto na primeira (como no protótipo).
         onShown: () => {
-          const t = setInterval(() => { if (M.isFilling()) return; clearInterval(t); if (M.isWide()) M.activate(); }, reduceMotion ? 50 : 400);
+          introTimer = setInterval(() => { if (M.isFilling()) return; clearInterval(introTimer); if (M.isWide()) M.activate(); }, reduceMotion ? 50 : 400);
         },
       };
       if (reduceMotion) M.skipFill?.();
-      M.open(museumData(latest.current.data.games.map(g => ({ ...g, title: displayTitle(latest.current.data, g) })), latest.current.data.play), hooks);
+      M.open(museumData(latest.current.selectedGames, latest.current.data), hooks);
       if (reduceMotion) M.skipFill?.();
       setMode('museum');
     });
     return () => {
       alive = false;
+      clearInterval(introTimer);
       window.Museum?.close();
       museumHost().hidden = true;
       delete document.documentElement.dataset.shelf;
@@ -162,10 +184,12 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
   useEffect(() => { if (mode === 'museum') { window.Perf?.set(perfLevel(fluidity)); window.Museum?.setShadows(fluidity !== 'eco'); } }, [fluidity, mode]);
 
   useEffect(() => { onShelf(mode === 'museum'); return () => onShelf(false); }, [mode]);
-  useLayoutEffect(() => { if (mode !== 'loading') enterScreen('retro-' + mode, mode === 'museum' ? 'shelf' : firstGrid && 'rgrid-' + firstGrid.id); }, [mode]);
+  useLayoutEffect(() => { if (mode !== 'loading') enterScreen('retro-' + mode, mode === 'museum' ? 'shelf' : firstGrid && 'rgrid-' + firstGrid.id); }, [mode, recent]);
 
   // ---- entrada ----
   useLayoutEffect(() => onAction(a => {
+    // Fora da estante (grade, botão do filtro) B sai do filtro; na estante, o Museu devolve a caixa antes.
+    if (recent && a === 'back' && !sheet && !page && (mode !== 'museum' || document.activeElement !== focusRef.current)) { clearRecent(); return true; }
     if (mode !== 'museum' || sheet || page || document.activeElement !== focusRef.current) return false;
     const M = window.Museum;
     switch (a) {
@@ -181,18 +205,24 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
       }
       case 'x': openSheet(); return true;
       case 'y': {
+        if (M.isHoldingCase?.()) {
+          // O fluxo do launcher abre a caixa e o manual mesmo na primeira vez em que ela é pega.
+          M.unwrapHeld?.();
+          M.handX();
+          return true;
+        }
         const lights = M.lights().map((l: [string]) => l[0]);
         light.current = (light.current + 1) % lights.length;
         M.setLighting(lights[light.current]);
         return true;
       }
       case 'back':
-        if (!M.back()) focusByKey('mode-retro');
+        if (!M.back()) { if (recent) clearRecent(); else focusByKey('mode-retro'); }
         else sfx.back();
         return true;
     }
     return false;
-  }), [mode, sheet, page]);
+  }), [mode, sheet, page, recent, clearRecent]);
 
   // Analógico direito gira a caixa/console na mão (a Gamepad API não passa pelo input.ts para os eixos 2/3).
   useEffect(() => {
@@ -225,6 +255,7 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
 
   return (
     <div className={`screen retro-shelf ${mode}`}>
+      {recent && <button className="retro-recent" {...nav('retro-recent-back')} onClick={clearRecent}>Recém-adicionados · B volta</button>}
       {mode === 'museum' && <>
         <div ref={focusRef} className="shelf-focus" data-nav data-nav-key="shelf" tabIndex={-1} aria-label="Estante" />
         <div className="shelf-bar" aria-live="polite">
@@ -233,7 +264,7 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
         </div>
       </>}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
-      {mode === 'grid' && <CoverGrid games={games} open={openSheet} />}
+      {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} />}
       {sheet && byId.get(sheet) && <Modal initial="sheet-play" close={closeSheet}>
         <Summary game={byId.get(sheet)!} state={state} toast={toast} close={closeSheet}
           details={() => { setPage(sheet); setSheet(null); }} />
@@ -248,7 +279,7 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
 }
 
 /** Sem WebGL: capas em grade, por console. */
-function CoverGrid({ games, open }: { games: RetroGame[]; open: (id: string) => void }) {
+function CoverGrid({ games, data, open }: { games: RetroGame[]; data: RetroData; open: (id: string) => void }) {
   return (
     <div className="retro-grid scroll">
       <p className="rs-note">A estante 3D precisa de aceleração gráfica (WebGL). Mostrando a lista simples.</p>
@@ -260,7 +291,7 @@ function CoverGrid({ games, open }: { games: RetroGame[]; open: (id: string) => 
           <div className="rgrid">
             {list.map(g => <button key={g.id} {...nav('rgrid-' + g.id)} data-nav-group="rgrid" onClick={() => open(g.id)}
               style={{ '--hue': s.hue } as CSSProperties}>
-              {g.cover ? <img src={`gameimg://retro/${g.id}/cover?v=${g.mtime}`} alt="" loading="lazy" /> : <span>{g.title}</span>}
+              {(retroArtUrl(data, g.id, 'front') || g.cover && !data.artHidden?.[g.id]?.includes('front')) ? <img src={retroArtUrl(data, g.id, 'front') ?? `gameimg://retro/${g.id}/cover?v=${g.mtime}`} alt="" loading="lazy" /> : <span>{g.title}</span>}
               <small>{g.title}</small>
             </button>)}
           </div>

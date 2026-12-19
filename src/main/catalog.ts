@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { isUserData } from '../shared/userData';
 import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
-  gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions } from '../shared/retro';
+  gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions, type ArtKind, type ArtRef } from '../shared/retro';
 import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
 
 const AVATAR_FILE = /^avatar-[a-z0-9]{8}\.(png|jpg|webp|gif)$/;
@@ -249,12 +249,43 @@ export class CatalogStore {
     return this.retroUpdate(r => ({ ...r, art: { ...r.art, [id]: art } }));
   }
 
+  // Grava o slot e a escolha de deixá-lo vazio na mesma operação.
+  patchRetroArt(id: string, kind: ArtKind, ref: ArtRef | undefined, hidden: boolean) {
+    if (!gameKey(id)) throw new Error('Jogo inválido.');
+    return this.retroUpdate(r => {
+      const art = { ...r.art?.[id] };
+      if (ref) art[kind] = ref;
+      else delete art[kind];
+      const kinds = (r.artHidden?.[id] ?? []).filter(k => k !== kind);
+      if (hidden) kinds.push(kind);
+      return { ...r, art: { ...r.art, [id]: art }, artHidden: { ...r.artHidden, [id]: kinds } };
+    });
+  }
+
+  // Relê as travas dentro da fila, inclusive se o usuário editou durante o scan.
+  mergeLocalRetroMeta(id: string, incoming: RetroMeta) {
+    const current = this.retro.meta?.[id];
+    const merge = (previous: RetroMeta | undefined) => {
+      const locked = previous?.locked ?? [];
+      const values = Object.fromEntries(Object.entries(incoming).filter(([key]) => !locked.includes(key)));
+      return { ...previous, ...values, locked, source: previous?.source ?? 'local' } as RetroMeta;
+    };
+    if (JSON.stringify(current) === JSON.stringify(merge(current))) return Promise.resolve();
+    return this.saveRetroMeta(id, merge);
+  }
+
   saveRetroProfile(id: string, profile: RetroProfile | ((previous: RetroProfile | undefined) => RetroProfile)) {
     if (!gameKey(id)) throw new Error('Jogo inválido.');
     return this.retroUpdate(r => {
       const next = typeof profile === 'function' ? profile(r.profiles?.[id]) : profile;
       return { ...r, profiles: { ...r.profiles, [id]: next } };
     });
+  }
+
+  // A seleção guarda uma referência ao original, que permanece intocado.
+  saveRetroManual(id: string, file: string) {
+    if (!gameKey(id)) throw new Error('Jogo inválido.');
+    return this.retroUpdate(r => ({ ...r, manuals: { ...r.manuals, [id]: file } }));
   }
 
   saveRetroVersions(versions: RetroVersions) {

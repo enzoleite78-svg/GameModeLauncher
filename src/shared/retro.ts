@@ -131,6 +131,12 @@ export interface SystemConfig {
   shader?: string | null;
 }
 
+// O aviso mostra somente os ids daquela leitura, mesmo depois de outro scan.
+export function recentRetroGames(games: RetroGame[], ids: readonly string[]) {
+  const selected = new Set(ids);
+  return games.filter(g => selected.has(g.id) && !g.hidden);
+}
+
 export type GameKind = 'rom' | 'port' | 'recomp';
 
 export interface RetroGame {
@@ -193,6 +199,12 @@ export const ART_KINDS = ['front', 'back', 'spine', 'full', 'media', 'mediaBack'
 export type ArtKind = typeof ART_KINDS[number];
 export interface ArtRef { file: string; source: RetroSource; locked: boolean; w: number; h: number }
 export type RetroArt = Partial<Record<ArtKind, ArtRef>>;
+// A versão do arquivo invalida a textura do Museu e o cache do navegador.
+export function retroArtUrl(data: RetroData, id: string, kind: ArtKind) {
+  const file = data.art?.[id]?.[kind]?.file;
+  return file ? 'gameimg://retroart/' + id + '/' + kind + '?v=' + file : undefined;
+}
+
 export interface RetroProfile { args?: string[]; shader?: string | null }
 export interface RetroVersions { manual: Record<string, string>; primary: Record<string, string> }
 
@@ -204,6 +216,10 @@ export function displayTitle(d: Pick<RetroData, 'meta'>, g: RetroGame) {
 export interface RetroData {
   meta?: Record<string, RetroMeta>;
   art?: Record<string, RetroArt>;
+  // Slots que o usuário deixou vazios de propósito.
+  artHidden?: Record<string, ArtKind[]>;
+  /** Referências escolhidas no diálogo, preservadas se o jogo sair da lista. */
+  manuals?: Record<string, string>;
   profiles?: Record<string, RetroProfile>;
   versions?: RetroVersions;
   systems: Record<string, SystemConfig>;
@@ -332,7 +348,8 @@ export function validRetro(d: RetroData): boolean {
       new Set(d.games.map(g => g.id)).size !== d.games.length || !d.games.every(g => !g.emulator || emus.has(g.emulator))) return false;
   if (d.ignored !== undefined && (!Array.isArray(d.ignored) || d.ignored.length > LIMITS.ignored || !d.ignored.every(absPath))) return false;
   if (!optionalGameMap(d.meta, validMeta) || !optionalGameMap(d.art, validArt) ||
-      !optionalGameMap(d.profiles, validProfile) || (d.versions !== undefined && !validVersions(d.versions))) return false;
+      !optionalGameMap(d.artHidden, v => Array.isArray(v) && v.every(k => ART_KINDS.includes(k)) && new Set(v).size === v.length) ||
+      !optionalGameMap(d.manuals, absPath) || !optionalGameMap(d.profiles, validProfile) || (d.versions !== undefined && !validVersions(d.versions))) return false;
   return !!d.play && typeof d.play === 'object' && !Array.isArray(d.play) &&
     Object.entries(d.play).every(([id, p]) => gameKey(id) && !!p && typeof p.favorite === 'boolean' &&
       Array.isArray(p.sessions) && p.sessions.length <= LIMITS.sessions && p.sessions.every(validSession));

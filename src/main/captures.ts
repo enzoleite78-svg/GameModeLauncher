@@ -2,6 +2,7 @@
 import { app, BrowserWindow, desktopCapturer, nativeImage, screen, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { gameKey } from '../shared/retro';
 import { captureFile, captureName, folderName } from '../shared/settings';
 import type { CatalogStore } from './catalog';
 
@@ -23,30 +24,37 @@ export class Captures {
     return path.join(this.base(), folderName(this.nameOf(appId) ?? '', appId));
   }
 
-  private file(appId: number, name: unknown) {
-    if (!Number.isSafeInteger(appId) || appId <= 0 || !captureFile(name)) throw new Error('Captura inválida.');
-    const dir = this.dir(appId);
+  // Os ids retrô são resolvidos pelo catálogo e usam o título original da captura F11.
+  private targetDir(id: number | string) {
+    if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return this.dir(id);
+    const game = gameKey(id) && this.catalog.retro.games.find(g => g.id === id);
+    if (!game) throw new Error('Jogo inválido.');
+    return this.retroDir(game.title);
+  }
+
+  private file(appId: number | string, name: unknown) {
+    if (!captureFile(name)) throw new Error('Captura inválida.');
+    const dir = this.targetDir(appId);
     const file = path.join(dir, name);
     if (path.dirname(file) !== dir) throw new Error('Captura inválida.');
     return file;
   }
 
-  async list(appId: number): Promise<CaptureItem[]> {
-    if (!Number.isSafeInteger(appId) || appId <= 0) throw new Error('Jogo inválido.');
+  async list(appId: number | string): Promise<CaptureItem[]> {
+    const dir = this.targetDir(appId);
     let names: string[];
-    try { names = await fs.readdir(this.dir(appId)); } catch { return []; }
+    try { names = await fs.readdir(dir); } catch { return []; }
     const items = await Promise.all(names.filter(n => captureFile(n)).map(async file => {
       try {
-        const st = await fs.stat(path.join(this.dir(appId), file));
+        const st = await fs.lstat(path.join(dir, file));
         return st.isFile() ? { file, time: st.mtimeMs } : null;
       } catch { return null; }
     }));
     return items.filter((i): i is CaptureItem => !!i).sort((a, b) => b.time - a.time);
   }
 
-  async openFolder(appId: number) {
-    if (!Number.isSafeInteger(appId) || appId <= 0) throw new Error('Jogo inválido.');
-    const dir = this.dir(appId);
+  async openFolder(appId: number | string) {
+    const dir = this.targetDir(appId);
     await fs.mkdir(dir, { recursive: true });
     const error = await shell.openPath(dir);
     if (error) throw new Error('Não foi possível abrir a pasta.');
@@ -58,21 +66,24 @@ export class Captures {
     await fs.rm(this.thumbPath(appId, name), { force: true }).catch(() => {});
   }
 
-  private thumbPath(appId: number, name: string) {
+  private thumbPath(appId: number | string, name: string) {
     return path.join(this.thumbs, String(appId), name + '.jpg');
   }
 
   /** gameimg://capture/<appid>/<arquivo>[?thumb=1] */
   async serve(url: URL): Promise<Response | null> {
     if (url.hostname !== 'capture') return null;
-    const [, id, raw] = url.pathname.split('/');
+    const [, first, second, third, extra] = url.pathname.split('/');
+    if (extra !== undefined || first !== 'retro' && third !== undefined) return new Response(null, { status: 400 });
+    const raw = first === 'retro' ? third : second;
     let name: string;
     try { name = decodeURIComponent(raw ?? ''); } catch { return new Response(null, { status: 400 }); }
-    const appId = Number(id);
+    const appId = first === 'retro' ? second : Number(first);
     let file: string;
     try { file = this.file(appId, name); } catch { return new Response(null, { status: 400 }); }
     try {
-      const st = await fs.stat(file);
+      const st = await fs.lstat(file);
+      if (!st.isFile() || st.size > 32 * 1024 ** 2) return new Response(null, { status: 404 });
       if (url.searchParams.get('thumb') !== '1') {
         const type = /\.png$/i.test(name) ? 'image/png' : 'image/jpeg';
         return new Response(new Uint8Array(await fs.readFile(file)), { headers: { 'content-type': type, 'cache-control': 'no-cache' } });
@@ -93,7 +104,7 @@ export class Captures {
     }
   }
 
-  /** Pasta das capturas de um jogo retrô (v0.5): <base>/Retrô/<título>. A galeria retrô fica para depois. */
+  /** Pasta das capturas de um jogo retrô (v0.5): <base>/Retrô/<título>. Usada pelo F11 e pela galeria. */
   retroDir(title: string) {
     return path.join(this.base(), 'Retrô', folderName(title, 0));
   }

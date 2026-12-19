@@ -1,4 +1,4 @@
-import type { MetaField, RetroData } from './retro';
+import type { ArtKind, MetaField, RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
 import type { Artwork, ArtType, ArtOptions } from './artwork';
 import type { Organization } from './organization';
@@ -109,11 +109,12 @@ export interface PortReview { title: string; exe: number; args: string; origin: 
 export interface RetroState { data: RetroData; status: Record<string, SystemStatus>; models: Record<string, ModelInfo> }
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
 /** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
-export interface RetroReport { system: string; name: string; added: number; truncated: string[]; unreachable: string[] }
+export interface RetroReport { system: string; name: string; added: number; addedIds: string[]; truncated: string[]; unreachable: string[] }
 /** Jogo retrô sendo aberto/jogado (evento retro:run). `error` já vem pronto para mostrar. */
 export interface RetroRun { gameId: string; phase: 'launching' | 'running' | 'stopped'; error?: string; historyFailed?: boolean; code?: number | null }
 export interface DetectCandidate { token: string; preset: string; name: string; file: string }
 
+export interface RetroManualInfo { kind: 'pdf' | 'pages'; count: number; version: number; local: boolean }
 export interface CaptureItem { file: string; time: number }
 
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
@@ -137,6 +138,12 @@ export interface LauncherApi {
   onRetroRun(cb: (r: RetroRun) => void): () => void;
   retroFavorite(gameId: string, on: boolean): Promise<RetroState>;
   retroHide(gameId: string, on: boolean): Promise<RetroState>;
+  retroManualInfo(id: string): Promise<RetroManualInfo | null>;
+  retroManualChoose(id: string, folder: boolean): Promise<RetroManualInfo | null>;
+  retroManualPdf(id: string): Promise<void>;
+  retroArtDirectory(system: string, clear?: boolean): Promise<RetroState>;
+  retroArtChoose(id: string, kind: ArtKind): Promise<RetroState>;
+  retroArtEdit(id: string, kind: ArtKind, restore: boolean): Promise<RetroState>;
   retroGameMeta(gameId: string, field: MetaField, value: string): Promise<RetroState>;
   retroGameArgs(gameId: string, value: string | null): Promise<RetroState>;
   retroGameEmulator(gameId: string, emulatorId: string | null): Promise<RetroState>;
@@ -162,8 +169,8 @@ export interface LauncherApi {
   importAvatar(): Promise<string | null>;
   saveAvatar(avatar: Avatar): Promise<void>;
   recentGames(): Promise<RecentGame[]>;
-  captures(appId: number): Promise<CaptureItem[]>;
-  openCaptures(appId: number): Promise<void>;
+  captures(appId: number | string): Promise<CaptureItem[]>;
+  openCaptures(appId: number | string): Promise<void>;
   removeCapture(appId: number, file: string): Promise<void>;
   chooseCapturesDir(): Promise<string | null>;
   resetCapturesDir(): Promise<null>;

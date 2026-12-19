@@ -7,10 +7,10 @@ import { FolderList, Folders } from './components/Folders';
 import { defaultSections, type HomeSection } from '../shared/preferences';
 import type { Avatar, Game, GameState, LibraryPayload, RetroRun } from '../shared/types';
 import { Header, type Mode, type Tab } from './components/Header';
-import { Backdrop, GameLogo, Hints, Toasts, type ToastMsg } from './components/ui';
+import { Backdrop, GameLogo, glyphText, Hints, Toasts, type ToastMsg } from './components/ui';
 import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
-import { activate, move } from './lib/nav';
+import { activate, focusByKey, move } from './lib/nav';
 import { sfx } from './lib/sound';
 import { catalogReadOnly, loadCatalog, useUserData } from './lib/store';
 import { GamePage } from './screens/GamePage';
@@ -46,6 +46,8 @@ export function App() {
   const settings = useSettings();
   const [mode, setModeState] = useState<Mode>('pc');
   /** Dentro do Retrô: a estante (shelf) ou "Consoles, Emuladores e Jogos" (setup). */
+  const [retroNotice, setRetroNotice] = useState<{ ids: string[]; label: string }>();
+  const [recentRetro, setRecentRetro] = useState<string[]>();
   const [retroView, setRetroView] = useState<'shelf' | 'setup'>('shelf');
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
@@ -127,9 +129,19 @@ export function App() {
   }), [toast]);
   // Retrô: aviso discreto de jogos novos encontrados pelo scanner (inclusive com o launcher em outra tela).
   useEffect(() => window.api.onRetroReport(r => {
-    if (r.added) toast(`${r.added} ${r.added === 1 ? 'jogo novo' : 'jogos novos'} no ${r.name}`, 'ok');
+    if (r.added) {
+      const label = r.added + (r.added === 1 ? ' jogo novo no ' : ' jogos novos no ') + r.name;
+      toast(label, 'ok');
+      if (r.addedIds?.length) setRetroNotice({ ids: r.addedIds, label });
+    }
     if (r.truncated.length) toast(`${r.name}: pasta com mais de 20 mil arquivos; parte ficou de fora.`, 'warn');
   }), [toast]);
+  // O aviso some sozinho depois de 30 s (os jogos novos continuam na estante normal).
+  useEffect(() => {
+    if (!retroNotice) return;
+    const t = setTimeout(() => setRetroNotice(undefined), 30000);
+    return () => clearTimeout(t);
+  }, [retroNotice]);
 
   // ---- Dados ----
   useEffect(() => {
@@ -289,6 +301,9 @@ export function App() {
           case 'accept':
             if (activate()) sfx.accept();
             return true;
+          case 'start':
+            // Dá acesso ao aviso mesmo quando o direcional está reservado ao Museu.
+            return focusByKey('retro-notice', false);
           case 'back':
             goBack();
             return true;
@@ -369,9 +384,9 @@ export function App() {
         if (step.startsWith('retro-setup-')) setTimeout(() => document.querySelector<HTMLElement>(`[data-nav-key="rs-sys-${step.slice(12)}"]`)?.focus(), 50);
         // Estante: teclas como o usuário apertaria (o Retro.tsx repassa para o Museu).
         // Passos de captura usam os mesmos botões e eventos do fluxo normal.
-        if (['sheet-details', 'rg-tab-0', 'rg-tab-2', 'rg-tab-3', 'rg-tab-4', 'rg-edit-title', 'rg-edit-args', 'rg-keyboard', 'rg-save'].includes(step))
+        if (['sheet-details', 'rg-tab-0', 'rg-media-manual', 'rg-media-captures', 'retro-manual-open', 'art-view-front', 'capture-0', 'retro-notice', 'rg-tab-2', 'rg-tab-3', 'rg-tab-4', 'rg-edit-title', 'rg-edit-args', 'rg-keyboard', 'rg-save'].includes(step))
           document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
-        const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-b': 'Escape' };
+        const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-y': 'f', 'shelf-b': 'Escape' };
         if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
         // Ports: abre a revisão do primeiro candidato (depois de retro-setup-ports)
         if (step === 'port-review') document.querySelector<HTMLElement>('[data-nav-key="rs-port-review-0"]')?.click();
@@ -406,10 +421,10 @@ export function App() {
     screen = <RetroSetup key="retro-setup" toast={toast} exit={() => setRetroView('shelf')} />;
     hints = [['accept', 'Selecionar'], ['back', 'Voltar']];
   } else if (mode === 'retro') {
-    screen = <Retro key="retro" onToast={toast} onSetup={() => setRetroView('setup')} run={retroRun} onShelf={setShelfOn} />;
+    screen = <Retro key="retro" recent={recentRetro} clearRecent={() => setRecentRetro(undefined)} onToast={toast} onSetup={() => setRetroView('setup')} run={retroRun} onShelf={setShelfOn} />;
     // Na estante: A pega/abre, X ficha, Y luz (ver screens/Retro.tsx).
     hints = shelfOn
-      ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz'], ['back', 'Voltar'], ['select', 'Modo PC']]
+      ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'details') {
     screen = <Details covered={profileOpen || !!launching} onSettings={() => setPanel('settings')} exit={exitDetails} />;
@@ -486,6 +501,15 @@ export function App() {
         </Organizer.Provider>
       </main>
       <Hints items={hints} />
+      {retroNotice && !recentRetro && <aside className="retro-notice" aria-label="Novos jogos retrô">
+        <span>{retroNotice.label}</span>
+        <button data-nav data-nav-key="retro-notice" onClick={() => {
+          setRecentRetro(retroNotice.ids);
+          setRetroNotice(undefined);
+          setRetroView('shelf');
+          setMode('retro');
+        }}>Ver recém-adicionados <small>· {glyphText('start')}</small></button>
+      </aside>}
       <Toasts items={toasts} />
       <Rest games={all} />
       {profileOpen && <ProfilePanel avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}

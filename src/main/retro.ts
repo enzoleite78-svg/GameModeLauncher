@@ -106,6 +106,20 @@ export class RetroService {
   }
 
   /** Subpastas, emulador padrão e alternativo. O emulador precisa atender o console. */
+  // A pasta de artes entra somente pelo seletor nativo.
+  async artDirectory(win: BrowserWindow, id: unknown, clear: boolean) {
+    if (!validSystem(id)) throw new Error('Console inválido.');
+    let artDir: string | null = null;
+    if (!clear) {
+      const result = await dialog.showOpenDialog(win, { title: 'Pasta de artes locais', properties: ['openDirectory'] });
+      if (result.canceled || !result.filePaths[0]) return this.state();
+      artDir = result.filePaths[0];
+    }
+    await this.catalog.saveRetroSystem(id, { ...this.catalog.retroSystem(id), artDir });
+    this.scanSoon(id);
+    return this.done();
+  }
+
   async setSystem(system: unknown, patch: { recursive?: unknown; emulator?: unknown; alt?: unknown }) {
     const cfg = this.system(system);
     const next = { ...cfg };

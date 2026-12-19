@@ -1970,3 +1970,24 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 @media (max-aspect-ratio: 1/1) {
   .rg-details { grid-template-columns: 1fr; }
 }
+
+/* Mídias do Retrô. A tela de leitura usa toda a área disponível. */
+.retro-art-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; }
+.retro-art-grid article { background: #ffffff09; border-radius: .65rem; padding: .8rem; }
+.retro-art-grid h3 { margin: 0 0 .5rem; }
+.retro-art-grid button, .retro-media-tabs button { padding: .55rem .65rem; background: #ffffff12; margin: .2rem; border-radius: .5rem; }
+.retro-art-grid .retro-art-thumb { display: grid; width: 100%; aspect-ratio: 3/2; place-items: center; overflow: hidden; margin: 0 0 .4rem; }
+.retro-art-thumb img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.folder-dialog:has(.retro-reader) { width: min(96vw, 112rem); max-width: none; max-height: 95vh; }
+.retro-reader-stage { height: min(73vh, 67rem); display: grid; place-items: center; overflow: hidden; background: #0d0914; touch-action: none; cursor: grab; }
+.retro-reader-stage img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; }
+.retro-reader footer { flex-wrap: wrap; }
+
+/* Aviso com ação e filtro temporário da última leitura. */
+.retro-notice { position: absolute; z-index: 12; right: 2rem; bottom: 5.4rem; background: #20192c; color: #f3edff; border: 1px solid #8568a3; padding: .75rem; border-radius: .8rem; display: grid; gap: .5rem; }
+.retro-notice button, .retro-recent { background: #51336c; color: #fff; border-radius: .5rem; padding: .55rem .8rem; }
+.retro-notice button:focus, .retro-recent:focus { outline: 2px solid var(--accent); }
+.app:has(dialog[open]) .retro-notice, .app:has(.retro-game-page) .retro-notice { display: none; }
+.retro-recent { position: absolute; top: 6rem; left: 2rem; z-index: 3; }
+.retro-media-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.retro-media-tabs [aria-pressed=true] { background: #66428a; color: white; }

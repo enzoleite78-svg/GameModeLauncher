@@ -2,6 +2,9 @@ import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { joinArgs, META_FIELDS, systemById, type MetaField, type RetroGame } from '../../shared/retro';
 import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from '../components/Modal';
+import { Gallery } from '../components/Gallery';
+import { RetroManualPanel } from '../components/RetroManualPanel';
+import { RetroMedia } from '../components/RetroMedia';
 import { Hints } from '../components/ui';
 import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
@@ -10,13 +13,14 @@ import { catalogReadOnly } from '../lib/store';
 
 const tabs = ['Mídias', 'Detalhes', 'Conquistas', 'Saves', 'Opções'] as const;
 type Tab = typeof tabs[number];
-const pendingTabs = { Mídias: 2, Conquistas: 5, Saves: 4 }; // etapas do PLAN.md v0.6 (reagrupado)
+const pendingTabs = { Conquistas: 5, Saves: 4 }; // etapas do PLAN.md v0.6 (reagrupado)
 const fields = Object.keys(META_FIELDS) as MetaField[];
 
 // Camada própria de navegação. A estante segue montada com a caixa que abriu a página.
 export function RetroGamePage({ game, state, summary, close }: {
   game: RetroGame; state: RetroState; summary: ReactNode; close: () => void;
 }) {
+  const [media, setMedia] = useState<'art' | 'manual' | 'captures'>('art');
   const [tab, setTab] = useState<Tab>('Detalhes');
   const [editing, setEditing] = useState<MetaField | 'args'>();
   const [error, setError] = useState('');
@@ -35,6 +39,7 @@ export function RetroGamePage({ game, state, summary, close }: {
   useLayoutEffect(() => {
     if (editing) return;
     return onAction(action => {
+      if (document.querySelector('dialog[open]')) return false;
       if (action === 'back') { close(); return true; }
       if (action === 'lb' || action === 'rb') {
         const step = action === 'lb' ? -1 : 1;
@@ -111,7 +116,17 @@ export function RetroGamePage({ game, state, summary, close }: {
         </div>}
         {error && !editing && <p role="alert">{error}</p>}
       </section>}
-      {tab !== 'Opções' && tab !== 'Detalhes' && <section className="glass panel">
+      {tab === 'Mídias' && <>
+        <div className="retro-media-tabs" aria-label="Tipos de mídia">
+          {([['art', 'Artes'], ['manual', 'Manual'], ['captures', 'Capturas']] as const).map(([key, label]) =>
+            <button key={key} {...nav('rg-media-' + key)} aria-pressed={media === key} onClick={() => { setMedia(key); setError(''); }}>{label}</button>)}
+        </div>
+        {media === 'art' && <RetroMedia game={game} data={state.data} />}
+        {media === 'manual' && <RetroManualPanel id={game.id} />}
+        {media === 'captures' && <Gallery appId={game.id} onToast={setError} />}
+        {error && !editing && <p role="status">{error}</p>}
+      </>}
+      {(tab === 'Saves' || tab === 'Conquistas') && <section className="glass panel">
         <h2>{tab}</h2><p>Disponível a partir da etapa {pendingTabs[tab]}.</p>
       </section>}
       {editing && <FieldEditor key={editing} field={editing}

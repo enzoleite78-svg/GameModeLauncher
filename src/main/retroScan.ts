@@ -26,6 +26,8 @@ export interface ScanOptions {
   stableMs?: number;
   /** Limite de arquivos por pasta (padrão 20 mil). */
   maxFiles?: number;
+  /** Enriquecer a lista confirmada na mesma fila das leituras. */
+  afterScan?: (games: RetroGame[], config: SystemConfig) => Promise<void>;
   /** Contador de leituras de texto (.cue/.m3u/.gdi), usado pelos testes da leitura incremental. */
   reads?: { count: number };
 }
@@ -249,7 +251,7 @@ export async function scanSystem(system: string, cfg: SystemConfig, previous: Re
 
 // ---- Agendamento e monitoramento ----
 
-export interface ScanReport { system: string; added: number; truncated: string[]; unreachable: string[] }
+export interface ScanReport { system: string; added: number; addedIds: string[]; truncated: string[]; unreachable: string[] }
 
 /**
  * Fila de leituras + fs.watch nas pastas cadastradas.
@@ -309,21 +311,23 @@ export class RetroScanner {
     const next = [...others, ...merged];
     const same = next.length === latest.length && JSON.stringify(next) === JSON.stringify(latest);
     if (!same) await this.catalog.saveRetroGames(next);
-    this.report({ system, added: result.added.length, truncated: result.truncated, unreachable: result.unreachable });
+    await this.opts.afterScan?.(next.filter(g => g.system === system), this.catalog.retroSystem(system));
+    this.report({ system, added: result.added.length, addedIds: result.added, truncated: result.truncated, unreachable: result.unreachable });
   }
 
   /** Um watcher por pasta cadastrada; fecha os de pastas que saíram da lista. */
   private syncWatchers() {
     if (this.disposed) return;
     const wanted = new Map<string, string>();
-    for (const [system, cfg] of Object.entries(this.catalog.retro.systems)) for (const d of cfg.dirs) wanted.set(d, system);
+    for (const [system, cfg] of Object.entries(this.catalog.retro.systems)) for (const d of [...cfg.dirs, ...(cfg.artDir ? [cfg.artDir] : [])]) wanted.set(d, system);
     for (const [dir, entry] of this.watchers) if (wanted.get(dir) !== entry.system) { entry.w?.close(); this.watchers.delete(dir); }
     for (const [dir, system] of wanted) if (!this.watchers.has(dir)) this.watchers.set(dir, { w: this.watch(dir, system), system });
   }
 
   private watch(dir: string, system: string): FSWatcher | null {
     try {
-      const recursive = this.catalog.retroSystem(system).recursive;
+      const cfg = this.catalog.retroSystem(system);
+      const recursive = cfg.recursive || cfg.artDir === dir;
       const w = watch(dir, { recursive, persistent: false }, () => this.debounce(system));
       w.on('error', () => { w.close(); const e = this.watchers.get(dir); if (e) e.w = null; this.debounce(system); });
       return w;

@@ -196,6 +196,13 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
           {busy ? 'Lendo…' : 'Escanear agora'}</button>}
       </div>
 
+      <h3>Artes locais</h3>
+      <p className="rs-note">{cfg.artDir ?? 'Escolha a pasta de mídias do ES-DE, se tiver uma.'}</p>
+      <div className="rs-actions">
+        <button {...nav('rs-art-dir')} disabled={ro} onClick={() => call(() => window.api.retroArtDirectory(id))}>Escolher pasta</button>
+        {cfg.artDir && <button {...nav('rs-art-clear')} disabled={ro}
+          onClick={() => call(() => window.api.retroArtDirectory(id, true))}>Remover referência</button>}
+      </div>
       {!ports && <>
         <h3>Emulador</h3>
         <button {...nav('rs-emu')} disabled={ro} className="rs-cycle"

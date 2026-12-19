@@ -864,8 +864,12 @@ window.Museum = (() => {
     rows.forEach(rw => rw.boxes.forEach(b => { const u = b.userData; if (!u || u.mail || !u.g || !want.has(String(u.g.id))) return;
       const g = u.g, a = typeof fresh === 'function' ? fresh(g) : null; n++;
       if (a) { if ((a.spine || null) !== (g.spine || null)) { g.spine = a.spine || null; if (u.spineOn || u.liteOn) { dropSpine(u); work.push(b); } }
-        if ((a.back || null) !== (g.back || null)) { g.back = a.back || null; if (u.backM && b !== heldCase) dropBack(u, b); }
-        g.disc = a.disc || null; g.boxFull = !!a.boxFull; }
+        if ((a.back || null) !== (g.back || null)) { g.back = a.back || null; /* Launcher (alteração): a arte trocada também vale para a caixa na mão. */
+          if (peek && peek.box === b) endPeek(); if (u.backM) dropBack(u, b); if (b === heldCase) backArt(b); }
+        g.disc = a.disc || null; g.boxFull = !!a.boxFull;
+        // Launcher (alteração): a ficha é uma textura. Refazê-la quando os metadados mudam.
+        if (card && card.userData.for === b) card.userData.for = null;
+      }
       if (!u.frontLoaded) return; // (it's read again when it comes near)
       const url = typeof g.front === 'function' ? g.front() : g.front;
       if (!url || url.then) { dropFront(u); loadFront(b); return; } // a generated cover: made again
@@ -887,7 +891,16 @@ window.Museum = (() => {
     const hrs = ms / 36e5; return { played, hours: hrs >= 1 ? `${hrs.toFixed(1).replace('.', ',')} h jogadas` : ms ? `${Math.round(ms / 6e4)} min jogados` : 'nada jogado ainda', top: topMs > 0 ? top : null, fav };
   }
   const fitZ = (w, h) => { const fov = camera.fov * DEG, asp = innerWidth / innerHeight; return Math.max((h / 2) / Math.tan(fov / 2), (w / 2) / Math.tan(fov / 2) / asp); };
-  const rowView = () => { const r = rows[rowI], sel = r.boxes[colI] || null, ri = sel ? null : rackItem(); const cx = sel ? sel.userData.home.x : ri ? ri.mesh.userData.home.x + .2 : r.consoleX; if (fan && fan.it.ri === rowI && !(libHeld && libHeld.temp)) { const h0 = fan.it.mesh.userData.home; return { x: h0.x, y: r.y + .2, z: h0.z + 1.55 + 2.85 }; } if (libHeld && libHeld.ri === rowI) { const h0 = libHeld.mesh.userData.home; return { x: h0.x + hPan.x, y: r.y + .22 + hPan.y, z: h0.z + 1.7 + 2.05 / handZoom }; } if (heldCase) { const k = peek && peek.box === heldCase ? ss(peek.k) : 0, wp = heldCase.getWorldPosition(sv('rowWp')); return { x: wp.x - r.w * .5 * k / handZoom + hPan.x, y: wp.y + hPan.y, z: wp.z + (2.35 + .3 * k) / handZoom }; } /* far enough back to see the whole case (and both halves once open) */ /* open: both halves in view */ return holding ? { x: cx, y: r.y + .42, z: 3.0 } : { x: cx - .2, y: r.y + .02, z: 3.7 }; };
+  const rowView = () => { const r = rows[rowI], sel = r.boxes[colI] || null, ri = sel ? null : rackItem(); const cx = sel ? sel.userData.home.x : ri ? ri.mesh.userData.home.x + .2 : r.consoleX; if (fan && fan.it.ri === rowI && !(libHeld && libHeld.temp)) { const h0 = fan.it.mesh.userData.home; return { x: h0.x, y: r.y + .2, z: h0.z + 1.55 + 2.85 }; } if (libHeld && libHeld.ri === rowI) { const h0 = libHeld.mesh.userData.home; return { x: h0.x + hPan.x, y: r.y + .22 + hPan.y, z: h0.z + 1.7 + 2.05 / handZoom }; } if (heldCase) {
+    const k = peek && peek.box === heldCase ? ss(peek.k) : 0;
+    const wp = heldCase.getWorldPosition(sv('rowWp'));
+    // Launcher (alteração): centraliza as duas metades e recua mais ao abrir a caixa em retrato.
+    const portrait = camera.aspect < 1;
+    const fit = portrait ? Math.max(.35, camera.aspect) / (1 + .6 * k) : 1;
+    // paisagem: o meio das duas metades (a caixa abre para a esquerda). Retrato: a câmera fica no centro da caixa e só recua.
+    const center = portrait ? 0 : -r.w * .5 * k / handZoom;
+    return { x: wp.x + center + hPan.x, y: wp.y + hPan.y, z: wp.z + (2.35 + .3 * k) / (handZoom * fit) };
+  } /* far enough back to see the whole case (and both halves once open) */ /* open: both halves in view */ return holding ? { x: cx, y: r.y + .42, z: 3.0 } : { x: cx - .2, y: r.y + .02, z: 3.7 }; };
   // the whole wall (bookcase and reading corner), snug; with the Room menu open, framed in the space left of the menu
   const wallL = () => -.55 - (tvSide() === 'left' ? tvDims().W + .95 : 0), wallR = () => Math.max(wallW, roomObj && roomObj.rackEnd || 0) + (tvSide() === 'right' ? tvDims().W + .95 : .55);
   const overview = () => { const l = wallL(), r = wallR(), lo = tvOn && room.tvStand !== 'wall' ? .55 : 0; return { x: (l + r) / 2, y: -(rows.length - 1) * ROW / 2 + .15 - lo, z: fitZ(r - l + .6, wallH + 1.1 + lo * 2) + .25 }; }; // with the TV: a little more floor in view
@@ -2103,7 +2116,9 @@ window.Museum = (() => {
         // beside the case (to its right), leaning back on the plank, so the cover is never covered
         // beside the case: on the right unless that runs into the bookend / console, then on the left
         const right = sel.position.x + r.w / 2 + .52 * CARD_S, left = sel.position.x - r.w / 2 - .52 * CARD_S;
-        if (right + .47 * CARD_S < r.consoleX - r.consoleW / 2 - .2) { card.position.set(right, r.y - H / 2 + .25 * CARD_S + .01, Math.max(sel.position.z, (DEPTH + .1) / 2 - .02)); card.rotation.set(-4 * DEG, 0, 0); } // standing beside the case, in front of the other spines and clear of the plank
+        // Launcher (alteração): em retrato, a ficha fica sob a caixa, dentro do campo horizontal.
+        if (camera.aspect < 1) { card.position.set(sel.position.x, r.y - H / 2 - .14, sel.position.z + .12); card.scale.setScalar(CARD_S * .8); card.rotation.set(-4 * DEG, 0, 0); }
+        else if (right + .47 * CARD_S < r.consoleX - r.consoleW / 2 - .2) { card.position.set(right, r.y - H / 2 + .25 * CARD_S + .01, Math.max(sel.position.z, (DEPTH + .1) / 2 - .02)); card.rotation.set(-4 * DEG, 0, 0); } // standing beside the case, in front of the other spines and clear of the plank
         else if (left - .47 * CARD_S > -.25) { card.position.set(left, r.y - H / 2 + .25 * CARD_S + .01, Math.max(sel.position.z, (DEPTH + .1) / 2 - .02)); card.rotation.set(-4 * DEG, 0, 0); }
         else { card.position.set(right, r.y - H / 2 + .25 * CARD_S + .01, (DEPTH + .1) / 2 + .2); card.rotation.set(-4 * DEG, 0, 0); } // no clear space: still beside the case, stood forward in front of the console (it used to hang under the shelf, where the row below covered it)
       } else { card.userData.fade = sm(card.userData.fade, 0, 1 - Math.exp(-dt * 10)); card.userData.face.material.opacity = card.userData.board.material.opacity = card.userData.fade; if (card.userData.fade < .02) card.visible = false; }

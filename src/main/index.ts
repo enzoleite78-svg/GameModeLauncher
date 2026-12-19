@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { validCaptureStep, captureLibrary, captureGridSource } from './captureLibrary';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
 import { Captures } from './captures';
+import { RetroManuals } from './retroManual';
+import { RetroArtStore } from './retroArt';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
@@ -391,7 +393,11 @@ async function start() {
   if (captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
+  const art = new RetroArtStore(catalog, path.join(app.getPath('userData'), 'retroart'));
+  const manuals = new RetroManuals(catalog);
   protocol.handle('gameimg', async (req) => {
+    const localArt = await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
+    if (localArt) return localArt;
     const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url)) ?? await models.serve(new URL(req.url));
     if (shot) return shot;
     await discovery;
@@ -406,10 +412,33 @@ async function start() {
     win?.webContents.send('retro:changed');
     if (report.added || report.truncated.length)
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
-  }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000 });
+  }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000,
+    afterScan: (games, config) => art.scan(games, config) });
   const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'));
   const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models);
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
+  // Arquivos partem do diálogo. A fixture só existe em perfis isolados de teste/captura.
+  handle('retro:artDir', (_, id, clear) => retro.artDirectory(needWin(), id, clear === true));
+  handle('retro:artChoose', async (_, id, kind) => {
+    const fixture = process.env.UI_PROFILE === app.getPath('userData') ? process.env.RETRO_ART_TEST_FILE : undefined;
+    await art.choose(needWin(), id, kind, fixture);
+    return retro.state();
+  });
+  handle('retro:artEdit', async (_, id, kind, restore) => {
+    if (typeof restore !== 'boolean') throw new Error('Ação de arte inválida.');
+    await art.edit(id, kind, restore);
+    return retro.state();
+  });
+  // O renderer recebe o tipo e a contagem. Somente o main resolve o arquivo.
+  handle('retro:manualInfo', (_, id) => manuals.info(id));
+  handle('retro:manualChoose', async (_, id, folder) => {
+    await manuals.choose(needWin(), id, folder === true);
+    return manuals.info(id);
+  });
+  handle('retro:manualPdf', (_, id) => {
+    needWin();
+    return manuals.openPdf(id);
+  });
   handle('retro:state', () => retro.state());
   handle('retro:addDir', (_, system) => retro.addDir(needWin(), system));
   handle('retro:removeDir', (_, system, index) => retro.removeDir(system, index));
@@ -517,10 +546,11 @@ async function start() {
     await refreshing;
     return catalog.recentSessions(steamId64);
   });
-  handle('captures:list', (_, id) => captures.list(appIdOf(id)));
+  // A galeria retrô compartilha leitura e miniaturas. O seletor valida o ID no catálogo.
+  handle('captures:list', (_, id) => captures.list(typeof id === 'string' ? id : appIdOf(id)));
   handle('captures:open', (_, id) => {
     if (captureDir) throw new Error('Indisponível na captura.');
-    return captures.openFolder(appIdOf(id));
+    return captures.openFolder(typeof id === 'string' ? id : appIdOf(id));
   });
   handle('captures:remove', (_, id, file) => captures.remove(appIdOf(id), file));
   handle('captures:chooseDir', async () => {
@@ -632,7 +662,34 @@ async function seedRetro() {
   await catalog.saveEmulator(mgba);
   await catalog.saveEmulator(snes9x);
   await catalog.saveRetroSystem('gba', { dirs: [gba], recursive: true, emulator: mgba.id, alt: null });
-  await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: snes9x.id, alt: null });
+  const artDir = await dir('Artes');
+  await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: snes9x.id, alt: null, artDir });
+  // Imagens abstratas do perfil descartável, só para conferir as novas telas.
+  const { nativeImage } = await import('electron');
+  const stem = 'Cavaleiro de Bronze (USA)';
+  const sample = (w: number, h: number, color: number) => {
+    const bitmap = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const offset = (y * w + x) * 4;
+      bitmap[offset] = (color + x / 3) % 240;
+      bitmap[offset + 1] = (60 + y / 4) % 200;
+      bitmap[offset + 2] = (55 + (x + y) / 3) % 220;
+      bitmap[offset + 3] = 255;
+      if (x > w * .14 && x < w * .86 && y > h * .12 && y < h * .88 && (x + y) % 40 < 12)
+        bitmap[offset + 2] = 210;
+    }
+    return nativeImage.createFromBitmap(bitmap, { width: w, height: h }).toPNG();
+  };
+  for (const [sub, w, h, color] of [['covers', 250, 330, 65], ['backcovers', 250, 330, 130],
+    ['physicalmedia', 250, 156, 190], ['fanart', 480, 270, 75]] as const) {
+    await fs.writeFile(path.join(await dir('Artes', sub), stem + '.png'), sample(w, h, color));
+  }
+  const manual = await dir('Artes', 'manuals', stem);
+  await fs.writeFile(path.join(manual, '01.png'), sample(400, 560, 120));
+  await fs.writeFile(path.join(manual, '02.png'), sample(400, 560, 160));
+  const photos = captures.retroDir('Cavaleiro de Bronze');
+  await fs.mkdir(photos, { recursive: true });
+  await fs.writeFile(path.join(photos, '2026-12-18_19-10-00.png'), sample(480, 270, 110));
   await catalog.saveRetroSystem('n64', { dirs: [n64], recursive: false, emulator: null, alt: null });
   // ROMs falsas (só nomes inventados) para a estante aparecer nas capturas; capas = cores geradas pelo Museu.
   const roms: [string, string[]][] = [

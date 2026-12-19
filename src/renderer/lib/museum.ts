@@ -11,7 +11,7 @@
 //  - `museumData()`: transforma os jogos do catálogo nas prateleiras do Museu (mesmo formato do protótipo).
 //  - estilos de caixa por console (tabela do protótipo, que vem do app.js do BoxShelf).
 import type { ModelInfo } from '../../shared/types';
-import { SYSTEMS, type RetroGame, type RetroPlay } from '../../shared/retro';
+import { SYSTEMS, displayTitle, retroArtUrl, type RetroData, type RetroGame } from '../../shared/retro';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -179,7 +179,7 @@ const hoursText = (ms: number) => !ms ? null : ms >= 36e5 ? `${(ms / 36e5).toFix
  * Prateleiras do Museu: uma por console com jogos (na ordem de SYSTEMS; Ports e Recomps por último).
  * Cada jogo leva `id` = id do catálogo (a ficha e o lançamento usam esse id).
  */
-export function museumData(games: RetroGame[], play: Record<string, RetroPlay>) {
+export function museumData(games: RetroGame[], data: RetroData) {
   const rows = SYSTEMS.map(sys => {
     const list = games.filter(g => g.system === sys.id && !g.hidden).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
     if (!list.length) return null;
@@ -187,14 +187,11 @@ export function museumData(games: RetroGame[], play: Record<string, RetroPlay>) 
     return {
       id: sys.id, name: sys.name, style: st, consoleId: sys.model,
       games: list.map(g => {
-        const p = play[g.id];
+        const p = data.play[g.id];
         const ms = p?.sessions.reduce((n, s) => n + s.durationMs, 0) ?? 0;
-        const cover = g.cover ? `gameimg://retro/${g.id}/cover?v=${g.mtime}` : fakeCover(g.title, st, hash(g.id) % 17);
         return {
-          id: g.id, title: g.title, front: () => cover, spine: null, year: null, dev: g.missing ? 'Indisponível agora' : null, pub: null,
-          genre: g.tags[0] ?? null, rating: null, hours: hoursText(ms), plays: p?.sessions.length ?? 0, added: g.added,
+          ...museumArt(g, data), id: g.id, _g: g, hours: hoursText(ms), plays: p?.sessions.length ?? 0, added: g.added,
           manual: false, media: MEDIA[sys.id] ?? 'disc', mediaSize: .889, fav: !!p?.favorite,
-          _fake: !g.cover, _style: st, // usados por retitleBoxes (capa gerada é refeita com o título novo)
         };
       }),
       console: { model: null, own: true },
@@ -208,17 +205,32 @@ export function museumData(games: RetroGame[], play: Record<string, RetroPlay>) 
  * e soltaria a caixa da mão). Usa `Museum.refreshArt` do BoxShelf: a lombada impressa e a capa gerada são refeitas
  * com o nome novo; capa de imagem real continua igual. `titles`: id do jogo → título novo.
  */
-export function retitleBoxes(titles: Map<string, string>) {
+export function museumArt(game: RetroGame, data: RetroData) {
+  const title = displayTitle(data, game);
+  const meta = data.meta?.[game.id];
+  const hidden = data.artHidden?.[game.id] ?? [];
+  const cover = retroArtUrl(data, game.id, 'front') ?? (!hidden.includes('front') && game.cover
+    ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : undefined);
+  return {
+    title, front: () => cover ?? fakeCover(title, styleOf(game.system), hash(game.id) % 17),
+    spine: retroArtUrl(data, game.id, 'spine') ?? null, back: retroArtUrl(data, game.id, 'back') ?? null,
+    disc: retroArtUrl(data, game.id, 'media') ?? null, boxFull: !!retroArtUrl(data, game.id, 'full'),
+    year: meta?.year ?? null, dev: meta?.dev ?? (game.missing ? 'Indisponível agora' : null),
+    pub: meta?.pub ?? null, genre: meta?.genre ?? game.tags[0] ?? null, rating: meta?.rating ?? null,
+  };
+}
+
+// Usa refreshArt para trocar os campos no objeto da caixa sem reconstruir a prateleira.
+export function refreshBoxes(games: Map<string, RetroGame>, data: RetroData) {
   const M = window.Museum;
-  if (!titles.size || !M?.isActive?.()) return;
-  M.refreshArt([...titles.keys()], (g: Any) => {
-    const t = titles.get(String(g.id));
-    if (!t || t === g.title) return null;
-    g.title = t;
-    if (g._fake) { const c = fakeCover(t, g._style, hash(String(g.id)) % 17); g.front = () => c; }
-    // refreshArt só refaz a lombada quando `spine` muda; a lombada impressa sai de g.title, então forçamos a troca.
-    g.spine = '\u0000';
-    return { spine: null, back: g.back ?? null, disc: g.disc ?? null, boxFull: !!g.boxFull };
+  if (!games.size || !M?.isActive?.()) return;
+  M.refreshArt([...games.keys()], (g: Any) => {
+    const game = games.get(String(g.id));
+    if (!game) return null;
+    const { spine, back, disc, boxFull, ...fields } = museumArt(game, data);
+    if (g.title !== fields.title && !spine && !g.spine) g.spine = '\u0000';
+    Object.assign(g, fields);
+    return { spine, back, disc, boxFull };
   });
 }
 
