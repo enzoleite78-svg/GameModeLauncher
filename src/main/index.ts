@@ -403,7 +403,7 @@ async function start() {
     win?.webContents.send('retro:changed');
     if (report.added || report.truncated.length)
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
-  }, { stableMs: Number(process.env.RETRO_STABLE_MS) || 3000 });
+  }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000 });
   const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system));
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   handle('retro:state', () => retro.state());
@@ -417,6 +417,10 @@ async function start() {
   handle('retro:testEmulator', (_, id) => retro.testEmulator(id));
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
+  handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
+  handle('retro:hide', (_, id, on) => retro.hide(id, on));
+  handle('retro:gameEmulator', (_, id, emulator) => retro.gameEmulator(id, emulator));
+  handle('retro:reveal', (_, id) => retro.reveal(id));
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
   const retroLauncher = new RetroLauncher(catalog, {
     state: s => win?.webContents.send('retro:run', s),
@@ -612,6 +616,13 @@ async function seedRetro() {
   await catalog.saveRetroSystem('gba', { dirs: [gba], recursive: true, emulator: mgba.id, alt: null });
   await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: snes9x.id, alt: null });
   await catalog.saveRetroSystem('n64', { dirs: [n64], recursive: false, emulator: null, alt: null });
+  // ROMs falsas (só nomes inventados) para a estante aparecer nas capturas; capas = cores geradas pelo Museu.
+  const roms: [string, string[]][] = [
+    [gba, ['Lenda do Vale (Brazil).gba', 'Corrida Neon.gba', 'Robôs em Fuga (USA).gba', 'Ilha das Lanternas.gba']],
+    [snes, ['Cavaleiro de Bronze (USA).sfc', 'Torre do Relógio.sfc', 'Planeta Azul (Europe).sfc']],
+    [n64, ['Pilotos do Céu.z64', 'Futebol Total (Brazil).z64']],
+  ];
+  for (const [dir, names] of roms) for (const n of names) await fs.writeFile(path.join(dir, n), 'rom de exemplo ' + n);
 }
 
 /** Modo captura: capturas de exemplo no perfil temporário para a galeria aparecer nas imagens. */

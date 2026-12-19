@@ -107,6 +107,7 @@ export function App() {
   const runningGame = games.find((g) => g.appId === runningId) ?? null;
   // Jogo retrô aberto pelo emulador (v0.5): mesmo efeito de "jogando" (pausa trailers/animações e a estante).
   const [retroRun, setRetroRun] = useState<RetroRun | null>(null);
+  const [shelfOn, setShelfOn] = useState(false); // estante 3D aberta (muda as dicas)
   useEffect(() => setPlaying(runningId !== 0 || retroRun?.phase === 'running'), [runningId, retroRun?.phase]);
   useEffect(() => window.api.onCapture(() => pulse('capture')), []);
 
@@ -313,7 +314,7 @@ export function App() {
       go(step: string) {
         const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
-        if (['home', 'home-move', 'library', 'details', 'game', 'retro'].includes(step)) setPanel(null);
+        if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
         if (['home-wheel', 'wheel-installed', 'wheel-never', 'wheel-draw', 'wheel-open', 'wheel-close'].includes(step)) {
           const button = document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`);
@@ -362,9 +363,13 @@ export function App() {
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
         if (step === 'retro') setMode('retro');
+        if (step === 'retro-grid') { (window as unknown as { __museumOff?: boolean }).__museumOff = true; setMode('pc'); setTimeout(() => setMode('retro'), 50); }
         // Retrô (v0.5): tela de consoles com um console focado e a visão de emuladores.
         if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
         if (step.startsWith('retro-setup-')) setTimeout(() => document.querySelector<HTMLElement>(`[data-nav-key="rs-sys-${step.slice(12)}"]`)?.focus(), 50);
+        // Estante: teclas como o usuário apertaria (o Retro.tsx repassa para o Museu).
+        const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-b': 'Escape' };
+        if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
         if (step === 'retro-emus') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);
         // ex.: "move-down-right" → baixo, direita
         if (step.startsWith('move-')) step.slice(5).split('-').forEach((d) => move(d as 'up'));
@@ -396,12 +401,11 @@ export function App() {
     screen = <RetroSetup key="retro-setup" toast={toast} exit={() => setRetroView('shelf')} />;
     hints = [['accept', 'Selecionar'], ['back', 'Voltar']];
   } else if (mode === 'retro') {
-    screen = <Retro key="retro" onToast={toast} onSetup={() => setRetroView('setup')} />;
-    hints = [
-      ['accept', 'Selecionar'],
-      ['lb', 'Abas'],
-      ['select', 'Modo PC'],
-    ];
+    screen = <Retro key="retro" onToast={toast} onSetup={() => setRetroView('setup')} run={retroRun} onShelf={setShelfOn} />;
+    // Na estante: A pega/abre, X ficha, Y luz (ver screens/Retro.tsx).
+    hints = shelfOn
+      ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz'], ['back', 'Voltar'], ['select', 'Modo PC']]
+      : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'details') {
     screen = <Details covered={profileOpen || !!launching} onSettings={() => setPanel('settings')} exit={exitDetails} />;
     hints = settings.detailsURL ? [['lb', 'Página anterior'], ['rb', 'Avançar'], ['back', 'Sair']] : [['accept', 'Selecionar'], ['lb', 'Abas']];

@@ -25,6 +25,12 @@ const GLYPHS: Record<string, Partial<Record<Action, string>>> = {
   keyboard: { accept: 'Enter', back: 'Esc', x: 'X', y: 'F', lb: 'Q', rb: 'E', start: 'Tab', select: 'M' },
 };
 
+/** Texto do botão no controle atual (fora do React; usado pelo Museu em hooks.okWord). */
+export function glyphText(action: Action) {
+  const fam = glyphFamily();
+  return GLYPHS[fam === 'mouse' ? 'keyboard' : fam]?.[action] ?? action;
+}
+
 export function Glyph({ action }: { action: Action }) {
   const fam = useDevice();
   const family = fam === 'mouse' ? 'keyboard' : fam;

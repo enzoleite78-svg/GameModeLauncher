@@ -15,6 +15,10 @@ const api: LauncherApi = {
   retroDetect: () => ipcRenderer.invoke('retro:detect'),
   retroAddDetected: tokens => ipcRenderer.invoke('retro:addDetected', tokens),
   retroScan: system => ipcRenderer.invoke('retro:scan', system),
+  retroFavorite: (gameId, on) => ipcRenderer.invoke('retro:favorite', gameId, on),
+  retroHide: (gameId, on) => ipcRenderer.invoke('retro:hide', gameId, on),
+  retroGameEmulator: (gameId, emulatorId) => ipcRenderer.invoke('retro:gameEmulator', gameId, emulatorId),
+  retroReveal: gameId => ipcRenderer.invoke('retro:reveal', gameId),
   retroLaunch: (gameId, emulatorId) => ipcRenderer.invoke('retro:launch', gameId, emulatorId ?? null),
   onRetroRun(cb) {
     const h = (_: unknown, r: RetroRun) => cb(r);

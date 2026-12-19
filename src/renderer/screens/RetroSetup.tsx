@@ -165,6 +165,7 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
   };
   const ro = catalogReadOnly || busy;
   const ports = id === 'ports';
+  const hidden = state.data.games.filter(g => g.system === id && g.hidden).length;
   return (
     <section className="rs-detail" style={{ '--hue': sys.hue } as React.CSSProperties}>
       <div className="rs-detail-head">
@@ -187,6 +188,10 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
         <button {...nav('rs-add-dir')} disabled={ro} onClick={() => call(() => window.api.retroAddDir(id), 'Pasta adicionada.')}>Adicionar pasta</button>
         <button {...nav('rs-recursive')} disabled={ro} role="switch" aria-checked={cfg.recursive} className="rs-switch"
           onClick={() => call(() => window.api.retroSetSystem(id, { recursive: !cfg.recursive }))}>Incluir subpastas <i /></button>
+        {hidden > 0 && <button {...nav('rs-unhide')} disabled={ro} onClick={async () => {
+          for (const g of state.data.games.filter(x => x.system === id && x.hidden)) await window.api.retroHide(g.id, false).then(setRetroState);
+          toast(`${hidden} ${hidden === 1 ? 'jogo voltou' : 'jogos voltaram'} para a estante.`, 'ok');
+        }}>Mostrar ocultos ({hidden})</button>}
         {!!cfg.dirs.length && <button {...nav('rs-scan')} disabled={ro} onClick={() => call(() => window.api.retroScan(id), 'Leitura concluída.')}>
           {busy ? 'Lendo…' : 'Escanear agora'}</button>}
       </div>

@@ -9,7 +9,7 @@
 //  - Caminhos só entram pelo diálogo nativo ou por um token criado aqui ("Detectar"); a interface manda ids.
 //  - Nada aqui apaga, move ou executa arquivos do usuário. "Remover" mexe só no catálogo.
 //  - Checagem de caminho tem tempo-limite: um disco de rede fora do ar não pode travar a tela.
-import { dialog, type BrowserWindow } from 'electron';
+import { dialog, shell, type BrowserWindow } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -274,7 +274,48 @@ export class RetroService {
     const bytes = await fs.readFile(game.cover).catch(() => null);
     const type = bytes && imageKind(bytes);
     if (!bytes || !type || type === 'gif') return new Response(null, { status: 404 });
-    return new Response(new Uint8Array(bytes), { headers: { 'content-type': type === 'jpg' ? 'image/jpeg' : 'image/' + type, 'cache-control': 'no-cache' } });
+    return new Response(new Uint8Array(bytes), { headers: { 'content-type': type === 'jpg' ? 'image/jpeg' : 'image/' + type, 'cache-control': 'no-cache',
+      // O Museu usa a capa como textura WebGL (img.crossOrigin = 'anonymous'): sem este cabeçalho o canvas fica "sujo" e a textura falha.
+      'access-control-allow-origin': '*' } });
+  }
+
+  // ---- Ficha do jogo (etapa 5) ----
+
+  private game(id: unknown) {
+    const g = this.catalog.retro.games.find(x => x.id === id);
+    if (!g) throw new Error('Jogo não encontrado.');
+    return g;
+  }
+
+  async favorite(id: unknown, on: unknown) {
+    this.game(id);
+    if (typeof on !== 'boolean') throw new Error('Valor inválido.');
+    await this.catalog.setRetroFavorite(id as string, on);
+    return this.done();
+  }
+
+  /** Ocultar tira da estante sem apagar nada; o scanner preserva o "oculto". */
+  async hide(id: unknown, on: unknown) {
+    this.game(id);
+    if (typeof on !== 'boolean') throw new Error('Valor inválido.');
+    await this.catalog.patchRetroGame(id as string, { hidden: on });
+    return this.done();
+  }
+
+  /** Emulador próprio do jogo (null = usa o padrão do console). Precisa atender o console. */
+  async gameEmulator(id: unknown, emulator: unknown) {
+    const g = this.game(id);
+    if (emulator !== null && !this.catalog.retro.emulators.some(e => e.id === emulator && e.systems.includes(g.system)))
+      throw new Error('Esse emulador não atende este console.');
+    await this.catalog.patchRetroGame(g.id, { emulator: emulator as string | null });
+    return this.done();
+  }
+
+  /** Mostra o arquivo do jogo no Explorador (não abre nem executa o arquivo). */
+  async reveal(id: unknown) {
+    const g = this.game(id);
+    if (!(await statSafe(g.path))) throw new Error('O arquivo não foi encontrado agora.');
+    shell.showItemInFolder(g.path);
   }
 
   private async done() {

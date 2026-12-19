@@ -59,8 +59,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, press, click, key })
   await press('Escape');
   assert.equal(await js("!!document.querySelector('.rs-body')"), true, 'voltou para Consoles');
   await press('Escape');
-  await wait(200);
-  assert.equal(await key(), 'retro-setup', 'voltou para a tela Retrô');
+  // Com jogos encontrados a tela Retrô é a estante (foco "shelf"); sem WebGL seria a lista simples.
+  for (let i = 0; i < 40 && !['shelf', 'retro-setup'].includes(await key()) && !String(await key()).startsWith('rgrid-'); i++) await wait(200);
+  const back = String(await key());
+  assert.ok(back === 'shelf' || back.startsWith('rgrid-'), 'voltou para a estante: ' + back);
   console.log('Retro setup OK');
 }, dir => {
   root = path.join(dir, 'retro');

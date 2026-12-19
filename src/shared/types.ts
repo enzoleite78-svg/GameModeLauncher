@@ -127,6 +127,10 @@ export interface LauncherApi {
   /** Abre um jogo retrô (emulatorId = "Abrir com…"). Rejeita com a mensagem do problema. */
   retroLaunch(gameId: string, emulatorId?: string | null): Promise<void>;
   onRetroRun(cb: (r: RetroRun) => void): () => void;
+  retroFavorite(gameId: string, on: boolean): Promise<RetroState>;
+  retroHide(gameId: string, on: boolean): Promise<RetroState>;
+  retroGameEmulator(gameId: string, emulatorId: string | null): Promise<RetroState>;
+  retroReveal(gameId: string): Promise<void>;
   onRetroReport(cb: (r: RetroReport) => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;
