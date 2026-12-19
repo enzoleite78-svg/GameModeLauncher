@@ -9,7 +9,7 @@
 // B volta: fecha o modal → volta para Consoles → sai para a estante.
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
-import type { DetectCandidate, RetroState } from '../../shared/types';
+import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart } from '../../shared/types';
 import { Modal, TextPad, nav } from '../components/Modal';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey } from '../lib/nav';
@@ -212,9 +212,41 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
           }}>Testar emulador</button>}
         </div>
       </>}
+      {!ports && <ModelSection id={id} info={state.models[id]} call={call} busy={busy} />}
       {ports && <p className="rs-note">Ports e recomps rodam direto no Windows, sem emulador. A revisão dos executáveis encontrados chega na etapa 7.</p>}
     </section>
   );
+}
+
+/**
+ * Modelo 3D (etapa 6): .glb do próprio usuário para o console e o controle na estante.
+ * Importar abre o diálogo nativo; o main valida (glTF 2, até 64 MB) e copia para userData/modelos.
+ * "Girar" ajusta a frente do modelo em 90° (salvo em <id>.json); Remover apaga só a cópia do launcher.
+ */
+function ModelSection({ id, info, call, busy }: { id: string; info?: ModelInfo; call: Call; busy: boolean }) {
+  const parts: [ModelPart, string][] = [['console', 'Console'], ['controle', 'Controle']];
+  const opts = info?.options ?? {};
+  const turn = (part: ModelPart) => {
+    const cur = (part === 'controle' ? opts.controle?.girar : opts.girar) ?? 0, girar = (cur + 90) % 360;
+    const next: ModelOptions = part === 'controle' ? { ...opts, controle: { ...opts.controle, girar } } : { ...opts, girar };
+    return call(() => window.api.retroModelOptions(id, next));
+  };
+  return <>
+    <h3>Modelo 3D</h3>
+    <p className="rs-note">Opcional: um .glb seu (até 64 MB) no lugar do console desenhado pelo launcher. Fica só neste PC.</p>
+    {parts.map(([part, label]) => {
+      const has = !!info?.[part];
+      const girar = (part === 'controle' ? opts.controle?.girar : opts.girar) ?? 0;
+      return <div key={part} className="rs-row">
+        <span className="rs-plain">{label}: {has ? 'modelo próprio' : 'padrão do launcher'}</span>
+        <button {...nav(`rs-model-${part}`)} disabled={busy}
+          onClick={() => call(() => window.api.retroModelImport(id, part), 'Modelo importado.')}>{has ? 'Trocar' : 'Importar .glb'}</button>
+        {has && <button {...nav(`rs-model-turn-${part}`)} disabled={busy} onClick={() => turn(part)}>Girar ({girar}°)</button>}
+        {has && <button {...nav(`rs-model-remove-${part}`)} disabled={busy}
+          onClick={async () => { if (await call(() => window.api.retroModelRemove(id, part), 'Modelo removido.')) focusByKey(`rs-model-${part}`, false); }}>Remover</button>}
+      </div>;
+    })}
+  </>;
 }
 
 /** Um emulador cadastrado: comando (prévia), consoles, pasta de trabalho, testar, remover. */

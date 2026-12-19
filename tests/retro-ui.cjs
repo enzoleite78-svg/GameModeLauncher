@@ -6,6 +6,23 @@ const fs = require('node:fs');
 const path = require('node:path');
 process.env.RETRO_STABLE_MS ??= '50';
 
+/** .glb mínimo válido (glTF 2.0): dois triângulos em planos diferentes (o loadGLB recusa modelo achatado). Gerado aqui; nenhum modelo de verdade vai para o repositório. */
+function tinyGlb() {
+  const bin = Buffer.alloc(72);
+  [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0].forEach((v, i) => bin.writeFloatLE(v, i * 4));
+  const json = Buffer.from(JSON.stringify({
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 } }] }],
+    buffers: [{ byteLength: 72 }], bufferViews: [{ buffer: 0, byteLength: 72 }],
+    accessors: [{ bufferView: 0, componentType: 5126, count: 6, type: 'VEC3', min: [0, 0, 0], max: [1, 1, 1] }],
+  }));
+  const pad = b => Buffer.concat([b, Buffer.alloc((4 - b.length % 4) % 4, 0x20)]);
+  const j = pad(json), total = 12 + 8 + j.length + 8 + bin.length;
+  const head = Buffer.alloc(12); head.write('glTF', 0, 'latin1'); head.writeUInt32LE(2, 4); head.writeUInt32LE(total, 8);
+  const ch = (len, type) => { const b = Buffer.alloc(8); b.writeUInt32LE(len, 0); b.writeUInt32LE(type, 4); return b; };
+  return Buffer.concat([head, ch(j.length, 0x4e4f534a), j, ch(bin.length, 0x004e4942), bin]);
+}
+
 require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key }) => {
   const send = k => js(`window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)} }))`);
   const until = async (code, what, tries = 60) => {
@@ -19,6 +36,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key }) => {
   assert.equal(await js("document.getElementById('museum').hidden"), false);
   assert.equal(await key(), 'shelf');
   await until("!window.Museum.isFilling() && !window.Museum.isWide()", 'entrar na primeira prateleira');
+  // Etapa 6: o .glb semeado em userData/modelos/snes.glb substitui o console procedural (o controle continua o padrão)
+  const sources = await js("(() => { const g = window.MuseuConsole({ consoleId: 'snes' }, 1, 1, 1); return g.children.map(c => c.userData.source ?? 'procedural'); })()");
+  assert.deepEqual(sources, ['glb', 'procedural']);
 
   // A pega a caixa; A de novo (com ela na mão) abre a ficha do jogo selecionado
   await send('Enter');
@@ -55,6 +75,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key }) => {
   assert.equal(await js("window.Museum.isActive()"), false);
   console.log('Retro shelf OK');
 }, dir => {
+  fs.mkdirSync(path.join(dir, 'modelos'));
+  fs.writeFileSync(path.join(dir, 'modelos', 'snes.glb'), tinyGlb());
   const root = path.join(dir, 'roms');
   fs.mkdirSync(root, { recursive: true });
   for (const n of ['Cavaleiro de Bronze (USA).sfc', 'Planeta Azul.sfc']) fs.writeFileSync(path.join(root, n), 'rom');

@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
+import type { RetroModels } from './retroModels';
 import { imageKind } from './avatar';
 import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
@@ -35,11 +36,12 @@ export class RetroService {
   /** Resultados de "Detectar", válidos por 10 min: a interface escolhe por token, nunca manda o caminho. */
   private detected = new Map<string, DetectCandidate & { exe: string; at: number }>();
 
-  constructor(private catalog: CatalogStore, private changed: () => void, private scanSoon: (system: string | null) => void) {}
+  constructor(private catalog: CatalogStore, private changed: () => void, private scanSoon: (system: string | null) => void,
+    private models: RetroModels) {}
 
   /** Estado completo para a interface: dados do catálogo + estado de cada console. */
   async state(): Promise<RetroState> {
-    return { data: this.catalog.retro, status: await this.status() };
+    return { data: this.catalog.retro, status: await this.status(), models: await this.models.list() };
   }
 
   /**
@@ -303,6 +305,13 @@ export class RetroService {
   }
 
   /** Emulador próprio do jogo (null = usa o padrão do console). Precisa atender o console. */
+  // ---- Modelos .glb (etapa 6): a validação fica em RetroModels ----
+  async modelImport(win: BrowserWindow, system: unknown, part: unknown) {
+    return (await this.models.import(win, system, part)) ? this.state() : null;
+  }
+  async modelRemove(system: unknown, part: unknown) { await this.models.remove(system, part); return this.state(); }
+  async modelOptions(system: unknown, options: unknown) { await this.models.setOptions(system, options); return this.state(); }
+
   async gameEmulator(id: unknown, emulator: unknown) {
     const g = this.game(id);
     if (emulator !== null && !this.catalog.retro.emulators.some(e => e.id === emulator && e.systems.includes(g.system)))

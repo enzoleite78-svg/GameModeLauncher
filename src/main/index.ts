@@ -7,6 +7,7 @@ import { Captures } from './captures';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
+import { RetroModels } from './retroModels';
 import { RetroService } from './retro';
 import { RetroScanner } from './retroScan';
 import { RetroLauncher } from './retroLaunch';
@@ -389,7 +390,7 @@ async function start() {
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   protocol.handle('gameimg', async (req) => {
-    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url));
+    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url)) ?? await models.serve(new URL(req.url));
     if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -404,7 +405,8 @@ async function start() {
     if (report.added || report.truncated.length)
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
   }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000 });
-  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system));
+  const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'));
+  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models);
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   handle('retro:state', () => retro.state());
   handle('retro:addDir', (_, system) => retro.addDir(needWin(), system));
@@ -421,6 +423,9 @@ async function start() {
   handle('retro:hide', (_, id, on) => retro.hide(id, on));
   handle('retro:gameEmulator', (_, id, emulator) => retro.gameEmulator(id, emulator));
   handle('retro:reveal', (_, id) => retro.reveal(id));
+  handle('retro:modelImport', (_, system, part) => retro.modelImport(needWin(), system, part));
+  handle('retro:modelRemove', (_, system, part) => retro.modelRemove(system, part));
+  handle('retro:modelOptions', (_, system, options) => retro.modelOptions(system, options));
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
   const retroLauncher = new RetroLauncher(catalog, {
     state: s => win?.webContents.send('retro:run', s),

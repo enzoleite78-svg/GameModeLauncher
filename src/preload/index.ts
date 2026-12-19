@@ -19,6 +19,9 @@ const api: LauncherApi = {
   retroHide: (gameId, on) => ipcRenderer.invoke('retro:hide', gameId, on),
   retroGameEmulator: (gameId, emulatorId) => ipcRenderer.invoke('retro:gameEmulator', gameId, emulatorId),
   retroReveal: gameId => ipcRenderer.invoke('retro:reveal', gameId),
+  retroModelImport: (system, part) => ipcRenderer.invoke('retro:modelImport', system, part),
+  retroModelRemove: (system, part) => ipcRenderer.invoke('retro:modelRemove', system, part),
+  retroModelOptions: (system, options) => ipcRenderer.invoke('retro:modelOptions', system, options),
   retroLaunch: (gameId, emulatorId) => ipcRenderer.invoke('retro:launch', gameId, emulatorId ?? null),
   onRetroRun(cb) {
     const h = (_: unknown, r: RetroRun) => cb(r);

@@ -10,6 +10,7 @@
 //  - `loadMuseum()`: carrega os scripts uma vez, em ordem, e as fontes Lexend.
 //  - `museumData()`: transforma os jogos do catálogo nas prateleiras do Museu (mesmo formato do protótipo).
 //  - estilos de caixa por console (tabela do protótipo, que vem do app.js do BoxShelf).
+import type { ModelInfo } from '../../shared/types';
 import { SYSTEMS, type RetroGame, type RetroPlay } from '../../shared/retro';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -59,6 +60,34 @@ export function museumHost() {
 // Escala real: 1 unidade do Museu = altura de uma caixa de DVD (190 mm); reduz só se não couber no espaço.
 // Modelos .glb do usuário (etapa 6) entram aqui com prioridade; ver `glbModels`.
 export const glbModels = new Map<string, Any>();
+/** O que já está em glbModels: chave → mtime carregado (não recarrega o mesmo arquivo a cada abertura). */
+const loaded = new Map<string, number>();
+
+/**
+ * Carrega os .glb do usuário ANTES do Museum.open (o gancho MuseuConsole é síncrono e o loadGLB é assíncrono;
+ * escolhemos pré-carregar em vez de devolver um Group vazio e preencher depois — mais simples e sem "pulo" na tela).
+ * Só os consoles que aparecem na estante. Falhou → fica de fora e o console procedural aparece; devolve os nomes que falharam.
+ */
+export async function preloadModels(models: Record<string, ModelInfo>, systems: string[]) {
+  const failed: string[] = [];
+  const { THREE, RoundedBoxGeometry: RB, GLTFLoader } = window.BS3D;
+  await Promise.all(systems.flatMap(id => (['console', 'controle'] as const).map(async part => {
+    const key = part === 'controle' ? id + '-controle' : id, mtime = models[id]?.[part];
+    if (!mtime) { glbModels.delete(key); loaded.delete(key); return; }
+    if (loaded.get(key) === mtime && glbModels.has(key)) return;
+    const o = models[id].options, opts = part === 'controle' ? { ...o.controle, controle: true } : { girar: o.girar, escala: o.escala };
+    try {
+      const url = `gameimg://model/${id}${part === 'controle' ? '/controle' : ''}?v=${mtime}`;
+      glbModels.set(key, await window.ConsoleModels.loadGLB(url, id, THREE, RB, GLTFLoader, opts));
+      loaded.set(key, mtime);
+    } catch (err) {
+      console.warn('[museu] modelo .glb falhou, usando o procedural:', key, err);
+      glbModels.delete(key); loaded.delete(key);
+      failed.push(key);
+    }
+  })));
+  return failed;
+}
 
 function installConsoleHook() {
   window.MuseuConsole = (r: Any, w: number, h: number, d: number) => {

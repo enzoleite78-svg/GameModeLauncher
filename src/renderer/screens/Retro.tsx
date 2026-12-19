@@ -16,7 +16,7 @@ import { Modal, nav } from '../components/Modal';
 import { glyphText, hoverFocus } from '../components/ui';
 import { size as formatSize } from '../lib/format';
 import { onAction } from '../lib/input';
-import { loadMuseum, museumData, museumHost, perfLevel } from '../lib/museum';
+import { loadMuseum, museumData, museumHost, perfLevel, preloadModels } from '../lib/museum';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
 import { useSettings } from '../lib/settings';
@@ -82,15 +82,22 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
   const byId = useMemo(() => new Map(games.map(g => [g.id, g])), [games]);
   // Reabrir o Museu (reconstrói a sala e volta à primeira prateleira) só quando mudam as caixas: ids, títulos, capas.
   // Favoritos e horas não entram: mudam pela ficha e reconstruir tiraria o usuário do lugar; aparecem na próxima abertura.
-  const signature = useMemo(() => JSON.stringify(games.filter(g => !g.hidden).map(g => [g.id, g.title, g.cover, g.missing])), [games]);
+  // (os modelos .glb também: trocar um modelo reconstrói a sala com ele)
+  const signature = useMemo(() => JSON.stringify([games.filter(g => !g.hidden).map(g => [g.id, g.title, g.cover, g.missing]), state.models]), [games, state.models]);
   const latest = useRef(state);
   latest.current = state;
 
   // ---- abrir / fechar o Museu ----
   useEffect(() => {
     let alive = true;
-    void loadMuseum().then(ok => {
+    void loadMuseum().then(async ok => {
       if (!alive) return;
+      if (ok) {
+        const shown = [...new Set(latest.current.data.games.filter(g => !g.hidden).map(g => g.system))];
+        const failed = await preloadModels(latest.current.models, shown);
+        if (!alive) return;
+        if (failed.length) toast(`Não consegui abrir ${failed.length === 1 ? 'um modelo 3D' : failed.length + ' modelos 3D'}; usando o console padrão.`, 'warn');
+      }
       // window.__museumOff: passo de captura "retro-grid" (mostra a lista simples, como sem WebGL)
       if (!ok || (window as unknown as { __museumOff?: boolean }).__museumOff) { setMode('grid'); return; }
       const M = window.Museum;

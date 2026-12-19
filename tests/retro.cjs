@@ -287,3 +287,61 @@ test('lançamento: fechou logo com erro, emulador relançado, faltas com mensage
 });
 
 module.exports = { load, tmp, emu, game };
+
+// ---- Etapa 6: modelos .glb do usuário (main/retroModels.ts) ----
+const glb = (size = 64, version = 2) => { const b = Buffer.alloc(size); b.write('glTF', 0, 'latin1'); b.writeUInt32LE(version, 4); b.writeUInt32LE(size, 8); return b; };
+
+test('modelos: bytes mágicos, tamanho, ids aceitos, ajustes, servir e remover', async t => {
+  const { RetroModels, glbHeaderOk, validModelOptions } = load('src/main/retroModels.ts', ['electron']);
+  const dir = tmp(t), src = path.join(dir, 'src');
+  fs.mkdirSync(src);
+  let changed = 0;
+  const m = new RetroModels(path.join(dir, 'user'), () => changed++);
+
+  assert.equal(glbHeaderOk(glb(), 64), true);
+  assert.equal(glbHeaderOk(glb(64, 1), 64), false, 'só glTF 2');
+  assert.equal(glbHeaderOk(glb(), 65), false, 'tamanho declarado ≠ arquivo');
+  for (const ok of [{}, { girar: 90 }, { escala: 1.5, controle: { girar: -90 } }]) assert.equal(validModelOptions(ok), true, JSON.stringify(ok));
+  for (const bad of [null, [], { girar: 999 }, { escala: 0 }, { x: 1 }, { controle: { girar: 'a' } }, { controle: { y: 1 } }])
+    assert.equal(validModelOptions(bad), false, JSON.stringify(bad));
+
+  const good = path.join(src, 'n64 meu.glb'), fake = path.join(src, 'falso.glb'), gltf1 = path.join(src, 'v1.glb');
+  fs.writeFileSync(good, glb(128));
+  fs.writeFileSync(fake, Buffer.from('não é glb, só texto qualquer'));
+  fs.writeFileSync(gltf1, glb(64, 1));
+  await assert.rejects(m.importFile(fake, 'n64', 'console'), /não é um \.glb válido/);
+  await assert.rejects(m.importFile(gltf1, 'n64', 'console'), /não é um \.glb válido/);
+  await assert.rejects(m.importFile(good, '../n64', 'console'), /Console inválido/);
+  await assert.rejects(m.importFile(good, 'n64', 'tudo'), /Parte inválida/);
+  // limite de 64 MB (arquivo de 64 MB + 1 byte criado com truncate)
+  const big = path.join(src, 'grande.glb');
+  fs.closeSync(fs.openSync(big, 'w')); fs.truncateSync(big, 64 * 1024 * 1024 + 1);
+  await assert.rejects(m.importFile(big, 'n64', 'console'), /64 MB/);
+
+  await m.importFile(good, 'n64', 'console');
+  await m.importFile(good, 'n64', 'controle');
+  assert.ok(fs.existsSync(good), 'o original do usuário fica onde estava');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'user', 'modelos')).sort(), ['n64-controle.glb', 'n64.glb']);
+  await m.setOptions('n64', { girar: 90, controle: { girar: 180 } });
+  await assert.rejects(m.setOptions('n64', { girar: 'x' }), /Ajustes inválidos/);
+  const list = await m.list();
+  assert.ok(list.n64.console > 0 && list.n64.controle > 0);
+  assert.deepEqual(list.n64.options, { girar: 90, controle: { girar: 180 } });
+
+  const res = await m.serve(new URL('gameimg://model/n64/controle'));
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+  assert.equal(Buffer.from(await res.arrayBuffer()).length, 128);
+  assert.equal((await m.serve(new URL('gameimg://model/xyz'))).status, 404, 'id fora de SYSTEMS');
+  assert.equal((await m.serve(new URL('gameimg://model/snes'))).status, 404, 'sem modelo');
+  assert.equal(await m.serve(new URL('gameimg://retro/x/cover')), null, 'não é dele');
+
+  fs.writeFileSync(path.join(dir, 'user', 'modelos', 'n64.json'), '{"girar": 9999}');
+  assert.deepEqual((await m.list()).n64.options, {}, 'json inválido vira sem ajuste');
+  await m.remove('n64', 'console');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'user', 'modelos')), ['n64-controle.glb'], 'remover console leva o .json junto');
+  await m.remove('n64', 'controle');
+  assert.deepEqual(await m.list(), {});
+  assert.ok(fs.existsSync(good));
+  assert.ok(changed >= 5);
+});

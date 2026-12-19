@@ -98,7 +98,11 @@ export type AchievementResult =
 // ---- Retrô (v0.5) ----
 /** none = Não configurado · partial = Configurado (falta algo) · missing = Caminho não encontrado · ready = Pronto para jogar */
 export interface SystemStatus { state: 'none' | 'partial' | 'missing' | 'ready'; missing: string[]; games: number }
-export interface RetroState { data: RetroData; status: Record<string, SystemStatus> }
+/** Modelos .glb do usuário (main/retroModels.ts). Números = mtime do arquivo (vira ?v= na URL). */
+export type ModelPart = 'console' | 'controle';
+export interface ModelOptions { girar?: number; escala?: number; controle?: { girar?: number; escala?: number } }
+export interface ModelInfo { console?: number; controle?: number; options: ModelOptions }
+export interface RetroState { data: RetroData; status: Record<string, SystemStatus>; models: Record<string, ModelInfo> }
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
 /** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
 export interface RetroReport { system: string; name: string; added: number; truncated: string[]; unreachable: string[] }
@@ -131,6 +135,9 @@ export interface LauncherApi {
   retroHide(gameId: string, on: boolean): Promise<RetroState>;
   retroGameEmulator(gameId: string, emulatorId: string | null): Promise<RetroState>;
   retroReveal(gameId: string): Promise<void>;
+  retroModelImport(system: string, part: ModelPart): Promise<RetroState | null>;
+  retroModelRemove(system: string, part: ModelPart): Promise<RetroState>;
+  retroModelOptions(system: string, options: ModelOptions): Promise<RetroState>;
   onRetroReport(cb: (r: RetroReport) => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;
