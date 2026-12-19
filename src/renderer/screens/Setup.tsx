@@ -245,6 +245,22 @@ function Accessibility({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
+function ScreenCare({ toast }: Pick<Props, 'toast'>) {
+  const level = { low: 'Baixo', normal: 'Normal', high: 'Alto' };
+  return (
+    <div className="preferences">
+      <h2>Tela e proteção OLED</h2>
+      <Cycle k="dimAfter" label="Escurecer sem uso" values={options.dimAfter} names={{ 0: 'Desligado', 2: '2 min', 5: '5 min', 10: '10 min' }} toast={toast} />
+      <Cycle k="restAfter" label="Modo descanso" values={options.restAfter} names={{ 0: 'Desligado', 15: '15 min', 30: '30 min' }} toast={toast} />
+      <Toggle k="hideClock" label="Ocultar relógio" toast={toast} />
+      <Toggle k="hideHints" label="Ocultar rodapé de atalhos" toast={toast} />
+      <Cycle k="focusGlow" label="Brilho do foco" values={options.focusGlow} names={level} toast={toast} />
+      <Cycle k="glass" label="Transparência" values={options.glass} names={level} toast={toast} />
+      <Toggle k="pixelShift" label="Deslocar Header e rodapé (pixel shift)" toast={toast} />
+    </div>
+  );
+}
+
 function CaptureFolder({ toast }: Pick<Props, 'toast'>) {
   const [base, setBase] = useState<string>();
   const [custom, setCustom] = useState(false);
@@ -345,6 +361,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <CaptureFolder toast={toast} />
           </div>
           <Accessibility toast={toast} />
+          <ScreenCare toast={toast} />
           <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
           <div className="settings-avatar">
             <h2>Avatar</h2>

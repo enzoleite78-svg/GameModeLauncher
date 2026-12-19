@@ -31,6 +31,27 @@ export function onAppearance(cb: () => void) {
   return () => { listeners.delete(cb); };
 }
 
+let shiftTimer: number | undefined;
+/** Desloca o Header e o rodapé alguns pixels a cada 3 min (opcional). Não mexe no foco. */
+function pixelShift(on: boolean) {
+  const root = document.documentElement;
+  if (!on) {
+    clearInterval(shiftTimer);
+    shiftTimer = undefined;
+    root.style.removeProperty('--shift-x');
+    root.style.removeProperty('--shift-y');
+    return;
+  }
+  if (shiftTimer !== undefined) return;
+  const move = () => {
+    const r = () => Math.round(Math.random() * 6 - 3) + 'px';
+    root.style.setProperty('--shift-x', r());
+    root.style.setProperty('--shift-y', r());
+  };
+  move();
+  shiftTimer = window.setInterval(move, 180_000);
+}
+
 function apply() {
   const s = getSettings();
   const root = document.documentElement;
@@ -45,6 +66,7 @@ function apply() {
   root.dataset.glass = s.glass;
   flag('data-hide-clock', s.hideClock);
   flag('data-hide-hints', s.hideHints);
+  pixelShift(s.pixelShift);
   listeners.forEach(l => l());
 }
 

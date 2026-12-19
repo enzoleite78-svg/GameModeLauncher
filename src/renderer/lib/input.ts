@@ -25,7 +25,26 @@ export function onAction(h: Handler) {
   };
 }
 
+let wake: (() => boolean) | null = null;
+const activity = new Set<() => void>();
+
+/** Tela escurecida/descanso: a primeira entrada só acorda, sem executar a ação. */
+export function setWake(fn: (() => boolean) | null) {
+  wake = fn;
+}
+
+export function onActivity(cb: () => void) {
+  activity.add(cb);
+  return () => { activity.delete(cb); };
+}
+
+function touched() {
+  activity.forEach(cb => cb());
+  return wake?.() === true;
+}
+
 function emit(a: Action) {
+  if (touched()) return;
   for (const h of [...handlers]) if (h(a) === true) return;
 }
 
@@ -97,6 +116,7 @@ window.addEventListener('mousemove', (ev) => {
   // Ignora "movimentos" falsos gerados por rolagem/layout
   if (Math.abs(ev.screenX - lastMouse.x) + Math.abs(ev.screenY - lastMouse.y) < 3) return;
   lastMouse = { x: ev.screenX, y: ev.screenY };
+  touched();
   setDevice('mouse');
 });
 window.addEventListener('mousedown', (ev) => {

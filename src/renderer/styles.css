@@ -1811,3 +1811,19 @@ html[data-fluidity='eco'] [data-nav]:focus { box-shadow: 0 0 0 .2rem var(--accen
 html[data-playing] *, html[data-playing] *::before, html[data-playing] *::after { animation-play-state: paused !important; }
 .setup-line.cycle span { color: var(--accent); font-weight: 600; }
 .setting-note { color: var(--muted); font-size: 1rem; line-height: 1.5; margin: .4rem .2rem 1.6rem; }
+/* ---- Tela OLED e descanso (v0.4) ---- */
+.idle-dim { position: fixed; inset: 0; z-index: 200; background: #000; opacity: .72; animation: idle-in 1.2s var(--ease); pointer-events: auto; }
+.idle-rest { position: fixed; inset: 0; z-index: 200; background: #000; overflow: hidden; animation: idle-in 1.6s var(--ease); }
+.idle-rest img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55;
+  animation: rest-fade 2.4s var(--ease), rest-drift 14s linear; }
+.idle-rest.still img { animation: rest-fade 2.4s var(--ease); }
+@keyframes idle-in { from { opacity: 0; } }
+@keyframes rest-fade { from { opacity: 0; } }
+@keyframes rest-drift { from { transform: scale(1.08) translate(1%, 1%); } to { transform: scale(1.02) translate(-1%, -1%); } }
+html[data-hide-clock] .clock { display: none; }
+html[data-hide-hints] .hints { display: none; }
+html[data-glow='low'] [data-nav]:focus { box-shadow: 0 0 0 .16rem var(--accent) !important; }
+html[data-glow='high'] [data-nav]:focus { filter: drop-shadow(0 0 1.2rem color-mix(in srgb, var(--glow) 70%, transparent)); }
+html[data-glass='low'] { --glass: rgba(20, 24, 32, .88); --glass-strong: rgba(255, 255, 255, .16); }
+html[data-glass='high'] { --glass: rgba(255, 255, 255, .03); --glass-strong: rgba(255, 255, 255, .07); }
+.topbar, .hints { translate: var(--shift-x, 0) var(--shift-y, 0); }

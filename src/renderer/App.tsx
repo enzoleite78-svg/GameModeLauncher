@@ -22,6 +22,7 @@ import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
 import { initSettings, updateSettings, useSettings } from './lib/settings';
 import { setPlaying } from './lib/appearance';
+import { forceIdle, Rest } from './components/Rest';
 import type { Settings } from '../shared/settings';
 import { Details } from './screens/Details';
 
@@ -338,6 +339,7 @@ export function App() {
             document.querySelector<HTMLElement>(`[data-nav-key="${key}"]`)?.click();
         }
         if (step === 'profile') setProfileOpen(true);
+        if (step === 'idle-dim' || step === 'idle-rest') forceIdle(step === 'idle-dim' ? 'dim' : 'rest');
         if (step === 'gallery') document.querySelector<HTMLElement>('[data-nav-key="capture-0"]')?.focus();
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
@@ -358,6 +360,7 @@ export function App() {
         library={lib} update={setLib} toast={toast} />
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       <Toasts items={toasts} />
+      <Rest games={all} />
     </div>
   );
 
@@ -449,6 +452,7 @@ export function App() {
       </main>
       <Hints items={hints} />
       <Toasts items={toasts} />
+      <Rest games={all} />
       {profileOpen && <ProfilePanel avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
         open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}
         close={() => { setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
