@@ -93,8 +93,16 @@ export class Captures {
     }
   }
 
-  /** Captura a tela onde está o cursor (onde o jogo roda) e salva em PNG. */
-  async capture(appId: number) {
+  /** Pasta das capturas de um jogo retrô (v0.5): <base>/Retrô/<título>. A galeria retrô fica para depois. */
+  retroDir(title: string) {
+    return path.join(this.base(), 'Retrô', folderName(title, 0));
+  }
+
+  /**
+   * Captura a tela onde está o cursor (onde o jogo roda) e salva em PNG.
+   * `target`: appId da Steam ou, no Retrô, o título do jogo ({ retro }).
+   */
+  async capture(target: number | { retro: string }) {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -106,7 +114,7 @@ export class Captures {
       const source = sources.find(s => s.display_id === String(display.id)) ?? sources[0];
       const image = source?.thumbnail;
       if (!image || image.isEmpty()) throw new Error('vazia');
-      const dir = this.dir(appId);
+      const dir = typeof target === 'number' ? this.dir(target) : this.retroDir(target.retro);
       await fs.mkdir(dir, { recursive: true });
       const stem = captureName(new Date());
       let file = path.join(dir, stem + '.png');

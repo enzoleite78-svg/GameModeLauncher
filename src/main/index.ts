@@ -9,6 +9,7 @@ import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
 import { RetroService } from './retro';
 import { RetroScanner } from './retroScan';
+import { RetroLauncher } from './retroLaunch';
 import { systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -62,12 +63,14 @@ let captures: Captures;
 let scanner: RetroScanner | undefined;
 
 // F11 global só enquanto um jogo confirmado estiver rodando; dentro do launcher não captura.
-let shortcutApp = 0;
-function armCapture(appId: number) {
+// `shortcutApp`: appId da Steam ou 'retro:<id>' do jogo retrô armado (v0.5).
+let shortcutApp: number | string = 0;
+function armCapture(appId: number | string, retroTitle?: string) {
   if (captureDir || shortcutApp === appId) return;
   disarmCapture();
+  const target = typeof appId === 'number' ? appId : { retro: retroTitle ?? 'Jogo' };
   try {
-    if (globalShortcut.register('F11', () => { if (!win?.isFocused()) void captures.capture(appId); })) shortcutApp = appId;
+    if (globalShortcut.register('F11', () => { if (!win?.isFocused()) void captures.capture(target); })) shortcutApp = appId;
   } catch { /* atalho em uso por outro programa */ }
 }
 function disarmCapture() {
@@ -414,6 +417,23 @@ async function start() {
   handle('retro:testEmulator', (_, id) => retro.testEmulator(id));
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
+  // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
+  const retroLauncher = new RetroLauncher(catalog, {
+    state: s => win?.webContents.send('retro:run', s),
+    running: game => armCapture('retro:' + game.id, game.title),
+    stopped: () => {
+      if (typeof shortcutApp === 'string') disarmCapture();
+      win?.webContents.send('retro:changed');
+      if (win?.isMinimized()) win.restore();
+      win?.show();
+      win?.focus();
+    },
+  });
+  handle('retro:launch', async (_, id, emulatorId) => {
+    if (captureDir) throw new Error('Indisponível no modo captura.');
+    if (session) throw new Error('Feche o jogo da Steam antes de abrir um jogo retrô.');
+    await retroLauncher.launch(id, emulatorId);
+  });
   // "Escanear agora": um console (id) ou todos (null). Resolve quando a leitura termina.
   handle('retro:scan', async (_, system) => {
     if (system !== null && !systemById(system)) throw new Error('Console inválido.');

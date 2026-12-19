@@ -102,6 +102,8 @@ export interface RetroState { data: RetroData; status: Record<string, SystemStat
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
 /** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
 export interface RetroReport { system: string; name: string; added: number; truncated: string[]; unreachable: string[] }
+/** Jogo retrô sendo aberto/jogado (evento retro:run). `error` já vem pronto para mostrar. */
+export interface RetroRun { gameId: string; phase: 'launching' | 'running' | 'stopped'; error?: string; historyFailed?: boolean; code?: number | null }
 export interface DetectCandidate { token: string; preset: string; name: string; file: string }
 
 export interface CaptureItem { file: string; time: number }
@@ -122,6 +124,9 @@ export interface LauncherApi {
   retroAddDetected(tokens: string[]): Promise<RetroState>;
   onRetroChanged(cb: () => void): () => void;
   retroScan(system: string | null): Promise<RetroState>;
+  /** Abre um jogo retrô (emulatorId = "Abrir com…"). Rejeita com a mensagem do problema. */
+  retroLaunch(gameId: string, emulatorId?: string | null): Promise<void>;
+  onRetroRun(cb: (r: RetroRun) => void): () => void;
   onRetroReport(cb: (r: RetroReport) => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;

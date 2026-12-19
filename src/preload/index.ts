@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DetailsState, GameState, LauncherApi, LibraryPayload, RetroReport } from '../shared/types';
+import type { DetailsState, GameState, LauncherApi, LibraryPayload, RetroReport, RetroRun } from '../shared/types';
 
 const api: LauncherApi = {
   // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.
@@ -15,6 +15,12 @@ const api: LauncherApi = {
   retroDetect: () => ipcRenderer.invoke('retro:detect'),
   retroAddDetected: tokens => ipcRenderer.invoke('retro:addDetected', tokens),
   retroScan: system => ipcRenderer.invoke('retro:scan', system),
+  retroLaunch: (gameId, emulatorId) => ipcRenderer.invoke('retro:launch', gameId, emulatorId ?? null),
+  onRetroRun(cb) {
+    const h = (_: unknown, r: RetroRun) => cb(r);
+    ipcRenderer.on('retro:run', h);
+    return () => ipcRenderer.removeListener('retro:run', h);
+  },
   onRetroReport(cb) {
     const h = (_: unknown, r: RetroReport) => cb(r);
     ipcRenderer.on('retro:report', h);

@@ -5,7 +5,7 @@ import { Organizer } from './lib/organization';
 import { emptyCollections, resolveFolders, type Collections } from '../shared/collections';
 import { FolderList, Folders } from './components/Folders';
 import { defaultSections, type HomeSection } from '../shared/preferences';
-import type { Avatar, Game, GameState, LibraryPayload } from '../shared/types';
+import type { Avatar, Game, GameState, LibraryPayload, RetroRun } from '../shared/types';
 import { Header, type Mode, type Tab } from './components/Header';
 import { Backdrop, GameLogo, Hints, Toasts, type ToastMsg } from './components/ui';
 import { cleanName } from './lib/format';
@@ -105,7 +105,9 @@ export function App() {
   const openFolder = (id: string) => setStack(s => [...s, { name: 'folder', id }]);
   const runningId = game?.phase === 'running' ? game.appId : 0;
   const runningGame = games.find((g) => g.appId === runningId) ?? null;
-  useEffect(() => setPlaying(runningId !== 0), [runningId]);
+  // Jogo retrô aberto pelo emulador (v0.5): mesmo efeito de "jogando" (pausa trailers/animações e a estante).
+  const [retroRun, setRetroRun] = useState<RetroRun | null>(null);
+  useEffect(() => setPlaying(runningId !== 0 || retroRun?.phase === 'running'), [runningId, retroRun?.phase]);
   useEffect(() => window.api.onCapture(() => pulse('capture')), []);
 
   // refs para os tratadores registrados uma vez só
@@ -117,6 +119,11 @@ export function App() {
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
+  useEffect(() => window.api.onRetroRun(r => {
+    setRetroRun(r.phase === 'stopped' ? null : r);
+    if (r.error) toast(r.error, 'warn');
+    else if (r.historyFailed) toast('Não foi possível salvar o tempo desta partida.', 'warn');
+  }), [toast]);
   // Retrô: aviso discreto de jogos novos encontrados pelo scanner (inclusive com o launcher em outra tela).
   useEffect(() => window.api.onRetroReport(r => {
     if (r.added) toast(`${r.added} ${r.added === 1 ? 'jogo novo' : 'jogos novos'} no ${r.name}`, 'ok');

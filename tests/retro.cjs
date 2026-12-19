@@ -201,4 +201,89 @@ test('scanner: leitura incremental não relê listas nem espera arquivos que nã
   assert.equal(two.added.length, 0);
 });
 
+// ---- Etapa 4: lançamento ----
+const { RetroLauncher } = load('src/main/retroLaunch.ts', ['electron']);
+
+/** Emulador falso: o próprio Node rodando um script que grava argv e cwd e sai com o código pedido. */
+function fakeEmulator(dir) {
+  const script = path.join(dir, 'emu.js');
+  fs.writeFileSync(script, `require('fs').writeFileSync(process.env.OUT || require('path').join(__dirname, 'out.json'),
+    JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd() }));
+    const rom = process.argv[process.argv.length - 1];
+    setTimeout(() => process.exit(/crash/.test(rom) ? 3 : 0), 60);`);
+  return script;
+}
+
+async function launcherFixture(t, romName, extra = {}) {
+  const dir = tmp(t);
+  const script = fakeEmulator(dir);
+  const rom = path.join(dir, 'Meus Jogos', romName);
+  write(rom, 'rom');
+  const db = new CatalogStore(dir);
+  await db.load();
+  await db.saveEmulator(emu({ id: 'emu-node0001', preset: null, name: 'Falso', exe: process.execPath, args: [script, '--modo', '{rom}'],
+    workdir: dir, systems: ['snes'] }));
+  await db.saveRetroSystem('snes', { dirs: [path.join(dir, 'Meus Jogos')], recursive: true, emulator: 'emu-node0001', alt: null });
+  await db.saveRetroGames([game({ id: 'r00000000000a', system: 'snes', title: 'Jogo', path: rom, files: [rom] })]);
+  const events = [];
+  let stopped;
+  const done = new Promise(r => { stopped = r; });
+  const launcher = new RetroLauncher(db, {
+    state: s => events.push(s), running: () => events.push('armou F11'), stopped: () => stopped(),
+    alive: extra.alive ?? (async () => false), pollMs: 20,
+  });
+  return { dir, db, launcher, events, done, rom };
+}
+
+test('lançamento: argumentos chegam inteiros (espaços, &, % e aspas simples), cwd do perfil e sessão gravada', async t => {
+  const f = await launcherFixture(t, "Mario 'Edição' & Cia (Br) %PATH%.sfc");
+  await f.launcher.launch('r00000000000a');
+  await f.done;
+  const out = JSON.parse(fs.readFileSync(path.join(f.dir, 'out.json'), 'utf8'));
+  assert.deepEqual(out.argv, ['--modo', f.rom], 'o caminho do jogo é um argumento só, sem shell');
+  assert.equal(path.resolve(out.cwd).toLowerCase(), path.resolve(f.dir).toLowerCase());
+  assert.deepEqual(f.events.map(e => e.phase ?? e), ['launching', 'running', 'armou F11', 'stopped']);
+  assert.equal(f.events.at(-1).error, undefined);
+  const play = f.db.retro.play.r00000000000a;
+  assert.equal(play.sessions.length, 1);
+  assert.ok(play.sessions[0].durationMs > 0);
+});
+
+test('lançamento: fechou logo com erro, emulador relançado, faltas com mensagem clara', async t => {
+  const crash = await launcherFixture(t, 'crash.sfc');
+  await crash.launcher.launch('r00000000000a');
+  await crash.done;
+  assert.match(crash.events.at(-1).error, /fechou logo ao abrir \(código 3\)/);
+  assert.equal(crash.db.retro.play.r00000000000a, undefined, 'sem sessão quando deu erro');
+
+  // relançamento: o processo original saiu, mas outro com o mesmo exe continua vivo por 3 checagens
+  let checks = 0;
+  const relaunch = await launcherFixture(t, 'ok.sfc', { alive: async () => ++checks <= 3 });
+  await relaunch.launcher.launch('r00000000000a');
+  await assert.rejects(relaunch.launcher.launch('r00000000000a'), /Já existe/);
+  await relaunch.done;
+  assert.equal(checks, 4, 'esperou o processo relançado fechar');
+
+  const f = await launcherFixture(t, 'x.sfc');
+  await assert.rejects(f.launcher.command('rzzz'), /Jogo inválido/);
+  await assert.rejects(f.launcher.command('r00000000000b'), /não encontrado/);
+  await assert.rejects(f.launcher.command('r00000000000a', 'emu-outro001'), /não atende/);
+  fs.rmSync(f.rom);
+  await assert.rejects(f.launcher.command('r00000000000a'), /arquivo do jogo não foi encontrado/);
+  write(f.rom, 'rom');
+  await f.db.saveRetroSystem('snes', { ...f.db.retroSystem('snes'), emulator: null });
+  await f.db.removeEmulator('emu-node0001');
+  await assert.rejects(f.launcher.command('r00000000000a'), /Configure um emulador/);
+  // RetroArch: {core} vira cores/<core>_libretro.dll ao lado do exe; sem o core, erro claro
+  const ra = path.join(f.dir, 'RA', 'retroarch.exe');
+  write(ra, '');
+  await f.db.saveEmulator(emu({ id: 'emu-retroarc', preset: 'retroarch', name: 'RetroArch', exe: ra, args: ['-L', '{core}', '{rom}'], systems: ['snes'] }));
+  await f.db.saveRetroSystem('snes', { ...f.db.retroSystem('snes'), emulator: 'emu-retroarc' });
+  await assert.rejects(f.launcher.command('r00000000000a'), /Core snes9x não encontrado/);
+  write(path.join(f.dir, 'RA', 'cores', 'snes9x_libretro.dll'), '');
+  const cmd = await f.launcher.command('r00000000000a');
+  assert.deepEqual(cmd.args, ['-L', path.join(f.dir, 'RA', 'cores', 'snes9x_libretro.dll'), f.rom]);
+  assert.equal(cmd.cwd, path.join(f.dir, 'RA'));
+});
+
 module.exports = { load, tmp, emu, game };
