@@ -120,7 +120,8 @@ async function scanManifests(libPath: string, incomplete: () => void): Promise<G
           sizeBytes: Number(vstr(st, 'SizeOnDisk') ?? 0),
           playtimeMin: 0,
           lastPlayed: 0,
-          installDir: installdir ? path.join(dir, 'common', installdir) : undefined,
+          // Não aceitar travessia de pasta em um manifesto usado para fechar processos.
+          installDir: installdir && !/[\\/:]/.test(installdir) && !/^[. ]+$/.test(installdir) ? path.join(dir, 'common', installdir) : undefined,
         };
       } catch {
         incomplete();

@@ -55,6 +55,13 @@ export class RetroLauncher {
   constructor(private catalog: CatalogStore, private hooks: LaunchHooks) {}
 
   get runningId() { return this.current?.game.id ?? null; }
+  // Um emulador relançado pode ter outro PID. Nunca encerrar por nome.
+  get pauseSession() {
+    const run = this.current;
+    if (!run) return;
+    const pid = path.basename(run.exe).toLowerCase() !== 'steam.exe' && !run.finishing && run.child.exitCode === null && !run.child.signalCode ? run.child.pid : undefined;
+    return { game: run.game, start: run.start, pid };
+  }
   get busy() { return this.starting || !!this.current; }
 
   /** Escolhe o emulador: o pedido ("Abrir com…") → o do jogo → padrão do console → alternativo. */

@@ -1,0 +1,41 @@
+/* O escurecimento pertence à camada do menu. O restante da janela deixa o jogo visível. */
+html.overlay, .overlay body, .overlay #root { background: transparent; }
+.guide-tip { color: var(--muted); font-size: 1.05rem; line-height: 1.4; }
+.pause, .pause-shade {
+  position: fixed; inset: 0; display: grid; place-items: center; background: #04091394;
+  font-size: min(1.4vw, 2.22vh); line-height: 1.25;
+}
+.pause section {
+  width: 34em; max-width: 94vw; padding: 1.5em; border-radius: 1.4em; border: 1px solid #ffffff24;
+  background: linear-gradient(135deg, #1a3040, #101725 43%, #0d121e); box-shadow: 0 1em 5em #0009;
+}
+.pause header { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 1em; align-items: center; margin-bottom: 1.25em; }
+.pause-art { position: relative; display: grid; place-items: center; width: 3.8em; height: 5.4em; overflow: hidden; border-radius: .5em; background: #22465c; color: var(--accent); }
+.pause-art img { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.pause h1, .pause h2 { font-size: 1.5em; margin: .2em 0; overflow-wrap: anywhere; }
+.pause h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pause small { color: var(--accent); text-transform: uppercase; letter-spacing: .14em; font-size: .7em; font-weight: 700; }
+.pause time { font-size: 1.38em; font-variant-numeric: tabular-nums; }
+.pause header span, .pause footer, .pause p { color: #b3c1d3; }
+.pause-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65em; }
+.pause button {
+  display: flex; gap: .7em; align-items: center; text-align: left; font-weight: 600; padding: .6em .9em;
+  min-height: 3.3em; border-radius: .72em; background: #ffffff0e; border: 1px solid #ffffff12; scroll-margin: 0;
+}
+.pause svg { width: 1.23em; height: 1.23em; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pause button small { display: block; font-size: .74em; letter-spacing: 0; text-transform: none; font-weight: 400; color: inherit; }
+.pause button:disabled { opacity: 1; cursor: not-allowed; color: #8995a8; background: #ffffff06; }
+.pause button:enabled:hover { border-color: var(--accent); }
+.pause [data-nav-key="pause-close"], .pause [data-nav-key="pause-confirm"] { color: #ffa5a1; }
+.pause button:enabled:focus { background: var(--accent); color: #062030; box-shadow: 0 0 1.1em #44dfff40; }
+.pause-volume { grid-column: 1/-1; display: flex; align-items: center; gap: .55em; }
+.pause-volume > span { flex: 1; padding-left: 1em; }
+.pause-volume button { font-size: .86em; flex: 1; justify-content: center; }
+.pause footer { margin-top: 1.55em; font-size: .8em; text-align: center; }
+.pause-shade { background: #040813ce; }
+.pause-shade section { width: 28em; }
+.pause-shade p { overflow-wrap: anywhere; max-height: 35vh; overflow: auto; margin: .8em 0 1.6em; }
+.pause-shade button { justify-content: center; }
+@media (orientation: portrait) {
+  .pause, .pause-shade { font-size: min(2.68vw, 2.2vh); }
+}

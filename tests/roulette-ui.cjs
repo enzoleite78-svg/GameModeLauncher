@@ -2,7 +2,8 @@
 const assert = require('node:assert/strict');
 require('./electron-ui.cjs')(__filename, async ({ js, key, click, press, pad, wait, before }) => {
   const debug = require('electron').BrowserWindow.getAllWindows()[0].webContents.debugger;
-  debug.attach('1.3');
+  // O suporte compartilhado já usa o depurador para isolar o foco.
+  if (!debug.isAttached()) debug.attach('1.3');
   const motion = value => debug.sendCommand('Emulation.setEmulatedMedia', {
     features: [{ name: 'prefers-reduced-motion', value }],
   });

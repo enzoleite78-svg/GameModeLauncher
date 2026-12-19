@@ -12,7 +12,8 @@ const temp = () => fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'launch
 function load(file, globals = {}, mocks = {}) {
   const code = buildSync({
     entryPoints: ['src/' + file + '.ts'], bundle: true, platform: 'node',
-    external: ['electron'], write: false,
+    // O módulo nativo é carregado em tempo de execução, como no build.
+    external: ['electron', 'koffi'], write: false,
   }).outputFiles[0].text;
   const mod = {};
   const imports = name => mocks[name] ?? require(name);
@@ -52,7 +53,7 @@ test('#7 reconexão rápida, segundo plano e botão segurado na volta', () => {
   let id = 0, focused = true;
   const pad = { index: 0, connected: true, id: 'Xbox', axes: [], buttons: [{ pressed: true }] };
   const input = load('renderer/lib/input', {
-    window: { addEventListener: (k, h) => events[k] = h },
+    location: { hash: '' }, window: { addEventListener: (k, h) => events[k] = h },
     document: { documentElement: { dataset: {} }, hasFocus: () => focused },
     navigator: { getGamepads: () => pad.connected ? [pad] : [] },
     requestAnimationFrame: fn => { frames.set(++id, fn); return id; },

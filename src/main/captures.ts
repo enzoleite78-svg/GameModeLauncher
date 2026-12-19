@@ -113,11 +113,11 @@ export class Captures {
    * Captura a tela onde está o cursor (onde o jogo roda) e salva em PNG.
    * `target`: appId da Steam ou, no Retrô, o título do jogo ({ retro }).
    */
-  async capture(target: number | { retro: string }) {
+  async capture(target: number | { retro: string }, monitor?: Electron.Display) {
     if (this.busy) return;
     this.busy = true;
     try {
-      const display = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
+      const display = monitor ?? screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
       const { width, height } = display.size;
       const scale = display.scaleFactor;
       const sources = await desktopCapturer.getSources({ types: ['screen'],

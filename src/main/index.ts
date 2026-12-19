@@ -3,6 +3,9 @@ import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { validCaptureStep, captureLibrary, captureGridSource } from './captureLibrary';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
+import { Overlay, type RunningGame } from './overlay';
+import { NativeInput, shortcut } from './native/input';
+import { xinput } from './native/xinput';
 import { Captures } from './captures';
 import { RetroManuals } from './retroManual';
 import { ScreenScraper } from './screenscraper';
@@ -17,7 +20,7 @@ import { RetroService } from './retro';
 import { RetroScanner } from './retroScan';
 import { RetroSaves } from './retroSaves';
 import { RetroLauncher, tasklistAlive } from './retroLaunch';
-import { systemById } from '../shared/retro';
+import { displayTitle, retroArtUrl, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -43,11 +46,16 @@ const devUrl = app.isPackaged ? undefined : process.env.VITE_DEV_URL;
 const rendererFile = path.join(__dirname, '../renderer/index.html');
 const rendererURL = devUrl ? new URL(devUrl).href : pathToFileURL(rendererFile).href;
 
+let overlay: Overlay | undefined;
+let input: NativeInput | undefined;
+// Cada janela só pode usar seus próprios canais, inclusive no servidor de desenvolvimento.
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
   ipcMain.handle(channel, (event, ...args) => {
     const frame = event.senderFrame;
-    if (!win || !frame || event.sender !== win.webContents ||
-        frame !== win.webContents.mainFrame || frame.url !== rendererURL) {
+    const pause = channel === 'pause:command';
+    const owner = pause ? overlay?.window : win;
+    if (!owner || !frame || event.sender !== owner.webContents ||
+        frame !== owner.webContents.mainFrame || frame.url !== (pause ? overlay?.url : rendererURL)) {
       throw new Error('Origem IPC inválida.');
     }
     return listener(event, ...args);
@@ -79,13 +87,20 @@ function armCapture(appId: number | string, retroTitle?: string) {
   disarmCapture();
   const target = typeof appId === 'number' ? appId : { retro: retroTitle ?? 'Jogo' };
   try {
-    if (globalShortcut.register('F11', () => { if (!win?.isFocused()) void captures.capture(target); })) shortcutApp = appId;
+    if (globalShortcut.register('F11', () => {
+      // Se o menu cobre a partida, retirá-lo antes de capturar o monitor.
+      if (overlay?.window) void overlay.command('capture');
+      else if (!win?.isFocused()) void captures.capture(target);
+    })) shortcutApp = appId;
   } catch { /* atalho em uso por outro programa */ }
 }
 function disarmCapture() {
   if (shortcutApp) globalShortcut.unregister('F11');
   shortcutApp = 0;
 }
+
+// Para encerrar um jogo, só confiamos no diretório da varredura atual.
+let installed = new Map<number, string>();
 
 function refreshLibrary() {
   return refreshing ??= scanLibrary().finally(() => { refreshing = undefined; });
@@ -129,11 +144,13 @@ async function scanLibrary(): Promise<LibraryPayload> {
     const steamPath = await discovery;
     images.setSteamPath(steamPath);
     if (!steamPath) {
+      installed.clear();
       setPlayer(null);
       return { ...forPlayer(cached), steamFound: false, runningAppId: 0 };
     }
 
     const scan = await scanSteam(steamPath);
+    installed = new Map(scan.games.flatMap(g => g.installed && g.installDir ? [[g.appId, g.installDir]] : []));
     setPlayer(scan.steamId64);
     const saved = forPlayer(cached);
     avatarPath = scan.avatarPath;
@@ -165,6 +182,7 @@ async function scanLibrary(): Promise<LibraryPayload> {
     }
     return result;
   } catch {
+    installed.clear();
     setPlayer(null);
     return { ...forPlayer(cached), steamFound: false, runningAppId: 0, error: 'Não foi possível atualizar a Steam.' };
   }
@@ -199,6 +217,7 @@ async function finishSession(partial = false) {
 }
 
 function sendState(s: GameState) {
+  if (s.phase === 'stopped') overlay?.dismiss('quit');
   if (s.phase === 'running') armCapture(s.appId);
   else if (s.phase === 'stopped' && s.appId === shortcutApp) disarmCapture();
   win?.webContents.send('game:state', s);
@@ -345,6 +364,36 @@ function runCapture(dir: string) {
         console.error('Nome de passo de captura inválido.');
         app.exit(1);
         return;
+      }
+      // Exercita a própria janela de pause, isolada das ações do sistema.
+      if (step === 'pause' || step === 'pause-confirm-close') {
+        const menu = overlay!;
+        menu.toggle();
+        const contents = menu.window!.webContents;
+        const loaded = new Promise<void>(resolve => contents.once('did-finish-load', () => resolve()));
+        const debug = contents.debugger;
+        debug.attach('1.3');
+        await debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+        await debug.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+        await loaded;
+        await wait(1300);
+        if (step === 'pause-confirm-close') {
+          await contents.executeJavaScript('document.querySelector("[data-nav-key=pause-close]").click()');
+          await wait(350);
+        }
+        const key = await contents.executeJavaScript('document.activeElement.dataset.navKey');
+        if (key !== (step === 'pause' ? 'pause-resume' : 'pause-cancel')) {
+          console.error('Foco incorreto no pause.', key);
+          app.exit(1);
+          return;
+        }
+        const shot = await debug.sendCommand('Page.captureScreenshot', {
+          format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 },
+        });
+        await fs.writeFile(path.join(dir, step + '.png'), Buffer.from(shot.data, 'base64'));
+        console.log('[capture]', step, key);
+        menu.dismiss();
+        continue;
       }
       const checkGrid = simulated && step === 'library-refresh';
       const scroll = () => win!.webContents.executeJavaScript("document.querySelector('.library')?.scrollTop");
@@ -587,6 +636,7 @@ async function start() {
     afterGame: game => saves.end(game),
     saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
+      overlay?.dismiss('quit');
       if (typeof shortcutApp === 'string') disarmCapture();
       win?.webContents.send('retro:changed');
       if (win?.isMinimized()) win.restore();
@@ -729,6 +779,43 @@ async function start() {
   });
 
   createWindow();
+  const main = win!;
+  const demoStart = Date.now() - 2265000;
+  function currentGame(): RunningGame | undefined {
+    if (captureDir) return { title: 'Stardew Valley', start: demoStart, source: 'Steam', target: 413150,
+      cover: 'gameimg://steam/413150/capsule' };
+    const retro = retroLauncher.pauseSession;
+    if (retro) return { title: displayTitle(catalog.retro, retro.game), source: 'Retrô', start: retro.start, pid: retro.pid,
+      cover: retroArtUrl(catalog.retro, retro.game.id, 'front') ??
+        (retro.game.cover && !catalog.retro.artHidden?.[retro.game.id]?.includes('front') ? 'gameimg://retro/' + retro.game.id + '/cover' : ''),
+      target: { retro: retro.game.title } };
+    if (!playing) return;
+    const { appId, start } = playing;
+    const snapshot = catalog.snapshot();
+    const art = snapshot.artwork[appId]?.capsule;
+    const title = snapshot.organization.titles['steam:' + appId] ??
+      snapshot.library?.games.find(g => g.appId === appId)?.name ?? 'Jogo da Steam';
+    return { title, start, source: 'Steam', target: appId, dir: installed.get(appId),
+      cover: 'gameimg://steam/' + appId + '/capsule' + (art ? '?art=' + art : '') };
+  }
+  const menu = overlay = new Overlay(main, rendererURL + '#overlay', currentGame,
+    (target, display) => void captures.capture(target, display), !!captureDir);
+  handle('pause:command', (_, action, token) => menu.command(action, token));
+  if (!captureDir) {
+    const toggle = () => { if (!main.isDestroyed()) menu.toggle(); };
+    try { globalShortcut.register(shortcut, toggle); } catch { /* atalho ocupado */ }
+    const pads = xinput();
+    if (pads) {
+      input = new NativeInput(pads.read, () => !!menu.window, () => main.isFocused(), toggle,
+        action => menu.window?.webContents.send('pause:action', action));
+      input.start();
+    }
+  }
+  main.once('closed', () => {
+    input?.stop();
+    menu.dismiss('quit');
+    if (!captureDir) globalShortcut.unregister(shortcut);
+  });
 }
 
 if (app.requestSingleInstanceLock()) {

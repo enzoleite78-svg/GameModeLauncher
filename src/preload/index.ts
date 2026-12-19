@@ -1,7 +1,16 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { DetailsState, GameState, LauncherApi, LibraryPayload, RetroReport, RetroRun } from '../shared/types';
 
+// A mesma ponte atende as duas janelas. O main confere a origem por canal.
+function subscribe<T>(channel: string, cb: (value: T) => void) {
+  const listener = (_: Electron.IpcRendererEvent, value: T) => cb(value);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
 const api: LauncherApi = {
+  pause: (action, token) => ipcRenderer.invoke('pause:command', action, token),
+  onPauseAction: cb => subscribe('pause:action', cb),
+  onPauseRoute: cb => subscribe('pause:route', cb),
   // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.
   raUsername: () => ipcRenderer.invoke('ra:username'),
   raCredentials: input => ipcRenderer.invoke('ra:credentials', input),

@@ -413,6 +413,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <Preferences library={library} update={update} toast={toast} />
             <CacheSettings toast={toast} />
             <CaptureFolder toast={toast} />
+            <p className="guide-tip">Se o botão Guide abrir a Steam, use Ctrl+Shift+Home ou desative o Guide no Steam Input.</p>
             {retroSetup && <button data-nav data-nav-key="set-retro" className="setup-line" onMouseEnter={hoverFocus} onClick={retroSetup}>
               Consoles, Emuladores e Jogos <span>Retrô ›</span></button>}
           </div>

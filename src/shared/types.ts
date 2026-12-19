@@ -121,6 +121,9 @@ export interface CaptureItem { file: string; time: number }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  pause(action: import('./pause').PauseCommand, token?: string): Promise<import('./pause').PauseReply>;
+  onPauseAction(cb: (action: import('../renderer/lib/input').Action) => void): () => void;
+  onPauseRoute(cb: (route: 'home' | 'settings') => void): () => void;
   raUsername(): Promise<string | null>;
   raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
   onRaChanged(cb: () => void): () => void;

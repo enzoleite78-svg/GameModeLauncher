@@ -148,8 +148,8 @@ function pollPads(now: number, resume: boolean) {
   const dirNow = new Set<Action>();
 
   for (const pad of pads) {
-    if (!pad || !pad.connected) continue;
-    const b = (i: number) => !!pad.buttons[i]?.pressed;
+    if (!pad || !pad.connected || nativePad(pad)) continue;
+    const b =(i: number) => !!pad.buttons[i]?.pressed;
 
     for (const [i, action] of BUTTONS) {
       const key = `${pad.index}:${i}`;
@@ -175,7 +175,7 @@ function pollPads(now: number, resume: boolean) {
       if (resume) dirHeld.set(d, Infinity); // Esperar soltar após voltar do jogo.
       const next = dirHeld.get(d);
       if (next === undefined) {
-        const pad = [...pads].find(Boolean);
+        const pad = [...pads].find(p => p && !nativePad(p));
         if (pad) {
           padFamily = familyOf(pad.id);
           setDevice(padFamily);
@@ -204,6 +204,13 @@ function loop(now: number) {
   pollPads(now, resume);
   resume = false;
   if (navigator.getGamepads().some(Boolean)) startPolling();
+}
+// Na janela de pause os controles XInput chegam pelo processo principal.
+// Ler o mesmo controle aqui faria um único A agir duas vezes. Os demais
+// (DualSense ou Switch sem Steam Input) só existem para a Gamepad API e
+// continuam lidos aqui. Sem isso, o menu ficaria sem controle nenhum.
+function nativePad(pad: Gamepad) {
+  return location.hash === '#overlay' && /xinput/i.test(pad.id);
 }
 function startPolling() {
   if (frame === undefined && document.hasFocus()) frame = requestAnimationFrame(loop);

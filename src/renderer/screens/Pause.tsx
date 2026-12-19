@@ -1,0 +1,117 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { PauseCommand, PauseInfo, PauseReply } from '../../shared/pause';
+import { onAction, type Action } from '../lib/input';
+import { activate, focusByKey, move } from '../lib/nav';
+import './pause.css';
+
+// Ícones em traços simples para continuar legíveis à distância e em alto contraste.
+const icons = {
+  resume: 'M7 4L20 12 7 20Z',
+  capture: 'M3 7H7L9 4H15L17 7H21V20H3Z M16 13A4 4 0 1 1 8 13A4 4 0 1 1 16 13',
+  keyboard: 'M2 5H22V19H2Z M6 10H7M10 10H11M14 10H15M18 10H19M8 15H16',
+  mouse: 'M5 9A7 7 0 0 1 19 9V15A7 7 0 0 1 5 15Z M12 6V10',
+  panel: 'M3 4H21V20H3Z M14 4V20',
+  home: 'M2 11L12 3 22 11M5 9V21H10V14H14V21H19V9',
+  settings: 'M3 7H7M11 7H21M7 5H11V9H7Z M3 17H13M17 17H21M13 15H17V19H13Z',
+  close: 'M5 5L19 19M5 19L19 5',
+  suspend: 'M20 15A9 9 0 0 1 9 3A9 9 0 1 0 20 15Z',
+  shutdown: 'M12 2V12M7 5A9 9 0 1 0 17 5',
+  lower: 'M5 12H19', raise: 'M5 12H19M12 5V19',
+  mute: 'M3 9H7L12 5V19L7 15H3Z M16 9L22 15M16 15L22 9',
+};
+
+function Session({ game }: { game?: PauseInfo }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const minutes = game ? Math.max(0, Math.floor((now - game.start) / 60000)) : 0;
+  return <header>
+    <div className="pause-art">Ⅱ{game?.cover && <img src={game.cover} alt="" onError={e => e.currentTarget.hidden = true} />}</div>
+    <div><small>{game?.source ?? 'Launcher'}</small>
+      <h1>{game?.title ?? 'Menu de pausa'}</h1>
+      <span>{game ? 'Sessão · ' + Math.floor(minutes / 60) + ' h ' + minutes % 60 + ' min' : 'Nenhum jogo em execução'}</span>
+    </div>
+    <time>{new Date(now).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</time>
+  </header>;
+}
+
+export function Pause() {
+  const [game, setGame] = useState<PauseInfo>();
+  const [prompt, setPrompt] = useState<PauseReply['prompt']>();
+  const [message, setMessage] = useState('');
+  const busy = useRef(false);
+  const origin = useRef('pause-resume');
+
+  // Só o processo principal cria confirmações. O token muda inclusive ao
+  // passar de encerramento normal para forçado, reiniciando o foco em Cancelar.
+  async function command(action: PauseCommand) {
+    if (busy.current) return;
+    busy.current = true;
+    if (!prompt && action !== 'state') origin.current = 'pause-' + action;
+    try {
+      const reply = await window.api.pause(action, prompt?.token);
+      if (action === 'state') setGame(reply.game);
+      setPrompt(reply.prompt);
+      setMessage(reply.error ?? '');
+    } catch { setMessage('Não foi possível concluir a ação.'); }
+    finally { busy.current = false; }
+  }
+  useEffect(() => { void command('state'); }, []);
+  useLayoutEffect(() => {
+    const focus = () => focusByKey(prompt ? 'pause-cancel' : origin.current, false);
+    // showInactive pode ocorrer depois da montagem, quando o documento ainda
+    // não aceita foco. Reposiciona também ao voltar de outra janela.
+    focus();
+    window.addEventListener('focus', focus);
+    return () => window.removeEventListener('focus', focus);
+  }, [prompt]);
+  useEffect(() => {
+    function act(action: Action) {
+      if (action === 'back') void command(prompt ? 'cancel' : 'resume');
+      else if (action === 'accept') activate();
+      else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') move(action);
+      return true;
+    }
+    const off = onAction(act);
+    const native = window.api.onPauseAction(act);
+    return () => { off(); native(); };
+  }, [prompt]);
+
+  function item(id: keyof typeof icons, label: string, hint?: string) {
+    const disabled = !!hint || (!game && (id === 'capture' || id === 'close'));
+    // O Chromium gera movimento ao mostrar a janela sob o cursor parado.
+    // O mouse destaca pelo CSS e só transfere o foco quando há clique.
+    return <button data-nav data-nav-key={'pause-' + id} disabled={disabled}
+      onClick={() => { if (id !== 'keyboard' && id !== 'mouse' && id !== 'panel') void command(id); }}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[id]} /></svg>
+      <span>{label}{hint && <small>{hint}</small>}</span>
+    </button>;
+  }
+
+  return <main className="pause">
+    <section className="pause-card">
+      <Session game={game} />
+      <div className="pause-grid" inert={!!prompt}>
+        {item('resume', 'Continuar')}{item('capture', 'Captura de tela')}
+        <div className="pause-volume"><span>Volume</span>{item('lower', 'Diminuir')}{item('raise', 'Aumentar')}{item('mute', 'Mudo')}</div>
+        {item('keyboard', 'Teclado virtual', 'na próxima etapa')}{item('mouse', 'Modo mouse', 'na próxima etapa')}
+        {item('panel', 'Painel rápido', 'na etapa 3')}{item('home', 'Ir para a Home')}
+        {item('settings', 'Configurações')}{item('close', 'Fechar jogo')}
+        {item('suspend', 'Suspender')}{item('shutdown', 'Desligar')}
+      </div>
+      <footer role="status">{message || 'A / Enter  ·  Selecionar　　　　 B / Esc  ·  Voltar'}</footer>
+    </section>
+    {prompt && <div className="pause-shade" data-nav-layer>
+      <section role="alertdialog" aria-modal="true" aria-labelledby="pause-title" key={prompt.token}>
+        <small>Confirmação</small><h2 id="pause-title">{prompt.title}</h2>
+        <p>{prompt.detail}</p>
+        <div className="pause-grid">
+          <button data-nav data-nav-key="pause-cancel" onClick={() => void command('cancel')}>Cancelar</button>
+          <button data-nav data-nav-key="pause-confirm" onClick={() => void command('confirm')}>{prompt.accept}</button>
+        </div>
+      </section>
+    </div>}
+  </main>;
+}

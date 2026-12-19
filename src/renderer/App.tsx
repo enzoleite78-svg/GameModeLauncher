@@ -222,6 +222,14 @@ export function App() {
     [setMode],
   );
 
+  // Continuar não toca na pilha. Só os dois destinos explícitos trocam de tela.
+  useEffect(() => window.api.onPauseRoute(destination => {
+    setProfileOpen(false);
+    setLaunching(null);
+    setTab('home');
+    setPanel(destination === 'settings' ? 'settings' : null);
+  }), [setTab]);
+
   const exitDetails = useCallback(() => { sfx.back(); setStack([{ name: 'home' }]); }, []);
 
   const openGame = useCallback((g: Game) => setStack((s) => [...s, { name: 'game', id: g.id }]), []);

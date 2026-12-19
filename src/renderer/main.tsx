@@ -3,6 +3,7 @@ import type { LauncherApi } from '../shared/types';
 import { App } from './App';
 import './lib/input';
 import './styles.css';
+import { Pause } from './screens/Pause';
 
 declare global {
   interface Window {
@@ -12,4 +13,7 @@ declare global {
 }
 
 document.documentElement.dataset.mode = 'pc';
-createRoot(document.getElementById('root')!).render(<App />);
+// O overlay não monta o App nem inicia outra varredura da biblioteca.
+const overlay = location.hash === '#overlay';
+document.documentElement.classList.toggle('overlay', overlay);
+createRoot(document.getElementById('root')!).render(overlay ? <Pause /> : <App />);

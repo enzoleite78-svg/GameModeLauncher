@@ -4,8 +4,19 @@ const fs = require('node:fs');
 const path = require('node:path');
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function exercise(win, test) {
+async function exercise(win, test, file) {
   const js = code => win.webContents.executeJavaScript(code);
+  // As janelas aparecem sob o cursor do PC. Não misturar movimento físico
+  // com a sequência simulada nem deixar o mouse acordar a tela de descanso.
+  await js(`for (const type of ['mousemove', 'mouseover', 'mouseenter', 'pointermove', 'pointerover'])
+    window.addEventListener(type, event => { if (event.isTrusted) event.stopImmediatePropagation(); }, true)`);
+  // Como nas capturas, isola o controle simulado de outras janelas do Windows.
+  // Pause e Detalhes verificam a transferência real de foco entre janelas.
+  if (!['pause-ui.cjs', 'details-ui.cjs'].includes(path.basename(file))) {
+    const debug = win.webContents.debugger;
+    debug.attach('1.3');
+    await debug.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+  }
   const key = () => js('document.activeElement.dataset.navKey');
   const catalog = () => js('window.api.getCatalog()');
   const click = async id => {
@@ -55,7 +66,7 @@ module.exports = function run(file, test, prepare) {
     prepare?.(dir);
     app.once('browser-window-created', (_, win) => {
       win.once('ready-to-show', () => setTimeout(() => {
-        exercise(win, test).then(() => app.quit(), error => { console.error(error); app.exit(1); });
+        exercise(win, test, file).then(() => app.quit(), error => { console.error(error); app.exit(1); });
       }, 500));
     });
     require('../dist/main/index.cjs');

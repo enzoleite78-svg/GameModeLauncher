@@ -7,7 +7,7 @@ const common = {
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  external: ['electron'],
+  external: ['electron', 'koffi'],
   minify: true,
   logLevel: 'warning',
 };

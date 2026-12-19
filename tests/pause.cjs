@@ -1,0 +1,242 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const { buildSync } = require('esbuild');
+
+// Carrega os módulos isolados, sem criar janela nem enviar comandos ao Windows.
+function load(entry, mocks = {}) {
+  const mod = {};
+  const code = buildSync({ entryPoints: ['src/main/' + entry + '.ts'], bundle: true, platform: 'node',
+    external: ['electron', 'koffi', ...Object.keys(mocks)], write: false }).outputFiles[0].text;
+  new Function('module', 'require', code)(mod, id => mocks[id] ?? require(id));
+  return mod.exports;
+}
+const { NativeInput } = load('native/input');
+const { normalize } = load('native/xinput');
+function fixture() {
+  const f = { open: false, focus: false, toggles: 0, actions: [], pads: [normalize(0, Buffer.alloc(16), true)] };
+  f.service = new NativeInput(() => f.pads, () => f.open, () => f.focus,
+    () => { f.toggles++; f.open = !f.open; }, a => f.actions.push(a));
+  f.tick = (time, guide = false, buttons = 0) => {
+    Object.assign(f.pads[0], { guide, buttons });
+    f.service.tick(time);
+  };
+  return f;
+}
+
+test('Guide curto, duplo, longo, desconexão e frequência conforme o menu', () => {
+  const f = fixture();
+  assert.equal(f.service.interval, 100);
+  f.tick(0, true); f.tick(599);
+  assert.equal(f.toggles, 1);
+  assert.equal(f.service.interval, 1000 / 60);
+  f.tick(610, true); f.tick(680);
+  assert.equal(f.toggles, 2);
+  assert.equal(f.service.interval, 100);
+  f.tick(800, true); f.tick(1400);
+  f.tick(1500, true); f.pads.length = 0; f.service.tick(1600);
+  assert.equal(f.toggles, 2);
+});
+test('repasse sem foco, sem botão herdado, só o direcional repete', () => {
+  const f = fixture();
+  f.tick(0); f.tick(100, false, 4096);
+  f.open = true; f.focus = true;
+  f.tick(200); f.tick(220, false, 4096);
+  f.focus = false;
+  f.tick(240, false, 4096); f.tick(260);
+  assert.deepEqual(f.actions, []);
+  f.tick(280, false, 4096); f.tick(900, false, 4096);
+  f.tick(920, false, 2); f.tick(1280, false, 2);
+  f.open = false; f.tick(1500, false, 8192);
+  assert.deepEqual(f.actions, ['accept', 'down', 'down']);
+});
+test('estado XInput, limites, P4 e ausência do ordinal', () => {
+  const data = Buffer.alloc(16);
+  data.writeUInt16LE(0x1400, 4); data[6] = 255;
+  data.writeInt16LE(-32768, 8); data.writeInt16LE(32767, 10);
+  const pad = normalize(3, data, true);
+  assert.equal(pad.player, 4); assert.equal(pad.buttons, 4096);
+  assert.equal(pad.lt, 1); assert.equal(pad.rt, 0);
+  assert.equal(pad.x, -1); assert.equal(pad.y, -1);
+  assert.ok(pad.guide); assert.ok(!normalize(0, data, false).guide);
+  const { xinput } = load('native/xinput', { koffi: { load() { throw Error(); } } });
+  assert.equal(xinput(), undefined);
+});
+test('DLL alternativa lê P1–P4 sem Guide e transmite bateria e vibração', () => {
+  const indexes = [];
+  const tried = [];
+  const { xinput } = load('native/xinput', { './dll': { dll: name => {
+    tried.push(name);
+    if (name === 'xinput1_4') return;
+    return symbol => ({
+      XInputGetState(index, data) { indexes.push(index); data.writeUInt16LE(0x400, 4); return 0; },
+      XInputGetBatteryInformation(index, type, data) { data.set([2, 3]); return 0; },
+      XInputSetState(index, data) {
+        assert.equal(index, 3); assert.equal(data.readUInt16LE(), 65535);
+        assert.equal(data.readUInt16LE(2), 0); return 0;
+      },
+    })[symbol];
+  } } });
+  const pads = xinput();
+  assert.deepEqual(tried, ['xinput1_4', 'xinput9_1_0']);
+  assert.ok(!pads.guideAvailable);
+  assert.ok(pads.read().every(pad => !pad.guide));
+  assert.deepEqual(indexes, [0, 1, 2, 3]);
+  assert.deepEqual(pads.battery(4), { type: 2, level: 3 });
+  assert.ok(pads.vibrate(4, 1, 0));
+});
+
+test('volume só envia os pares das três teclas de mídia e suspensão não hiberna', () => {
+  const keys = [];
+  const windows = load('native/windows', { './dll': {
+    dll: () => symbol => ({
+      SendInput(count, data, size) {
+        const offset = size === 28 ? 4 : 8;
+        keys.push(data.readUInt16LE(offset));
+        assert.equal(data.readUInt16LE(offset), data.readUInt16LE(size + offset));
+        assert.equal(data.readUInt32LE(size + offset + 4), 2);
+        return count;
+      },
+      SetSuspendState(...args) { assert.deepEqual(args, [0, 0, 0]); return 1; },
+    })[symbol],
+  } });
+  for (const action of ['lower', 'raise', 'mute']) assert.ok(windows.volume(action));
+  assert.deepEqual(keys, [0xae, 0xaf, 0xad]);
+  assert.ok(windows.suspend());
+});
+
+test('Steam só aceita executáveis da pasta exata e exclui steam.exe', () => {
+  const { insideGame } = load('native/windows');
+  const dir = require('node:path').resolve('common', 'Aurora');
+  assert.ok(insideGame(dir, dir + '/bin/Aurora.exe'));
+  for (const file of [dir + '2/game.exe', dir + '/bin/Steam.EXE', dir + '/../other/game.exe', dir + '/data.bin'])
+    assert.ok(!insideGame(dir, file));
+});
+
+test('Steam revalida criação, ignora novos processos e não usa /T nem /F', async () => {
+  const path = require('node:path');
+  const dir = path.resolve('common', 'Aurora');
+  const calls = [];
+  let generation = 1;
+  // Simula EnumProcesses e as respostas do kernel sem inspecionar processos reais.
+  const api = {
+    EnumProcesses(ids, size, used) {
+      [50101, 50102, 50103].forEach((id, i) => ids.writeUInt32LE(id, i * 4));
+      used.writeUInt32LE(12); return 1;
+    },
+    OpenProcess: (_, __, pid) => pid,
+    QueryFullProcessImageNameW(pid, _, buffer, size) {
+      const file = path.join(dir, pid === 50103 ? 'steam.exe' : pid + '.exe');
+      buffer.write(file, 'utf16le'); size.writeUInt32LE(file.length); return 1;
+    },
+    GetProcessTimes(pid, created) { created.writeUInt32LE(generation); return 1; },
+    CloseHandle() {},
+  };
+  const windows = load('native/windows', {
+    './dll': { dll: () => name => api[name], system32: 'sistema' },
+    '../realPath': { noLinks: async () => true },
+    'node:child_process': { spawn(exe, args, options) {
+      calls.push([args, options.shell]);
+      const p = new (require('node:events').EventEmitter)();
+      setImmediate(() => p.emit('exit', 0));
+      return p;
+    } },
+  });
+  const targets = await windows.steamTargets(dir);
+  assert.equal(targets.length, 2);
+  await windows.closeSteam(dir, targets.slice(0, 1), () => true);
+  generation++;
+  await windows.closeSteam(dir, targets, () => true);
+  assert.deepEqual(calls, [[['/PID', '50101'], false]]);
+});
+
+// Substitui todas as operações nativas para testar confirmação e troca de sessão.
+function menu(game) {
+  const calls = [];
+  const { Overlay } = load('overlay', { electron: {}, './native/windows': {
+    closeRetro: async (...args) => { calls.push(args); return true; },
+    steamTargets: async () => [{ file: 'Aurora.exe', pid: 15 }],
+    closeSteam: async (...args) => { calls.push(args); return true; },
+    shutdown: async () => { calls.push('shutdown'); return true; },
+    suspend: () => { calls.push('suspend'); return true; },
+  } });
+  const overlay = new Overlay({ isDestroyed: () => true }, '', () => game);
+  overlay.window = { destroy() {} };
+  overlay.game = { ...game };
+  return { calls, invoke: overlay.command.bind(overlay) };
+}
+test('energia exige token válido e descartável, inclusive depois de cancelar', async () => {
+  for (const action of ['suspend', 'shutdown']) {
+    const { calls, invoke } = menu({});
+    const first = await invoke(action);
+    await invoke('cancel'); await invoke('confirm', first.prompt.token);
+    await invoke(action); await invoke('confirm', 'inválido');
+    assert.deepEqual(calls, []);
+    const last = await invoke(action);
+    await invoke('confirm', last.prompt.token); await invoke('confirm', last.prompt.token);
+    assert.deepEqual(calls, [action]);
+  }
+});
+test('Steam mostra nomes, sem PID, e não encerra uma sessão substituta', async () => {
+  const game = { start: 1, target: 1, dir: 'pasta' };
+  const { calls, invoke } = menu(game);
+  const { prompt } = await invoke('close');
+  assert.equal(prompt.detail, 'Aurora.exe');
+  game.start++;
+  await invoke('confirm', prompt.token);
+  assert.deepEqual(calls, []);
+});
+test('Retrô exige outra confirmação antes de forçar a mesma árvore', async () => {
+  const { calls, invoke } = menu({ start: 1, pid: 22, target: { retro: 'Teste' } });
+  const first = await invoke('close');
+  assert.deepEqual(calls, []);
+  const second = await invoke('confirm', first.prompt.token);
+  assert.match(second.prompt.title, /Forçar/);
+  assert.notEqual(first.prompt.token, second.prompt.token);
+  assert.deepEqual(calls, [[22, false]]);
+  await invoke('confirm', second.prompt.token);
+  assert.deepEqual(calls, [[22, false], [22, true]]);
+});
+
+// Revisão da etapa 1: XInputGetStateEx grava 20 bytes (XINPUT_STATE_EX).
+test('o ordinal 100 recebe espaço para XINPUT_STATE_EX inteiro', () => {
+  const sizes = [];
+  const { xinput } = load('native/xinput', { './dll': { dll: () => symbol => {
+    if (symbol === 100) return (index, data) => { sizes.push(data.length); data.writeUInt32LE(0, 16); return 0; };
+    if (symbol === 'XInputGetState') return () => 1167;
+  } } });
+  const pads = xinput();
+  assert.ok(pads.guideAvailable);
+  assert.equal(pads.read().length, 4);
+  assert.ok(sizes.every(size => size >= 20));
+});
+
+// Revisão da etapa 1: no pause, só o controle XInput fica com o processo principal.
+test('o pause lê pela Gamepad API só os controles sem XInput', () => {
+  const code = buildSync({ entryPoints: ['src/renderer/lib/input.ts'], bundle: true, platform: 'node',
+    write: false }).outputFiles[0].text;
+  const frames = new Map(), events = {}, actions = [];
+  let id = 0;
+  const pads = [
+    { index: 0, connected: true, id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)', axes: [], buttons: [] },
+    { index: 1, connected: true, id: 'DualSense Wireless Controller (STANDARD GAMEPAD Vendor: 054c)', axes: [], buttons: [] },
+  ];
+  const mod = {};
+  const globals = {
+    location: { hash: '#overlay' }, window: { addEventListener: (k, h) => events[k] = h },
+    document: { documentElement: { dataset: {} }, hasFocus: () => true },
+    navigator: { getGamepads: () => pads },
+    requestAnimationFrame: fn => { frames.set(++id, fn); return id; },
+    cancelAnimationFrame: n => frames.delete(n),
+  };
+  new Function('module', 'require', ...Object.keys(globals), code)(mod, require, ...Object.values(globals));
+  mod.exports.onAction(a => actions.push(a));
+  const tick = () => { const fn = frames.get(id); frames.clear(); fn(100); };
+  events.gamepadconnected({ gamepad: pads[1] });
+  tick();
+  pads[0].buttons = [{ pressed: true }];
+  tick();
+  assert.deepEqual(actions, []);
+  pads[1].buttons = [{ pressed: false }, { pressed: true }];
+  tick();
+  assert.deepEqual(actions, ['back']);
+});
