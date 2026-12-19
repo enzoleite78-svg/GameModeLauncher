@@ -205,7 +205,7 @@ export class CatalogStore {
     if (!validSystem(id) || !validSystemConfig(config)) throw new Error('Console inválido.');
     const clean: SystemConfig = { dirs: [...config.dirs], recursive: config.recursive, emulator: config.emulator, alt: config.alt,
       artDir: config.artDir, saves: config.saves, states: config.states, bios: config.bios,
-      textures: config.textures, shader: config.shader };
+      textures: config.textures, shader: config.shader, saveAuto: config.saveAuto, saveKeep: config.saveKeep };
     await this.retroUpdate(r => ({ ...r, systems: { ...r.systems, [id]: clean } }));
   }
 

@@ -29,6 +29,22 @@ const api: LauncherApi = {
   retroManualInfo: id => ipcRenderer.invoke('retro:manualInfo', id),
   retroManualChoose: (id, folder) => ipcRenderer.invoke('retro:manualChoose', id, folder),
   retroManualPdf: id => ipcRenderer.invoke('retro:manualPdf', id),
+  retroFolder: (system, kind, action) => ipcRenderer.invoke('retro:folder', system, kind, action),
+  retroShaderOptions: (system, game) => ipcRenderer.invoke('retro:shaderOptions', system, game),
+  retroShader: (system, game, token) => ipcRenderer.invoke('retro:shader', system, game, token),
+  retroSaveOptions: (system, auto, keep) => ipcRenderer.invoke('retro:saveOptions', system, auto, keep),
+  retroSaveView: id => ipcRenderer.invoke('retro:saveView', id),
+  retroSaveBackup: id => ipcRenderer.invoke('retro:saveBackup', id),
+  retroSaveReview: (id, copy) => ipcRenderer.invoke('retro:saveReview', id, copy),
+  retroSaveRestore: (id, token) => ipcRenderer.invoke('retro:saveRestore', id, token),
+  retroSaveDelete: (id, copy) => ipcRenderer.invoke('retro:saveDelete', id, copy),
+  retroSaveFolder: (id, kind) => ipcRenderer.invoke('retro:saveFolder', id, kind),
+  onRetroSaveError: cb => {
+    const listener = () => cb();
+    ipcRenderer.on('retro:saveError', listener);
+    return () => ipcRenderer.removeListener('retro:saveError', listener);
+  },
+  retroBios: system => ipcRenderer.invoke('retro:bios', system),
   retroArtDirectory: (system, clear) => ipcRenderer.invoke('retro:artDir', system, clear),
   retroArtChoose: (id, kind) => ipcRenderer.invoke('retro:artChoose', id, kind),
   retroArtEdit: (id, kind, restore) => ipcRenderer.invoke('retro:artEdit', id, kind, restore),

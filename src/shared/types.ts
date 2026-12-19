@@ -150,6 +150,18 @@ export interface LauncherApi {
   retroManualInfo(id: string): Promise<RetroManualInfo | null>;
   retroManualChoose(id: string, folder: boolean): Promise<RetroManualInfo | null>;
   retroManualPdf(id: string): Promise<void>;
+  retroFolder(system: string, kind: import('./retro').RetroFolder, action: 'choose' | 'open' | 'clear'): Promise<RetroState>;
+  retroShaderOptions(system: string, game: string | null): Promise<{ token: string; label: string }[]>;
+  retroShader(system: string, game: string | null, token: string | null): Promise<RetroState>;
+  retroSaveOptions(system: string, auto: boolean, keep: number): Promise<RetroState>;
+  retroSaveView(id: string): Promise<import('./retroSaves').SaveView>;
+  retroSaveBackup(id: string): Promise<import('./retroSaves').SaveView>;
+  retroSaveReview(id: string, copy: string): Promise<import('./retroSaves').SaveReview>;
+  retroSaveRestore(id: string, token: string): Promise<import('./retroSaves').SaveView>;
+  retroSaveDelete(id: string, copy: string): Promise<import('./retroSaves').SaveView>;
+  retroSaveFolder(id: string, kind: import('./retroSaves').SaveKind): Promise<void>;
+  onRetroSaveError(cb: () => void): () => void;
+  retroBios(system: string): Promise<import('./bios').BiosResult[]>;
   retroArtDirectory(system: string, clear?: boolean): Promise<RetroState>;
   retroArtChoose(id: string, kind: ArtKind): Promise<RetroState>;
   retroArtEdit(id: string, kind: ArtKind, restore: boolean): Promise<RetroState>;

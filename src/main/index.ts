@@ -15,7 +15,8 @@ import { RetroModels } from './retroModels';
 import { RetroPorts } from './retroPorts';
 import { RetroService } from './retro';
 import { RetroScanner } from './retroScan';
-import { RetroLauncher } from './retroLaunch';
+import { RetroSaves } from './retroSaves';
+import { RetroLauncher, tasklistAlive } from './retroLaunch';
 import { systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -461,6 +462,10 @@ async function start() {
   const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models, () => hashes.snapshot);
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   // Arquivos partem do diálogo. A fixture só existe em perfis isolados de teste/captura.
+  handle('retro:folder', (_, id, kind, action) => retro.folder(id, kind, action, action === 'choose' ? needWin() : undefined));
+  handle('retro:shaderOptions', (_, id, game) => retro.shaderOptions(id, game));
+  handle('retro:shader', (_, id, game, token) => retro.shader(id, game, token));
+  handle('retro:bios', (_, id) => retro.checkFirmware(id));
   handle('retro:artDir', (_, id, clear) => retro.artDirectory(needWin(), id, clear === true));
   handle('retro:artChoose', async (_, id, kind) => {
     const fixture = process.env.UI_PROFILE === app.getPath('userData') ? process.env.RETRO_ART_TEST_FILE : undefined;
@@ -513,10 +518,30 @@ async function start() {
   handle('retro:modelImport', (_, system, part) => retro.modelImport(needWin(), system, part));
   handle('retro:modelRemove', (_, system, part) => retro.modelRemove(system, part));
   handle('retro:modelOptions', (_, system, options) => retro.modelOptions(system, options));
+  const saves = new RetroSaves(path.join(app.getPath('userData'), 'retro-saves'), catalog, () => !!runningRetro?.busy,
+    async game => {
+      const files = game.kind === 'rom' ? catalog.retro.emulators.filter(e => e.systems.includes(game.system)).map(e => e.exe) : [game.path];
+      const results = await Promise.all([...new Set(files.map(file => path.basename(file).toLowerCase()))].map(name => tasklistAlive(name, true)));
+      return results.some(Boolean);
+    });
+  handle('retro:saveOptions', (_, id, auto, keep) => retro.saveOptions(id, auto, keep));
+  handle('retro:saveView', (_, id) => saves.view(id));
+  handle('retro:saveBackup', (_, id) => saves.backup(id));
+  handle('retro:saveReview', (_, id, copy) => saves.preview(id, copy));
+  handle('retro:saveRestore', (_, id, token) => saves.restore(id, token));
+  handle('retro:saveDelete', (_, id, copy) => saves.delete(id, copy));
+  handle('retro:saveFolder', async (_, id, kind) => {
+    if (captureDir) throw new Error('Indisponível no modo captura.');
+    if (await shell.openPath(await saves.folder(id, kind))) throw new Error('Não foi possível abrir a pasta.');
+  });
+
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
   const retroLauncher = new RetroLauncher(catalog, {
     state: s => win?.webContents.send('retro:run', s),
     running: game => armCapture('retro:' + game.id, game.title),
+    beforeGame: game => saves.begin(game),
+    afterGame: game => saves.end(game),
+    saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
       if (typeof shortcutApp === 'string') disarmCapture();
       win?.webContents.send('retro:changed');
@@ -529,6 +554,7 @@ async function start() {
   handle('retro:launch', async (_, id, emulatorId) => {
     if (captureDir) throw new Error('Indisponível no modo captura.');
     if (session) throw new Error('Feche o jogo da Steam antes de abrir um jogo retrô.');
+    if (saves.writing) throw new Error('Aguarde a operação de saves antes de jogar.');
     await retroLauncher.launch(id, emulatorId);
   });
   // "Escanear agora": um console (id) ou todos (null). Resolve quando a leitura termina.
@@ -709,7 +735,25 @@ async function seedRetro() {
   await catalog.saveEmulator(snes9x);
   await catalog.saveRetroSystem('gba', { dirs: [gba], recursive: true, emulator: mgba.id, alt: null });
   const artDir = await dir('Artes');
-  await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: snes9x.id, alt: null, artDir });
+  // Este perfil sintético só existe no modo captura comum e exercita pastas, shaders e saves.
+  if (process.env.CAPTURE_RUNTIME === '1') {
+    const ra = await dir('Emuladores', 'RetroArch');
+    const shaderDir = await dir('Emuladores', 'RetroArch', 'shaders', 'CRT');
+    const bios = await dir('BIOS'), saves = await dir('Saves'), states = await dir('Save states');
+    const textures = await dir('Texturas');
+    const emulator = { id: 'emu-retroarc', preset: 'retroarch', name: 'RetroArch', exe: path.join(ra, 'retroarch.exe'),
+      args: ['-L', '{core}', '{rom}'], workdir: null, systems: ['snes', 'gba'] };
+    await fs.writeFile(emulator.exe, '');
+    await fs.writeFile(path.join(shaderDir, 'CRT suave.slangp'), '# Preset de demonstração');
+    await fs.writeFile(path.join(shaderDir, 'Scanlines.glslp'), '# Preset de demonstração');
+    await fs.writeFile(path.join(bios, 'gba_bios.bin'), 'Amostra fictícia de formato diferente');
+    await fs.writeFile(path.join(saves, 'Cavaleiro de Bronze (USA).srm'), 'Save de exemplo');
+    await fs.writeFile(path.join(states, 'Cavaleiro de Bronze (USA).state1'), 'Estado de exemplo');
+    await catalog.saveEmulator(emulator);
+    await catalog.saveRetroSystem('gba', { ...catalog.retroSystem('gba'), bios });
+    await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: emulator.id, alt: null,
+      artDir, saves, states, bios, textures });
+  } else await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: snes9x.id, alt: null, artDir });
   // Imagens abstratas do perfil descartável, só para conferir as novas telas.
   const { nativeImage } = await import('electron');
   const stem = 'Cavaleiro de Bronze (USA)';

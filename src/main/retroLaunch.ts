@@ -11,6 +11,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
 import { statSafe } from './retro';
+import { resolveShader } from './retroRuntime';
 import { RETROARCH_CORES, buildArgs, gameKey, validArgs, type Emulator, type RetroGame } from '../shared/retro';
 import type { RetroRun } from '../shared/types';
 
@@ -20,6 +21,10 @@ export interface LaunchHooks {
   /** Jogo confirmado rodando: armar F11. Parado: desarmar e devolver o foco ao launcher. */
   running(game: RetroGame): void;
   stopped(): void;
+  /** O backup automático observa os saves antes e depois do emulador. */
+  beforeGame?(game: RetroGame): Promise<void>;
+  afterGame?(game: RetroGame): Promise<void>;
+  saveError?(): void;
   /** Ainda há processo com este nome de exe? Injetável para os testes; padrão usa `tasklist`. */
   alive?(exeName: string): Promise<boolean>;
   /** Intervalo da checagem de relançamento (padrão 2,5 s). */
@@ -27,22 +32,30 @@ export interface LaunchHooks {
 }
 
 /** `tasklist` sem shell: lista processos pelo nome do executável. */
-export function tasklistAlive(exeName: string): Promise<boolean> {
-  return new Promise(resolve => {
+export function tasklistAlive(exeName: string, strict = false): Promise<boolean> {
+  return new Promise((resolve, reject) => {
     const p = spawn('tasklist', ['/FI', `IMAGENAME eq ${exeName}`, '/FO', 'CSV', '/NH'], { shell: false, windowsHide: true });
     let out = '';
     p.stdout.on('data', d => { out += d; });
-    p.on('error', () => resolve(false));
-    p.on('close', () => resolve(out.toLowerCase().includes(`"${exeName.toLowerCase()}"`)));
+    const unknown = () => strict ? reject(new Error('Não foi possível confirmar se o emulador está fechado.')) : resolve(false);
+    const timeout = setTimeout(() => { p.kill(); unknown(); }, 3000).unref();
+    p.on('error', () => { clearTimeout(timeout); unknown(); });
+    p.on('close', code => {
+      clearTimeout(timeout);
+      if (strict && code !== 0) unknown();
+      else resolve(out.toLowerCase().includes(`"${exeName.toLowerCase()}"`));
+    });
   });
 }
 
 export class RetroLauncher {
-  private current: { game: RetroGame; child: ChildProcess; start: number; exe: string } | null = null;
+  private starting = false;
+  private current: { game: RetroGame; child: ChildProcess; start: number; exe: string; finishing: boolean } | null = null;
 
   constructor(private catalog: CatalogStore, private hooks: LaunchHooks) {}
 
   get runningId() { return this.current?.game.id ?? null; }
+  get busy() { return this.starting || !!this.current; }
 
   /** Escolhe o emulador: o pedido ("Abrir com…") → o do jogo → padrão do console → alternativo. */
   resolveEmulator(game: RetroGame, requested?: string | null): Emulator | null {
@@ -83,16 +96,34 @@ export class RetroLauncher {
       core = path.join(path.dirname(emu.exe), 'cores', `${name}_libretro.dll`);
       if (!(await statSafe(core))?.isFile()) throw new Error(`Core ${name} não encontrado na pasta cores do RetroArch.`);
     }
-    return { game, exe: emu.exe, args: buildArgs(args, game.path, core), cwd: emu.workdir ?? path.dirname(emu.exe) };
+    const preset = emu.preset === 'retroarch' ?
+      (emu.id === usual?.id ? this.catalog.retro.profiles?.[game.id]?.shader : null) ?? this.catalog.retroSystem(sys).shader : null;
+    let shaderArgs: string[] = [];
+    if (preset) {
+      const file = await resolveShader(emu, preset);
+      if (!file) throw new Error('Preset de shader indisponível. Escolha outro nas configurações do Retrô.');
+      if (args.some(arg => /^--set-shader(?:=|$)/.test(arg))) throw new Error('Remova --set-shader dos argumentos para usar o preset configurado.');
+      // A opção entra antes do conteúdo e passa pelo mesmo validador dos argumentos editados.
+      shaderArgs = ['--set-shader', file];
+      if (!validArgs([...shaderArgs, ...args], emu.preset)) throw new Error('Os argumentos com shader excedem o limite do emulador.');
+    }
+    return { game, exe: emu.exe, args: [...shaderArgs, ...buildArgs(args, game.path, core)], cwd: emu.workdir ?? path.dirname(emu.exe) };
   }
 
   async launch(id: unknown, emulatorId?: unknown) {
-    if (this.current) throw new Error('Já existe um jogo retrô aberto.');
+    if (this.busy) throw new Error('Já existe um jogo retrô aberto.');
+    this.starting = true;
+    try { await this.spawnGame(id, emulatorId); }
+    finally { this.starting = false; }
+  }
+
+  private async spawnGame(id: unknown, emulatorId: unknown) {
     const { game, exe, args, cwd } = await this.command(id, emulatorId);
     this.hooks.state({ gameId: game.id, phase: 'launching' });
+    await this.hooks.beforeGame?.(game).catch(() => this.hooks.saveError?.());
     const start = Date.now();
     const child = spawn(exe, args, { cwd, shell: false, windowsHide: false, detached: false, stdio: 'ignore' });
-    const current = { game, child, start, exe };
+    const current = { game, child, start, exe, finishing: false };
     this.current = current;
     child.once('spawn', () => {
       if (this.current !== current) return;
@@ -107,7 +138,8 @@ export class RetroLauncher {
   }
 
   private async finish(current: NonNullable<RetroLauncher['current']>, code: number | null, error?: string) {
-    if (this.current !== current) return;
+    if (this.current !== current || current.finishing) return;
+    current.finishing = true;
     // Emuladores que se relançam: espera não haver mais processo com o mesmo nome de exe.
     if (!error) {
       const alive = this.hooks.alive ?? tasklistAlive;
@@ -115,13 +147,14 @@ export class RetroLauncher {
       while (this.current === current && await alive(name)) await new Promise(r => setTimeout(r, this.hooks.pollMs ?? 2500));
     }
     if (this.current !== current) return;
-    this.current = null;
     const end = Date.now();
     let historyFailed = false;
     if (!error && end > current.start) {
       await this.catalog.recordRetroSession(current.game.id, { start: current.start, end, durationMs: end - current.start })
         .catch(() => { historyFailed = true; });
     }
+    if (!error) await this.hooks.afterGame?.(current.game).catch(() => this.hooks.saveError?.());
+    this.current = null;
     this.hooks.state({ gameId: current.game.id, phase: 'stopped', error, historyFailed, code });
     this.hooks.stopped();
   }

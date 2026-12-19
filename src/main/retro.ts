@@ -15,10 +15,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
 import type { RetroModels } from './retroModels';
+import { BIOS } from '../shared/bios';
+import { checkBios, listShaders, resolveShader } from './retroRuntime';
 import { imageKind } from './avatar';
 import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
-  META_FIELDS, validMetaValue, type MetaField, type Emulator, type SystemConfig,
+  META_FIELDS, RETRO_FOLDERS, type RetroFolder, validMetaValue, type MetaField, type Emulator, type SystemConfig,
 } from '../shared/retro';
 import { groupKey, validRegionOrder, type RetroDigests } from '../shared/retroVersions';
 import type { RetroState, SystemStatus, DetectCandidate } from '../shared/types';
@@ -137,18 +139,73 @@ export class RetroService {
   }
 
   /** Subpastas, emulador padrão e alternativo. O emulador precisa atender o console. */
-  // A pasta de artes entra somente pelo seletor nativo.
-  async artDirectory(win: BrowserWindow, id: unknown, clear: boolean) {
-    if (!validSystem(id)) throw new Error('Console inválido.');
-    let artDir: string | null = null;
-    if (!clear) {
-      const result = await dialog.showOpenDialog(win, { title: 'Pasta de artes locais', properties: ['openDirectory'] });
-      if (result.canceled || !result.filePaths[0]) return this.state();
-      artDir = result.filePaths[0];
+  // O seletor nativo é a única origem para caminhos novos. Abrir e remover usam só a referência atual.
+  async folder(id: unknown, key: unknown, action: unknown, win?: BrowserWindow) {
+    if (!validSystem(id) || typeof key !== 'string' || !Object.hasOwn(RETRO_FOLDERS, key)) throw new Error('Pasta inválida.');
+    const kind = key as RetroFolder;
+    if (action === 'open') {
+      const folder = this.system(id)[kind];
+      if (!folder || !(await statSafe(folder))?.isDirectory()) throw new Error('Pasta indisponível.');
+      if (await shell.openPath(folder)) throw new Error('Não foi possível abrir a pasta.');
+      return this.state();
     }
-    await this.catalog.saveRetroSystem(id, { ...this.catalog.retroSystem(id), artDir });
-    this.scanSoon(id);
+    let folder: string | null = null;
+    if (action === 'choose' && win) {
+      const result = await dialog.showOpenDialog(win, { title: 'Pasta · ' + RETRO_FOLDERS[kind], properties: ['openDirectory'] });
+      if (result.canceled || !result.filePaths[0]) return this.state();
+      folder = result.filePaths[0];
+    } else if (action !== 'clear') throw new Error('Ação indisponível.');
+    await this.catalog.saveRetroSystem(id, { ...this.system(id), [kind]: folder });
+    if (kind === 'artDir') this.scanSoon(id);
     return this.done();
+  }
+
+  artDirectory(win: BrowserWindow, id: unknown, clear: boolean) {
+    return this.folder(id, 'artDir', clear ? 'clear' : 'choose', win);
+  }
+
+  private runtime(id: unknown, gameId: unknown) {
+    const cfg = this.system(id);
+    const game = gameId == null ? null : this.game(gameId);
+    if (game && (game.system !== id || game.kind !== 'rom')) throw new Error('Jogo inválido para este console.');
+    const emu = [game?.emulator, cfg.emulator, cfg.alt].map(key => this.catalog.retro.emulators.find(e =>
+      e.id === key && e.systems.includes(id as string))).find(Boolean);
+    return { cfg, game, emu };
+  }
+
+  async shaderOptions(id: unknown, gameId: unknown) {
+    const { emu } = this.runtime(id, gameId);
+    if (emu?.preset !== 'retroarch') return [];
+    return (await listShaders(emu)).map(({ token, label }) => ({ token, label }));
+  }
+
+  async shader(id: unknown, gameId: unknown, token: unknown) {
+    const { cfg, game, emu } = this.runtime(id, gameId);
+    if (emu?.preset !== 'retroarch') throw new Error('Shaders estão disponíveis no RetroArch.');
+    let shader: string | null = null;
+    if (token !== null) {
+      if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new Error('Preset inválido.');
+      const option = (await listShaders(emu)).find(item => item.token === token);
+      shader = option ? await resolveShader(emu, option.file) : null;
+      if (!shader) throw new Error('Preset indisponível.');
+    }
+    if (game) await this.catalog.saveRetroProfile(game.id, prev => ({ ...prev, shader }));
+    else await this.catalog.saveRetroSystem(id as string, { ...cfg, shader });
+    return this.done();
+  }
+
+  async saveOptions(id: unknown, auto: unknown, keep: unknown) {
+    if (!validSystem(id) || typeof auto !== 'boolean' || typeof keep !== 'number') throw new Error('Preferência de backups inválida.');
+    await this.catalog.saveRetroSystem(id, { ...this.system(id), saveAuto: auto, saveKeep: keep });
+    return this.done();
+  }
+
+  checkFirmware(id: unknown) {
+    const { cfg, emu } = this.runtime(id, null);
+    const roots = new Set<string>();
+    if (cfg.bios) roots.add(cfg.bios);
+    if (emu?.preset === 'retroarch') roots.add(path.join(path.dirname(emu.exe), 'system'));
+    return checkBios(BIOS[id as string] ?? [], [...roots]);
   }
 
   async setSystem(system: unknown, patch: { recursive?: unknown; emulator?: unknown; alt?: unknown }) {

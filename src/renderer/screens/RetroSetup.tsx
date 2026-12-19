@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
 import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, PortCandidate, PortReview } from '../../shared/types';
+import { RetroSaveOptions } from '../components/RetroSaves';
+import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
 import { Modal, TextPad, nav } from '../components/Modal';
@@ -199,13 +201,9 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
           {busy ? 'Lendo…' : 'Escanear agora'}</button>}
       </div>
 
-      <h3>Artes locais</h3>
-      <p className="rs-note">{cfg.artDir ?? 'Escolha a pasta de mídias do ES-DE, se tiver uma.'}</p>
-      <div className="rs-actions">
-        <button {...nav('rs-art-dir')} disabled={ro} onClick={() => call(() => window.api.retroArtDirectory(id))}>Escolher pasta</button>
-        {cfg.artDir && <button {...nav('rs-art-clear')} disabled={ro}
-          onClick={() => call(() => window.api.retroArtDirectory(id, true))}>Remover referência</button>}
-      </div>
+      <RetroFolders system={id} config={cfg} />
+      <RetroSaveOptions system={id} config={cfg} />
+      <RetroBios system={id} />
       {!ports && <>
         <h3>Emulador</h3>
         <button {...nav('rs-emu')} disabled={ro} className="rs-cycle"
@@ -222,6 +220,8 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
           }}>Testar emulador</button>}
         </div>
       </>}
+      {[cfg.emulator, cfg.alt].map(eid => serving.find(e => e.id === eid)).find(Boolean)?.preset === 'retroarch' &&
+        <RetroShader key={'shader-' + id} system={id} selected={cfg.shader} />}
       {!ports && <ModelSection id={id} info={state.models[id]} call={call} busy={busy} />}
       {ports && <PortsSection state={state} call={call} busy={busy} />}
     </section>

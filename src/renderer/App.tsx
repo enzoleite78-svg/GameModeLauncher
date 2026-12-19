@@ -122,6 +122,7 @@ export function App() {
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
+  useEffect(() => window.api.onRetroSaveError(() => toast('Não foi possível criar o backup automático de saves.', 'warn')), [toast]);
   useEffect(() => window.api.onRetroRun(r => {
     setRetroRun(r.phase === 'stopped' ? null : r);
     if (r.error) toast(r.error, 'warn');
@@ -388,6 +389,12 @@ export function App() {
           document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-y': 'f', 'shelf-b': 'Escape' };
         if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
+        // Etapa 4: scroll e diálogos usam os controles da tela, com dados do perfil de captura.
+        if (step === 'rs-folders') document.querySelector<HTMLElement>('[data-nav-key="rs-folder-saves-choose"]')?.focus();
+        if (['rs-bios', 'rs-shader', 'rg-shader', 'save-create'].includes(step))
+          document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
+        if (step === 'save-review-first') document.querySelector<HTMLElement>('[data-nav-key^="save-restore-"]')?.click();
+        if (step === 'save-delete-first') document.querySelector<HTMLElement>('[data-nav-key^="save-delete-"]')?.click();
         // Etapa 3: abre as opções e usa os mesmos botões da navegação normal.
         if (step === 'retro-sources') {
           setPanel(null); setMode('retro'); setRetroView('setup');

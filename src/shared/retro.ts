@@ -129,8 +129,13 @@ export interface SystemConfig {
   states?: string | null;
   bios?: string | null;
   textures?: string | null;
+  saveAuto?: boolean;
+  saveKeep?: number;
   shader?: string | null;
 }
+
+export const RETRO_FOLDERS = { saves: 'Saves', states: 'Save states', bios: 'BIOS', textures: 'Texturas', artDir: 'Artes locais' } as const;
+export type RetroFolder = keyof typeof RETRO_FOLDERS;
 
 // O aviso mostra somente os ids daquela leitura, mesmo depois de outro scan.
 export function recentRetroGames(games: RetroGame[], ids: readonly string[]) {
@@ -271,7 +276,9 @@ export function validSystemConfig(c: SystemConfig): boolean {
   return !!c && Array.isArray(c.dirs) && c.dirs.length <= LIMITS.dirs && c.dirs.every(absPath) &&
     new Set(c.dirs.map(d => d.toLowerCase())).size === c.dirs.length && typeof c.recursive === 'boolean' &&
     (c.emulator === null || emulatorId(c.emulator)) && (c.alt === null || emulatorId(c.alt)) &&
-    [c.artDir, c.saves, c.states, c.bios, c.textures].every(v => v == null || absPath(v)) && validShader(c.shader);
+    [c.artDir, c.saves, c.states, c.bios, c.textures].every(v => v == null || absPath(v)) && validShader(c.shader) &&
+    (c.saveAuto === undefined || typeof c.saveAuto === 'boolean') &&
+    (c.saveKeep === undefined || typeof c.saveKeep === 'number' && Number.isInteger(c.saveKeep) && c.saveKeep >= 1 && c.saveKeep <= 50);
 }
 
 export function validRetroGame(g: RetroGame): boolean {
@@ -286,8 +293,8 @@ export function validRetroGame(g: RetroGame): boolean {
     (port ? /\.exe$/i.test(g.path) && validArgs(g.args ?? [], null, false) : g.args === undefined);
 }
 
-// Referência a um preset do RetroArch. A aplicação do shader entra na etapa 5.
-function validShader(value: unknown) {
+// Preset local validado no catálogo e novamente dentro da pasta do emulador ao lançar.
+export function validShader(value: unknown) {
   return value == null || (absPath(value) && /\.(slangp|glslp)$/i.test(value));
 }
 

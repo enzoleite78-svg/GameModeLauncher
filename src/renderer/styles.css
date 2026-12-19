@@ -1961,6 +1961,14 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 }
 .retro-game-page .panel p, .retro-game-page .retro-sheet dt, .retro-game-page .rg-fields span { color: #bab0c9; }
 .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
+/* Pastas e diagnóstico quebram nomes longos sem alargar a tela. */
+.retro-runtime-row { display: grid; gap: .35rem; padding: .65rem 0; overflow-wrap: anywhere; }
+.retro-runtime-row p { margin: 0; }
+.retro-runtime-row + .retro-runtime-row { border-top: 1px solid #8885; }
+/* A lista de shaders usa o mesmo contraste do diálogo escuro mesmo nas Configurações claras. */
+.folder-dialog .shader-options button { color: #eef2f8; height: auto; overflow-wrap: anywhere; }
+.retro-save-panel h3 { margin-top: 1.5rem; }
+.retro-save-review { max-height: 30vh; overflow: auto; overflow-wrap: anywhere; }
 /* Lista de preferências com controles alinhados para teclado, mouse e controle. */
 .rv-regions { display: grid; gap: .4rem; margin: .75rem 0 0; padding-left: 1.25rem; }
 .rv-regions li { margin: 0; align-items: center; }

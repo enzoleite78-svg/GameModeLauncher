@@ -4,6 +4,8 @@ import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from '../components/Modal';
 import { Gallery } from '../components/Gallery';
 import { RetroManualPanel } from '../components/RetroManualPanel';
+import { RetroSavesPanel } from '../components/RetroSaves';
+import { RetroShader } from '../components/RetroRuntime';
 import { RetroScraperGame } from '../components/RetroScraper';
 import { RetroVersionsPanel } from '../components/RetroVersions';
 import { RetroMedia } from '../components/RetroMedia';
@@ -15,7 +17,6 @@ import { catalogReadOnly } from '../lib/store';
 
 const tabs = ['Mídias', 'Detalhes', 'Conquistas', 'Saves', 'Opções'] as const;
 type Tab = typeof tabs[number];
-const pendingTabs = { Conquistas: 5, Saves: 4 }; // etapas do PLAN.md v0.6 (reagrupado)
 const fields = Object.keys(META_FIELDS) as MetaField[];
 
 // Camada própria de navegação. A estante segue montada com a caixa que abriu a página.
@@ -118,6 +119,7 @@ export function RetroGamePage({ game, state, summary, close }: {
             Usar argumentos do emulador
           </button>}
         </div>}
+        {game.kind === 'rom' && emulator?.preset === 'retroarch' && <RetroShader system={game.system} game={game.id} selected={profile?.shader} />}
         {error && !editing && <p role="alert">{error}</p>}
       </section>}
       {tab === 'Mídias' && <>
@@ -130,8 +132,9 @@ export function RetroGamePage({ game, state, summary, close }: {
         {media === 'captures' && <Gallery appId={game.id} onToast={setError} />}
         {error && !editing && <p role="status">{error}</p>}
       </>}
-      {(tab === 'Saves' || tab === 'Conquistas') && <section className="glass panel">
-        <h2>{tab}</h2><p>Disponível a partir da etapa {pendingTabs[tab]}.</p>
+      {tab === 'Saves' && <RetroSavesPanel id={game.id} />}
+      {tab === 'Conquistas' && <section className="glass panel">
+        <h2>{tab}</h2><p>Disponível a partir da etapa 5.</p>
       </section>}
       {editing && <FieldEditor key={editing} field={editing}
         initial={editing === 'args' ? joinArgs(profile?.args ?? emulator?.args ?? ['{rom}'])
