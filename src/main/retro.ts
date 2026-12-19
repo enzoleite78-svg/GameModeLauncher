@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
+import { imageKind } from './avatar';
 import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
   type Emulator, type SystemConfig,
@@ -258,6 +259,22 @@ export class RetroService {
       await this.register(c.preset, c.exe, null);
     }
     return this.done();
+  }
+
+  /**
+   * gameimg://retro/<gameId>/cover — capa local achada pelo scanner (mesmo nome do jogo, .png/.jpg/.webp).
+   * Só serve o caminho guardado no catálogo, até 12 MB, conferindo os bytes mágicos.
+   */
+  async serve(url: URL): Promise<Response | null> {
+    if (url.hostname !== 'retro') return null;
+    const [, id, kind] = url.pathname.split('/');
+    const game = kind === 'cover' ? this.catalog.retro.games.find(g => g.id === id) : undefined;
+    const st = game?.cover ? await statSafe(game.cover) : null;
+    if (!game?.cover || !st?.isFile() || st.size > 12 * 1024 * 1024) return new Response(null, { status: 404 });
+    const bytes = await fs.readFile(game.cover).catch(() => null);
+    const type = bytes && imageKind(bytes);
+    if (!bytes || !type || type === 'gif') return new Response(null, { status: 404 });
+    return new Response(new Uint8Array(bytes), { headers: { 'content-type': type === 'jpg' ? 'image/jpeg' : 'image/' + type, 'cache-control': 'no-cache' } });
   }
 
   private async done() {

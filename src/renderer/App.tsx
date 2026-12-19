@@ -117,6 +117,11 @@ export function App() {
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
+  // Retrô: aviso discreto de jogos novos encontrados pelo scanner (inclusive com o launcher em outra tela).
+  useEffect(() => window.api.onRetroReport(r => {
+    if (r.added) toast(`${r.added} ${r.added === 1 ? 'jogo novo' : 'jogos novos'} no ${r.name}`, 'ok');
+    if (r.truncated.length) toast(`${r.name}: pasta com mais de 20 mil arquivos; parte ficou de fora.`, 'warn');
+  }), [toast]);
 
   // ---- Dados ----
   useEffect(() => {

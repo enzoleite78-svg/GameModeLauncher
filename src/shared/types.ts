@@ -100,6 +100,8 @@ export type AchievementResult =
 export interface SystemStatus { state: 'none' | 'partial' | 'missing' | 'ready'; missing: string[]; games: number }
 export interface RetroState { data: RetroData; status: Record<string, SystemStatus> }
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
+/** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
+export interface RetroReport { system: string; name: string; added: number; truncated: string[]; unreachable: string[] }
 export interface DetectCandidate { token: string; preset: string; name: string; file: string }
 
 export interface CaptureItem { file: string; time: number }
@@ -119,6 +121,8 @@ export interface LauncherApi {
   retroDetect(): Promise<DetectCandidate[] | null>;
   retroAddDetected(tokens: string[]): Promise<RetroState>;
   onRetroChanged(cb: () => void): () => void;
+  retroScan(system: string | null): Promise<RetroState>;
+  onRetroReport(cb: (r: RetroReport) => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;
   detailsCommand(cmd: 'back' | 'forward' | 'reload' | 'scroll', amount?: number): Promise<void>;

@@ -115,4 +115,90 @@ test('retrô: catálogo grava, remove emulador limpando referências e recusa da
   await assert.rejects(broken.setRetroFavorite('r0123456789ab', false), /somente leitura/);
 });
 
+// ---- Etapa 3: scanner ----
+const S = load('src/main/retroScan.ts', ['electron']);
+const write = (file, text = 'x') => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const cfg = (dirs, recursive = true) => ({ dirs, recursive, emulator: null, alt: null });
+const scan = (system, config, previous = [], cache = new Map(), opts = {}) => S.scanSystem(system, config, previous, cache, { stableMs: 30, ...opts });
+
+test('scanner: agrupa .cue/.bin, .m3u com discos e "Disc N"; ignora auxiliares; acha capa', async t => {
+  const dir = tmp(t);
+  write(path.join(dir, 'Jogo (USA).cue'), 'FILE "Jogo (USA) (Track 1).bin" BINARY\n  TRACK 01 MODE2/2352\nFILE "Jogo (USA) (Track 2).bin" BINARY\nFILE "..\\fora.bin" BINARY');
+  write(path.join(dir, 'Jogo (USA) (Track 1).bin'));
+  write(path.join(dir, 'Jogo (USA) (Track 2).bin'));
+  write(path.join(dir, 'covers', 'Jogo (USA).png'));
+  write(path.join(dir, 'FF', 'Final (Disc 1).cue'), 'FILE "Final (Disc 1).bin" BINARY');
+  write(path.join(dir, 'FF', 'Final (Disc 1).bin'));
+  write(path.join(dir, 'FF', 'Final (Disc 2).cue'), 'FILE "Final (Disc 2).bin" BINARY');
+  write(path.join(dir, 'FF', 'Final (Disc 2).bin'));
+  write(path.join(dir, 'FF', 'Final.m3u'), '# discos\nFinal (Disc 1).cue\nFinal (Disc 2).cue\n');
+  write(path.join(dir, 'Metal (Disc 2).chd'));
+  write(path.join(dir, 'Metal (Disc 1).chd'));
+  write(path.join(dir, 'Jogo.sav'));
+  write(path.join(dir, 'leia-me.txt'));
+  write(path.join(dir, '.oculto.chd'));
+  const r = await scan('ps1', cfg([dir]));
+  const by = Object.fromEntries(r.games.map(g => [g.title, g]));
+  assert.deepEqual(Object.keys(by).sort(), ['Final', 'Jogo', 'Metal']);
+  assert.equal(by.Jogo.files.length, 3, '.cue + 2 .bin, sem o arquivo fora da pasta');
+  assert.deepEqual(by.Jogo.tags, ['USA']);
+  assert.equal(by.Jogo.cover, path.join(dir, 'covers', 'Jogo (USA).png'));
+  assert.equal(path.basename(by.Final.path), 'Final.m3u');
+  assert.equal(by.Final.files.length, 5, '.m3u + 2 .cue + 2 .bin');
+  assert.equal(path.basename(by.Metal.path), 'Metal (Disc 1).chd', 'abre o disco 1');
+  assert.equal(by.Metal.files.length, 2);
+  assert.equal(r.added.length, 3);
+  assert.ok(r.games.every(g => R.validRetroGame(g)), 'tudo válido para o catálogo');
+  // sem subpastas: FF/ fica de fora, covers/ continua sendo lida
+  const flat = await scan('ps1', cfg([dir], false));
+  assert.deepEqual(flat.games.map(g => g.title).sort(), ['Jogo', 'Metal']);
+  assert.ok(flat.games.find(g => g.title === 'Jogo').cover);
+});
+
+test('scanner: espera arquivo em cópia, mantém id quando some/volta/muda de pasta e tira jogos de pastas removidas', async t => {
+  const dir = tmp(t), other = tmp(t);
+  const rom = path.join(dir, 'Mario.sfc');
+  write(rom, 'a');
+  // cresce durante a espera de estabilidade: não entra nesta leitura
+  const growing = scan('snes', cfg([dir]), [], new Map(), { stableMs: 300 });
+  setTimeout(() => fs.appendFileSync(rom, 'mais bytes'), 80);
+  assert.equal((await growing).games.length, 0, 'arquivo em cópia esperado');
+  const first = (await scan('snes', cfg([dir]))).games;
+  assert.equal(first.length, 1);
+  const id = first[0].id;
+  assert.equal(id, S.gameIdFor('snes', dir.toUpperCase(), rom), 'id não depende de maiúsculas');
+
+  fs.renameSync(rom, path.join(other, 'Mario.sfc'));
+  const gone = await scan('snes', cfg([dir]), first);
+  assert.deepEqual([gone.games[0].id, gone.games[0].missing], [id, true], 'sumiu: continua no catálogo');
+  assert.equal(gone.added.length, 0);
+
+  const moved = await scan('snes', cfg([dir, other]), gone.games);
+  assert.deepEqual([moved.games.length, moved.games[0].id, moved.games[0].missing], [1, id, false], 'relocalizado com o mesmo id');
+  assert.equal(moved.games[0].path, path.join(other, 'Mario.sfc'));
+
+  const removed = await scan('snes', cfg([dir]), moved.games.map(g => ({ ...g, hidden: true })));
+  assert.equal(removed.games.length, 0, 'pasta tirada da lista: o jogo sai');
+
+  const offline = await scan('snes', cfg([path.join(other, 'desconectado')]), [{ ...moved.games[0], path: path.join(other, 'desconectado', 'Mario.sfc'), files: [path.join(other, 'desconectado', 'Mario.sfc')] }]);
+  assert.deepEqual(offline.unreachable, [path.join(other, 'desconectado')]);
+  assert.equal(offline.games[0].missing, true, 'disco desconectado: jogo preservado como indisponível');
+  assert.ok(fs.existsSync(path.join(other, 'Mario.sfc')), 'nada foi movido ou apagado pelo scanner');
+});
+
+test('scanner: leitura incremental não relê listas nem espera arquivos que não mudaram', async t => {
+  const dir = tmp(t);
+  write(path.join(dir, 'A.cue'), 'FILE "A.bin" BINARY');
+  write(path.join(dir, 'A.bin'));
+  const cache = new Map(), reads = { count: 0 };
+  const one = await scan('ps1', cfg([dir]), [], cache, { reads });
+  assert.equal(reads.count, 1);
+  const started = Date.now();
+  const two = await scan('ps1', cfg([dir]), one.games, cache, { reads, stableMs: 5000 });
+  assert.equal(reads.count, 1, '.cue inalterado não é relido');
+  assert.ok(Date.now() - started < 2000, 'sem espera de estabilidade quando nada mudou');
+  assert.deepEqual(two.games, one.games);
+  assert.equal(two.added.length, 0);
+});
+
 module.exports = { load, tmp, emu, game };

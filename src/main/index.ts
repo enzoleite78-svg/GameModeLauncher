@@ -8,6 +8,8 @@ import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
 import { RetroService } from './retro';
+import { RetroScanner } from './retroScan';
+import { systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -57,6 +59,7 @@ let steamId64: string | null = simulated ? '76561197960265729' : null;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
 let captures: Captures;
+let scanner: RetroScanner | undefined;
 
 // F11 global só enquanto um jogo confirmado estiver rodando; dentro do launcher não captura.
 let shortcutApp = 0;
@@ -383,7 +386,7 @@ async function start() {
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   protocol.handle('gameimg', async (req) => {
-    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url));
+    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url));
     if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -391,7 +394,14 @@ async function start() {
   });
 
   // ---- Retrô (v0.5). Diálogos precisam da janela e ficam indisponíveis no modo captura. ----
-  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), () => { /* scanner: etapa 3 */ });
+  // Scanner (etapa 3): cada leitura avisa a interface (estado novo + resumo para o toast).
+  // RETRO_STABLE_MS só encurta a espera de "arquivo ainda copiando" nos testes.
+  scanner = new RetroScanner(catalog, report => {
+    win?.webContents.send('retro:changed');
+    if (report.added || report.truncated.length)
+      win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
+  }, { stableMs: Number(process.env.RETRO_STABLE_MS) || 3000 });
+  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system));
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   handle('retro:state', () => retro.state());
   handle('retro:addDir', (_, system) => retro.addDir(needWin(), system));
@@ -404,6 +414,13 @@ async function start() {
   handle('retro:testEmulator', (_, id) => retro.testEmulator(id));
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
+  // "Escanear agora": um console (id) ou todos (null). Resolve quando a leitura termina.
+  handle('retro:scan', async (_, system) => {
+    if (system !== null && !systemById(system)) throw new Error('Console inválido.');
+    await scanner!.scan(system);
+    return retro.state();
+  });
+  void scanner.start();
 
   const details = new GameDetails(app.getPath('userData'), catalog);
   handle('game:achievements', async (_, id, refresh) => {
@@ -552,6 +569,7 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => {
   globalShortcut.unregisterAll();
   captures?.dispose();
+  scanner?.dispose();
 });
 
 app.on('window-all-closed', () => app.quit());

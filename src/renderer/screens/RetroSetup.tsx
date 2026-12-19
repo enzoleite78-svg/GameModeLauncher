@@ -85,6 +85,8 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
           <button {...nav('rs-tab-emus')} className={view === 'emulators' ? 'active' : ''} onClick={() => setView('emulators')}>
             Emuladores <small>{emus.length}</small></button>
           <button {...nav('rs-detect')} disabled={catalogReadOnly || busy} onClick={detect}>Detectar emuladores numa pasta</button>
+          <button {...nav('rs-scan-all')} disabled={catalogReadOnly || busy} onClick={() => call(() => window.api.retroScan(null), 'Leitura concluída.')}>
+            {busy ? 'Lendo…' : 'Escanear tudo'}</button>
         </div>
       </header>
 
@@ -147,7 +149,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
 
 type Call = ReturnType<typeof useCall>['call'];
 
-/** Detalhe de um console: pastas, subpastas, emuladores, testar. (Escanear agora entra na etapa 3.) */
+/** Detalhe de um console: pastas, subpastas, escanear agora, emuladores, testar. */
 function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
   id: string; state: RetroState; call: Call; busy: boolean; toast: Toast; addEmulator: () => void;
 }) {
@@ -185,6 +187,8 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
         <button {...nav('rs-add-dir')} disabled={ro} onClick={() => call(() => window.api.retroAddDir(id), 'Pasta adicionada.')}>Adicionar pasta</button>
         <button {...nav('rs-recursive')} disabled={ro} role="switch" aria-checked={cfg.recursive} className="rs-switch"
           onClick={() => call(() => window.api.retroSetSystem(id, { recursive: !cfg.recursive }))}>Incluir subpastas <i /></button>
+        {!!cfg.dirs.length && <button {...nav('rs-scan')} disabled={ro} onClick={() => call(() => window.api.retroScan(id), 'Leitura concluída.')}>
+          {busy ? 'Lendo…' : 'Escanear agora'}</button>}
       </div>
 
       {!ports && <>
