@@ -18,6 +18,8 @@ import { Home } from './screens/Home';
 import { Library } from './screens/Library';
 import { Setup, type Panel } from './screens/Setup';
 import { Retro } from './screens/Retro';
+import { ProfilePanel } from './components/ProfilePanel';
+import { setAvatarVersion } from './lib/avatar';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'game'; id: string }
   | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
@@ -33,6 +35,7 @@ export function App() {
   const [motion, setMotion] = useState(true);
   const [sections, setSections] = useState<HomeSection[]>(defaultSections);
   const [avatar, setAvatar] = useState<Avatar>('steam');
+  const [profileOpen, setProfileOpen] = useState(false);
   const [mode, setModeState] = useState<Mode>('pc');
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
@@ -120,6 +123,7 @@ export function App() {
       setArtwork(saved.artwork);
       setOrganization(saved.organization);
       setData(saved.collections);
+      setAvatarVersion(saved.customAvatar);
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
       setMotion(saved.homeMotion ?? true);
@@ -314,6 +318,7 @@ export function App() {
           if (st.current.games[0]?.id.startsWith('capture:'))
             document.querySelector<HTMLElement>(`[data-nav-key="${key}"]`)?.click();
         }
+        if (step === 'profile') setProfileOpen(true);
         if (step === 'gallery') document.querySelector<HTMLElement>('[data-nav-key="capture-0"]')?.focus();
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
@@ -407,6 +412,7 @@ export function App() {
       <Header
         avatar={avatar}
         onSettings={() => setPanel('settings')}
+        onProfile={() => setProfileOpen(true)}
         profile={lib.profile}
         mode={mode}
         tab={tab}
@@ -421,6 +427,9 @@ export function App() {
       </main>
       <Hints items={hints} />
       <Toasts items={toasts} />
+      {profileOpen && <ProfilePanel avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
+        open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}
+        close={() => { setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
       {launching && (
         <div className="launch-overlay" data-nav-layer>
           <Backdrop game={launching} blur />

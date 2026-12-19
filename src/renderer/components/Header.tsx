@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Avatar, Game, Profile } from '../../shared/types';
 import { cleanName } from '../lib/format';
 import { Clock, hoverFocus, useDevice } from './ui';
+import { useAvatarVersion } from '../lib/avatar';
 
 export type Mode = 'pc' | 'retro';
 export type Tab = 'home' | 'library';
@@ -14,6 +15,13 @@ const PAD_LABEL: Record<string, string> = {
 
 export function AvatarImage({ avatar, profile }: { avatar: Avatar; profile: Profile | null }) {
   const [failed, setFailed] = useState<Profile>();
+  const version = useAvatarVersion();
+  const [broken, setBroken] = useState<string | null>(null);
+  if (avatar === 'custom') {
+    return version && broken !== version
+      ? <img src={'gameimg://avatar/custom?v=' + encodeURIComponent(version)} draggable={false} alt="" onError={() => setBroken(version)} />
+      : <span>{profile?.name[0]?.toUpperCase() || 'J'}</span>;
+  }
   if (avatar === 'steam') {
     return profile?.hasAvatar && failed !== profile
       ? <img src={'gameimg://avatar/self?player=' + (profile.steamId64 ?? '')} draggable={false} alt="" onError={() => setFailed(profile)} />
@@ -35,6 +43,7 @@ export function AvatarImage({ avatar, profile }: { avatar: Avatar; profile: Prof
 export function Header({
   avatar,
   onSettings,
+  onProfile,
   profile,
   mode,
   tab,
@@ -44,6 +53,7 @@ export function Header({
 }: {
   avatar: Avatar;
   onSettings: () => void;
+  onProfile: () => void;
   profile: Profile | null;
   mode: Mode;
   tab: Tab | null;
@@ -56,7 +66,8 @@ export function Header({
 
   return (
     <header className="topbar">
-      <div className="profile">
+      <button className="profile" data-nav data-nav-key="profile" data-nav-group="topnav" data-nav-right="mode-pc"
+        aria-label="Perfil" onClick={onProfile} onMouseEnter={hoverFocus}>
         <div className={`avatar${running ? ' avatar-playing' : ''}`}>
           <AvatarImage avatar={avatar} profile={profile} />
           <i className="avatar-dot" />
@@ -67,7 +78,7 @@ export function Header({
             {running ? `Jogando: ${cleanName(running.name)}` : 'online'}
           </span>
         </div>
-      </div>
+      </button>
 
       <nav className="topnav glass">
         <div className={`mode-switch mode-${mode}`}>

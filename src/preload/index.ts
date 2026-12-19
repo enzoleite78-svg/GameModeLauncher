@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
+  importAvatar: () => ipcRenderer.invoke('avatar:import'),
+  saveAvatar: avatar => ipcRenderer.invoke('avatar:save', avatar),
+  recentGames: () => ipcRenderer.invoke('profile:recent'),
   captures: id => ipcRenderer.invoke('captures:list', id),
   openCaptures: id => ipcRenderer.invoke('captures:open', id),
   removeCapture: (id, file) => ipcRenderer.invoke('captures:remove', id, file),

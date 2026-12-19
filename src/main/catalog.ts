@@ -116,6 +116,7 @@ export class CatalogStore {
       settings: this.settings,
       capturesDir: this.data.capturesDir ?? null,
       soundPacks: this.data.soundPacks ?? [],
+      customAvatar: this.data.customAvatar ?? null,
     };
   }
 
@@ -256,6 +257,17 @@ export class CatalogStore {
   playerBacklog(appId: number, player: string | null): Backlog {
     const data = this.backlog(appId);
     return { ...data, sessions: player ? data.sessions.filter(s => s.steamId64 === player) : [] };
+  }
+
+  /** Últimos jogos da conta pelo histórico de sessões do launcher. */
+  recentSessions(player: string | null, limit = 6) {
+    if (!player) return [];
+    return Object.entries(this.data.backlogs ?? {}).flatMap(([id, b]) => {
+      const mine = b.sessions.filter(s => s.steamId64 === player);
+      if (!mine.length) return [];
+      return [{ appId: Number(id.slice(6)), lastEnd: Math.max(...mine.map(s => s.end)),
+        totalMs: mine.reduce((sum, s) => sum + s.durationMs, 0), sessions: mine.length }];
+    }).sort((a, b) => b.lastEnd - a.lastEnd).slice(0, limit);
   }
 
   guide(appId: number, index: number) {

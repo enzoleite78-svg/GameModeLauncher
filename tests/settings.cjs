@@ -68,3 +68,38 @@ test('catálogo: grava preferências parciais, migra uma vez e rejeita inválida
   await broken.load();
   assert.equal(broken.snapshot().readOnly, true);
 });
+
+test('avatar próprio: bytes mágicos, limite, troca do arquivo e histórico por conta', async t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'launcher-avatar-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mod = {};
+  new Function('module', 'require', buildSync({ entryPoints: ['src/main/avatar.ts'], bundle: true, platform: 'node', write: false,
+    external: ['electron'] }).outputFiles[0].text)(mod, id => id === 'electron' ? {} : require(id));
+  const { imageKind, AvatarStore } = mod.exports;
+  const png = Buffer.from('89504e470d0a1a0a0000', 'hex');
+  assert.equal(imageKind(png), 'png');
+  assert.equal(imageKind(Buffer.from('ffd8ffe0', 'hex')), 'jpg');
+  assert.equal(imageKind(Buffer.from('GIF89a....')), 'gif');
+  assert.equal(imageKind(Buffer.from('RIFF\0\0\0\0WEBPVP8 ')), 'webp');
+  assert.equal(imageKind(Buffer.from('<svg onload=1>')), null);
+  assert.equal(imageKind(Buffer.from('MZ\x90\0')), null);
+  const db = new CatalogStore(dir);
+  await db.load();
+  const store = new AvatarStore(db, path.join(dir, 'avatar'));
+  await assert.rejects(store.save(Buffer.from('não é imagem')));
+  await assert.rejects(store.save(Buffer.concat([png, Buffer.alloc(8 * 1024 ** 2)])));
+  const first = await store.save(png);
+  assert.equal(db.snapshot().avatar, 'custom');
+  const second = await store.save(Buffer.from('GIF89a....'));
+  assert.notEqual(first, second);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'avatar')), [second], 'o arquivo antigo some');
+  await db.saveAvatar('bolt');
+  assert.equal(db.snapshot().avatar, 'bolt');
+  const a = '76561197960265729', b = '76561197960265730';
+  await db.recordSession(10, { steamId64: a, start: 1, end: 100, durationMs: 99 });
+  await db.recordSession(20, { steamId64: a, start: 200, end: 300, durationMs: 100 });
+  await db.recordSession(10, { steamId64: b, start: 400, end: 900, durationMs: 500 });
+  assert.deepEqual(db.recentSessions(a).map(r => r.appId), [20, 10]);
+  assert.deepEqual(db.recentSessions(b).map(r => [r.appId, r.totalMs]), [[10, 500]]);
+  assert.deepEqual(db.recentSessions(null), []);
+});

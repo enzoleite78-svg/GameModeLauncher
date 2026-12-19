@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cacheLimit, sectionNames, type HomeSection } from '../../shared/preferences';
 import type { Avatar, LibraryPayload } from '../../shared/types';
 import { AvatarImage } from '../components/Header';
+import { AvatarPicker } from '../components/AvatarPicker';
 import { hoverFocus, type ToastMsg } from '../components/ui';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
@@ -293,16 +294,15 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <CaptureFolder toast={toast} />
           </div>
           <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
+          <div className="settings-avatar">
+            <h2>Avatar</h2>
+            <AvatarPicker value={avatar} profile={library.profile} toast={toast} choose={async a => {
+              try { await window.api.saveAvatar(a); choose(a); }
+              catch { toast('Não foi possível salvar o avatar.', 'warn'); }
+            }} />
+          </div>
         </div>}
-        {panel === 'avatar' && <div className="portraits">
-          {(['steam', 'planet', 'bolt'] as const).map((id) => (
-            <button key={id} data-nav data-nav-key={`pick-${id}`} data-nav-down="continue"
-              aria-pressed={avatar === id} onMouseEnter={hoverFocus} onClick={() => choose(id)}>
-              <div className="avatar"><AvatarImage avatar={id} profile={library.profile} /></div>
-              {id === 'steam' ? library.profile?.name || 'Jogador' : id === 'planet' ? 'Órbita' : 'Raio'}
-            </button>
-          ))}
-        </div>}
+        {panel === 'avatar' && <AvatarPicker value={avatar} choose={choose} profile={library.profile} down="continue" toast={toast} />}
         {settings && <div className="api-keys"><ApiKey toast={toast} /><ApiKey grid toast={toast} /></div>}
         {panel === 'accounts' && <ApiKey toast={toast} next={() => go('play')} />}
         {panel === 'play' && <div className="ready-profile">

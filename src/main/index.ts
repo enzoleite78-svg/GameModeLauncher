@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { validCaptureStep, captureLibrary, captureGridSource } from './captureLibrary';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
 import { Captures } from './captures';
+import { AvatarStore } from './avatar';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -370,8 +371,9 @@ async function start() {
     id => (simulated?.library ?? catalog.snapshot().library)?.games.find(g => g.appId === id)?.name,
     () => ({ on: catalog.settings.sound, volume: catalog.settings.volume }));
   if (captureDir && process.env.CAPTURE_REAL !== '1') await seedCaptures(captures);
+  const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   protocol.handle('gameimg', async (req) => {
-    const shot = await captures.serve(new URL(req.url));
+    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url));
     if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -408,6 +410,15 @@ async function start() {
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('Jogo inválido.');
     return id;
   };
+  handle('avatar:import', async () => {
+    if (!win || captureDir) throw new Error('Indisponível.');
+    return avatars.import(win);
+  });
+  handle('avatar:save', (_, avatar) => catalog.saveAvatar(avatar));
+  handle('profile:recent', async () => {
+    await refreshing;
+    return catalog.recentSessions(steamId64);
+  });
   handle('captures:list', (_, id) => captures.list(appIdOf(id)));
   handle('captures:open', (_, id) => {
     if (captureDir) throw new Error('Indisponível na captura.');

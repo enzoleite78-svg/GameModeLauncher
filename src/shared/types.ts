@@ -77,7 +77,11 @@ export interface CatalogSnapshot {
   /** pasta-base das capturas escolhida pelo usuário (só exibição) */
   capturesDir: string | null;
   soundPacks: SoundPack[];
+  /** nome do arquivo do avatar próprio (troca a cada importação) */
+  customAvatar: string | null;
 }
+
+export interface RecentGame { appId: number; lastEnd: number; totalMs: number; sessions: number }
 
 export interface Achievement {
   name: string;
@@ -93,6 +97,9 @@ export type AchievementResult =
 export interface CaptureItem { file: string; time: number }
 
 export interface LauncherApi {
+  importAvatar(): Promise<string | null>;
+  saveAvatar(avatar: Avatar): Promise<void>;
+  recentGames(): Promise<RecentGame[]>;
   captures(appId: number): Promise<CaptureItem[]>;
   openCaptures(appId: number): Promise<void>;
   removeCapture(appId: number, file: string): Promise<void>;
