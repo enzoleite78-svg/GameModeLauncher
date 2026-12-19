@@ -275,8 +275,9 @@ function createWindow() {
   const capture = !!captureDir;
   const fullscreen = !capture && (catalog.fullscreen ?? !windowed);
   win = new BrowserWindow({
-    width: capture ? 1920 : 1600,
-    height: capture ? 1080 : 900,
+    // CAPTURE_PORTRAIT=1: capturas em retrato (1080×1920) para conferir o layout estreito
+    width: capture ? (process.env.CAPTURE_PORTRAIT ? 1080 : 1920) : 1600,
+    height: capture ? (process.env.CAPTURE_PORTRAIT ? 1920 : 1080) : 900,
     useContentSize: true,
     fullscreen,
     frame: !capture,

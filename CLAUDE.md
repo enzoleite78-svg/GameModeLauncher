@@ -26,7 +26,7 @@ npm run dev        # janela 1600x900
 npm run dev:full   # tela cheia
 npm run build      # dist/
 npx tsc -p .       # typecheck
-npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,library,game,retro,move-down-right)
+npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,library,game,retro,move-down-right; CAPTURE_PORTRAIT=1 = 1080×1920)
 ```
 
 ## Estrutura
@@ -40,16 +40,23 @@ npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,lib
 - `src/main/captures.ts` — F11 global só com jogo confirmado rodando (`armCapture`/`disarmCapture` em index.ts), PNG em `Imagens/Launcher/<jogo>/` (pasta-base nas Configurações), toast sem foco, miniaturas em `userData/capthumbs`, exclusão para a Lixeira.
 - `src/main/avatar.ts`, `soundPacks.ts` — arquivos do usuário pelo diálogo nativo, limite de tamanho, bytes mágicos e cópia para `userData/avatar` e `userData/sounds`.
 - `src/main/detailsView.ts` — aba Detalhes: `WebContentsView` com partição `persist:details`, sem Node/preload, permissões e downloads negados, só a mesma origem; o launcher mantém o foco.
+- `src/shared/retro.ts` — modo Retrô: `SYSTEMS` (26 prateleiras, `ports` por último), presets de emuladores e cores do RetroArch, tipos (`RetroGame`, `Emulator`, `RetroData`...) e validadores; argumentos como lista (`{rom}` exatamente uma vez, `{core}` só no RetroArch); filtros de .exe dos ports.
+- `src/main/retro.ts` (`RetroService`: estados dos consoles, pastas, emuladores, "Detectar" por token, ficha: favorito/ocultar/abrir pasta, capa `gameimg://retro/<id>/cover`), `retroScan.ts` (scanner incremental + fs.watch; agrupa .cue/.m3u/.gdi/"Disc N"; nunca executa, move ou apaga), `retroLaunch.ts` (spawn sem shell, sessão, F11 retrô), `retroModels.ts` (.glb do usuário em `userData/modelos`, `gameimg://model/<id>[/controle]`), `retroPorts.ts` (busca de .exe sem executar + revisão obrigatória). A interface manda só ids/tokens, nunca caminhos.
 - `src/preload/index.ts` — expõe `window.api` (tipos em `src/shared/types.ts`). Validação compartilhada em `src/shared/`: `preferences`, `collections`, `organization`, `artwork`, `backlog`, `userData`, `settings` (preferências da v0.4: acessibilidade, fluidez, OLED, áudio, haptics, site da aba Detalhes).
 - `src/renderer/lib/nav.ts` — navegação espacial (`data-nav`, `data-nav-group`, `data-nav-key`, `data-nav-default`, `data-nav-layer`, `data-nav-up/down/left/right`), memória por tela (`enterScreen()`), `registerGridMove` para grades virtualizadas.
 - `src/renderer/lib/input.ts` — gamepad, teclado e mouse → ações; **ignora entrada quando a janela não tem foco**.
-- `src/renderer/lib/` — `settings.ts` (preferências, só mudam após gravar), `appearance.ts` (aplica no <html>: texto, contraste, movimento, fluidez, jogo rodando, OLED, pixel shift), `haptics.ts`, `avatar.ts`, `sound.ts` (packs), `color.ts`, `store.ts` (favoritos/progresso via catálogo, só muda após gravação confirmada), `format.ts`, `roulette.ts`, `homeMotion.ts` (Ken Burns), `organization.ts`.
-- `src/renderer/screens/` — `Home` (seções configuráveis, coleções fixadas, roleta), `Library` (grade virtualizada, layouts, filtros, Coleções/Franquias/Ocultos), `GamePage` (trailer, conquistas, progresso, coleções, organizar, arte, notas, histórico, guias), `Setup` (onboarding e Configurações), `Details` (aba do site), `Retro` (prévia).
+- `src/renderer/lib/` — `settings.ts` (preferências, só mudam após gravar), `appearance.ts` (aplica no <html>: texto, contraste, movimento, fluidez, jogo rodando, OLED, pixel shift), `haptics.ts`, `avatar.ts`, `sound.ts` (packs), `color.ts`, `store.ts` (favoritos/progresso via catálogo, só muda após gravação confirmada), `format.ts`, `roulette.ts`, `homeMotion.ts` (Ken Burns), `organization.ts`, `retro.ts` (estado retrô + `useRetro`), `museum.ts` (carrega o Museu, `#museum` fora do React, estilos das caixas, pré-carga dos .glb).
+- `src/renderer/screens/` — `Home` (seções configuráveis, coleções fixadas, roleta), `Library` (grade virtualizada, layouts, filtros, Coleções/Franquias/Ocultos), `GamePage` (trailer, conquistas, progresso, coleções, organizar, arte, notas, histórico, guias), `Setup` (onboarding e Configurações), `Details` (aba do site), `Retro` (estante do Museu, ficha do jogo, lista simples sem WebGL), `RetroSetup` ("Consoles, Emuladores e Jogos": pastas, emuladores, modelos 3D, Ports e Recomps).
 - `src/renderer/components/` — `Header`, `ui.tsx`, `Modal`, `Achievements`, `Trailer`, `Folders`, `Organization`, `ArtPicker`, `PersonalPanel`, `Roulette`, `Gallery` (capturas), `AvatarPicker`, `ProfilePanel`, `SettingRows`, `Rest` (escurecer/descanso).
-- `retro3d/` — consoles e controles 3D procedurais (`consoleModels.js`) e galeria (`gallery.html`) para a v0.5; `.glb` do usuário em `retro3d/modelos/` nunca vão para o Git.
+- `src/renderer/public/museum/` — **a cópia que o app usa** do Museu do BoxShelf (GPL-3.0, com LICENSE) + `consoleModels.js`, carregada como scripts globais (`window.Museum`, `window.ConsoleModels`). Alterações nossas no museum.js são marcadas "Launcher (alteração)".
+- `retro3d/` — protótipo: `museu/` (estante de referência), `consoleModels.js` (consoles e controles 3D procedurais) e `gallery.html`. Ao mudar o protótipo, copie de novo para `public/museum/`. `.glb` em `retro3d/modelos/` nunca vão para o Git.
 - `tests/` — `node --test --test-concurrency=1 tests/*.cjs` (tudo, inclusive interface; em paralelo os testes de interface disputam a instância única); após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
 
-## Estado atual (v0.4 — concluída)
+## Estado atual (v0.5 — concluída)
+Pronto: modo Retrô base — configuração de consoles/emuladores (presets, "Detectar", argumentos, pasta de trabalho), scanner incremental com monitoramento de pastas, lançamento pelo emulador com sessão e F11, estante do Museu com ficha do jogo (jogar, abrir com, favorito, abrir pasta, ocultar), lista simples sem WebGL, modelos .glb do usuário e Ports/Recomps com revisão obrigatória.
+**Teste físico pendente:** emuladores reais (e RetroArch com cores), foco ao fechar um emulador em tela cheia, fs.watch em disco externo/rede, estante com centenas de jogos (desempenho), .glb reais, analógico direito girando a caixa, ports reais; estante em retrato (a caixa na mão sai cortada à direita — layout do Museu supõe paisagem).
+
+## Estado anterior (v0.4 — concluída)
 Pronto: tudo da v0.3 mais capturas no F11 com galeria, avatar próprio e painel de perfil, aba Detalhes, acessibilidade (texto, contraste, movimento, repetição), perfis de fluidez com pausa durante o jogo, escurecer/modo descanso/pixel shift, volume, sound packs (3 próprios + do usuário) e vibração do controle.
 **Teste físico pendente** (usuário fora de casa): controle real, JOGAR → fechar jogo → foco volta ao launcher, histórico da partida, tela cheia real, sons, chaves reais da Steam e da SteamGridDB; F11 durante um jogo real (toast, captura preta em tela cheia exclusiva), vibração no controle, diálogos de avatar e sound pack, um site real na aba Detalhes.
 

@@ -39,15 +39,16 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Acessibilidade, movimento reduzido, perfis de fluidez e proteção OLED (4.22).
 - Sound Packs e haptics opcionais (3).
 
-## v0.5 — Retrô base (Fase 5, antecipada)
+## ✅ v0.5 — Retrô base (Fase 5, antecipada) — código concluído; teste físico pendente
 - Configurações "Consoles, Emuladores e Jogos": várias pastas por console e emulador padrão/alternativo, com os estados Não configurado / Configurado / Caminho não encontrado / Pronto (4.17).
 - Scanner inicial e incremental, monitoramento de pastas e "Escanear agora" (4.17).
 - Estante estilo BoxShelf com caixas no plástico e área própria por console (identidade por console) (4.17).
-- **Estante = o Museu do BoxShelf adaptado** (`renderer/museum.js`, three.js, GPL-3.0, com crédito): estante de madeira com uma prateleira por console, jogos de lombada, placa com nome e contagem, zoom na prateleira, caixa que sai e vira de frente com a ficha do jogo.
+- **Estante = o Museu do BoxShelf adaptado** (`src/renderer/public/museum/`, three.js, GPL-3.0, com crédito): estante de madeira com uma prateleira por console, jogos de lombada, placa com nome e contagem, zoom na prateleira, caixa que sai e vira de frente com a ficha do jogo.
 - **Consoles 3D próprios** no lugar do console genérico do Museu: `retro3d/consoleModels.js` (26 modelos procedurais sem logos — PS1 ao PS5, PSP, Vita, Xbox ao Series X/S, NES ao Switch 2, Game Boy ao 3DS) e 19 controles. Galeria de conferência em `retro3d/gallery.html`.
-- **Modelos .glb do usuário** têm prioridade sobre os procedurais (`ConsoleModels.loadGLB`: ajusta ao tamanho real, apoia na base, `girar`/`escala` por `<id>.json`). No launcher, a pasta será `userData/modelos/` (`<id>.glb`, `<id>-controle.glb`, `<id>.json`), com tela nas Configurações para importar. Esses arquivos nunca vão para o repositório (podem ter logos).
+- **Modelos .glb do usuário** têm prioridade sobre os procedurais (`ConsoleModels.loadGLB`: ajusta ao tamanho real, apoia na base, `girar`/`escala` por `<id>.json`). No launcher, a pasta é `userData/modelos/` (`<id>.glb`, `<id>-controle.glb`, `<id>.json`), com importar/girar/remover no detalhe de cada console. Esses arquivos nunca vão para o repositório (podem ter logos).
 - Lançamento via emulador com retorno ao launcher.
-- Ports e Recomps: seção própria, sempre no Retrô, nunca no PC (4.17).
+- Ports e Recomps: seção própria, sempre no Retrô, nunca no PC (4.17), com revisão obrigatória dos .exe encontrados.
+- Ficou para a v0.6: botão "ver recém-adicionados" no aviso do scanner, galeria das capturas retrô e escolher o emulador por jogo na ficha (o canal `retro:gameEmulator` já existe).
 
 ## v0.6 — Retrô completo (Fase 5)
 - Artes completas: capa, contracapa, lombada, cartucho/disco e caixa 3D; visualizador e edição manual (4.17).
