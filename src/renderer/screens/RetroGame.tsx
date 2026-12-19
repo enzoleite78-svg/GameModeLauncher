@@ -10,7 +10,7 @@ import { catalogReadOnly } from '../lib/store';
 
 const tabs = ['Mídias', 'Detalhes', 'Conquistas', 'Saves', 'Opções'] as const;
 type Tab = typeof tabs[number];
-const pendingTabs = { Mídias: 2, Conquistas: 7, Saves: 6 };
+const pendingTabs = { Mídias: 2, Conquistas: 5, Saves: 4 }; // etapas do PLAN.md v0.6 (reagrupado)
 const fields = Object.keys(META_FIELDS) as MetaField[];
 
 // Camada própria de navegação. A estante segue montada com a caixa que abriu a página.
