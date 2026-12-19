@@ -7,7 +7,7 @@ import './styles.css';
 declare global {
   interface Window {
     api: LauncherApi;
-    __debug?: { go(step: string): void };
+    __debug?: { go(step: string): void; settings(patch: Partial<import('../shared/settings').Settings>): Promise<unknown> };
   }
 }
 

@@ -20,12 +20,15 @@ import { Setup, type Panel } from './screens/Setup';
 import { Retro } from './screens/Retro';
 import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
+import { initSettings, updateSettings, useSettings } from './lib/settings';
+import type { Settings } from '../shared/settings';
+import { Details } from './screens/Details';
 
-type Route = { name: 'home' } | { name: 'library' } | { name: 'game'; id: string }
+type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'game'; id: string }
   | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
 
 /** Sequência percorrida com LB/RB: abas do PC e depois o ambiente Retrô. */
-const CYCLE = ['home', 'library', 'retro'] as const;
+const CYCLE = ['home', 'library', 'details', 'retro'] as const;
 
 const api = window.api;
 
@@ -36,6 +39,7 @@ export function App() {
   const [sections, setSections] = useState<HomeSection[]>(defaultSections);
   const [avatar, setAvatar] = useState<Avatar>('steam');
   const [profileOpen, setProfileOpen] = useState(false);
+  const settings = useSettings();
   const [mode, setModeState] = useState<Mode>('pc');
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
@@ -123,6 +127,7 @@ export function App() {
       setArtwork(saved.artwork);
       setOrganization(saved.organization);
       setData(saved.collections);
+      initSettings(saved.settings);
       setAvatarVersion(saved.customAvatar);
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
@@ -176,6 +181,8 @@ export function App() {
     [setMode],
   );
 
+  const exitDetails = useCallback(() => { sfx.back(); setStack([{ name: 'home' }]); }, []);
+
   const openGame = useCallback((g: Game) => setStack((s) => [...s, { name: 'game', id: g.id }]), []);
 
   const play = useCallback(
@@ -216,7 +223,8 @@ export function App() {
   const cycle = useCallback(
     (delta: number) => {
       const { mode, stack } = st.current;
-      const cur = mode === 'retro' ? 'retro' : stack.some(r => r.name === 'library' || r.name === 'folder') ? 'library' : 'home';
+      const cur = mode === 'retro' ? 'retro' : stack.some(r => r.name === 'library' || r.name === 'folder') ? 'library'
+        : stack[0].name === 'details' ? 'details' : 'home';
       const i = CYCLE.indexOf(cur as (typeof CYCLE)[number]);
       const next = CYCLE[Math.min(CYCLE.length - 1, Math.max(0, i + delta))];
       if (next === cur && stack.length === 1) return;
@@ -273,10 +281,11 @@ export function App() {
   // ---- Gancho de verificação (capturas automáticas) ----
   useEffect(() => {
     window.__debug = {
+      settings: (patch: Partial<Settings>) => updateSettings(patch),
       go(step: string) {
         const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
-        if (['home', 'home-move', 'library', 'game', 'retro'].includes(step)) setPanel(null);
+        if (['home', 'home-move', 'library', 'details', 'game', 'retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
         if (['home-wheel', 'wheel-installed', 'wheel-never', 'wheel-draw', 'wheel-open', 'wheel-close'].includes(step)) {
           const button = document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`);
@@ -289,6 +298,7 @@ export function App() {
           move('right');
         }
         if (step === 'library') setTab('library');
+        if (step === 'details') setTab('details');
         if (step === 'folders') {
           setPanel(null);
           setMode('pc');
@@ -343,7 +353,7 @@ export function App() {
   );
 
   const current = route.name === 'game' ? all.find((g) => g.id === route.id) : null;
-  const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : 'library';
+  const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : route.name === 'details' ? 'details' : 'library';
 
   let screen;
   let hints: [Action, string][];
@@ -354,6 +364,9 @@ export function App() {
       ['lb', 'Abas'],
       ['select', 'Modo PC'],
     ];
+  } else if (route.name === 'details') {
+    screen = <Details covered={profileOpen || !!launching} onSettings={() => setPanel('settings')} exit={exitDetails} />;
+    hints = settings.detailsURL ? [['lb', 'Página anterior'], ['rb', 'Avançar'], ['back', 'Sair']] : [['accept', 'Selecionar'], ['lb', 'Abas']];
   } else if (route.name === 'folders') {
     screen = <FolderList open={openFolder} back={goBack} />;
     hints = [['accept', 'Selecionar'], ['back', 'Voltar']];

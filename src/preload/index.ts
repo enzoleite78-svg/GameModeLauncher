@@ -1,7 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { GameState, LauncherApi, LibraryPayload } from '../shared/types';
+import type { DetailsState, GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
+  showDetails: rect => ipcRenderer.invoke('details:show', rect),
+  hideDetails: () => ipcRenderer.invoke('details:hide'),
+  detailsCommand: (cmd, amount) => ipcRenderer.invoke('details:command', cmd, amount),
+  onDetailsState(cb) {
+    const h = (_: unknown, s: DetailsState) => cb(s);
+    ipcRenderer.on('details:state', h);
+    return () => ipcRenderer.removeListener('details:state', h);
+  },
+  onDetailsExit(cb) {
+    const h = () => cb();
+    ipcRenderer.on('details:exit', h);
+    return () => ipcRenderer.removeListener('details:exit', h);
+  },
   importAvatar: () => ipcRenderer.invoke('avatar:import'),
   saveAvatar: avatar => ipcRenderer.invoke('avatar:save', avatar),
   recentGames: () => ipcRenderer.invoke('profile:recent'),

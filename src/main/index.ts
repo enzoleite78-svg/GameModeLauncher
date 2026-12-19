@@ -5,6 +5,7 @@ import { validCaptureStep, captureLibrary, captureGridSource } from './captureLi
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
 import { Captures } from './captures';
 import { AvatarStore } from './avatar';
+import { DetailsView, validRect } from './detailsView';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -410,6 +411,15 @@ async function start() {
     if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0) throw new Error('Jogo inválido.');
     return id;
   };
+  const detailsView = new DetailsView(() => win, s => win?.webContents.send('details:state', s));
+  handle('details:show', (_, rect) => {
+    const url = catalog.settings.detailsURL;
+    if (!url || !validRect(rect) || captureDir) return false;
+    detailsView.show(url, rect);
+    return true;
+  });
+  handle('details:hide', () => detailsView.hide());
+  handle('details:command', (_, cmd, amount) => detailsView.command(cmd, amount));
   handle('avatar:import', async () => {
     if (!win || captureDir) throw new Error('Indisponível.');
     return avatars.import(win);
@@ -438,7 +448,12 @@ async function start() {
     return null;
   });
   handle('captures:base', () => captures.base());
-  handle('settings:save', (_, patch, migrate) => catalog.saveSettings(patch, migrate === true));
+  handle('settings:save', async (_, patch, migrate) => {
+    const before = catalog.settings.detailsURL;
+    const saved = await catalog.saveSettings(patch, migrate === true);
+    if (saved.detailsURL !== before) detailsView.reset();
+    return saved;
+  });
   handle('game:trailer', (_, id) => details.trailer(id));
   handle('catalog:get', () => {
     const snapshot = catalog.snapshot();

@@ -96,7 +96,14 @@ export type AchievementResult =
 
 export interface CaptureItem { file: string; time: number }
 
+export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
+
 export interface LauncherApi {
+  showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
+  hideDetails(): Promise<void>;
+  detailsCommand(cmd: 'back' | 'forward' | 'reload' | 'scroll', amount?: number): Promise<void>;
+  onDetailsState(cb: (s: DetailsState) => void): () => void;
+  onDetailsExit(cb: () => void): () => void;
   importAvatar(): Promise<string | null>;
   saveAvatar(avatar: Avatar): Promise<void>;
   recentGames(): Promise<RecentGame[]>;

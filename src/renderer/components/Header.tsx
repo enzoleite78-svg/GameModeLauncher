@@ -5,7 +5,7 @@ import { Clock, hoverFocus, useDevice } from './ui';
 import { useAvatarVersion } from '../lib/avatar';
 
 export type Mode = 'pc' | 'retro';
-export type Tab = 'home' | 'library';
+export type Tab = 'home' | 'library' | 'details';
 
 const PAD_LABEL: Record<string, string> = {
   xbox: 'Controle Xbox',
@@ -105,6 +105,7 @@ export function Header({
               [
                 ['home', 'Início'],
                 ['library', 'Biblioteca'],
+                ['details', 'Detalhes'],
               ] as [Tab, string][]
             ).map(([t, label]) => (
               <button
@@ -112,7 +113,7 @@ export function Header({
                 data-nav
                 data-nav-group="topnav"
                 data-nav-key={`tab-${t}`}
-                data-nav-right={t === 'home' ? 'tab-library' : 'tab-settings'}
+                data-nav-right={t === 'home' ? 'tab-library' : t === 'library' ? 'tab-details' : 'tab-settings'}
                 className={`tab${tab === t ? ' active' : ''}`}
                 onClick={() => onTab(t)}
                 onMouseEnter={hoverFocus}
@@ -136,7 +137,7 @@ export function Header({
           </span>
         )}
         <button className="settings-link" data-nav data-nav-key="tab-settings" data-nav-group="topnav"
-          data-nav-left={mode === 'pc' ? 'tab-library' : 'mode-retro'}
+          data-nav-left={mode === 'pc' ? 'tab-details' : 'mode-retro'}
           aria-label="Configurações" title="Configurações" onClick={onSettings} onMouseEnter={hoverFocus}>
           <svg width="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <circle cx="12" cy="12" r="7.5" strokeWidth="4" strokeDasharray="3.2 2.69" />

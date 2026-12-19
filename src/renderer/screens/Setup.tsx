@@ -7,6 +7,9 @@ import { hoverFocus, type ToastMsg } from '../components/ui';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
 import { sfx } from '../lib/sound';
+import { updateSettings, useSettings } from '../lib/settings';
+import { detailsURL } from '../../shared/settings';
+import { Modal, TextPad } from '../components/Modal';
 
 const steps = ['avatar', 'accounts', 'play'] as const;
 const titles = { avatar: 'Avatar', accounts: 'Contas', play: 'Jogar', settings: 'Configurações' };
@@ -194,6 +197,48 @@ function HomePreferences({ motion, changeMotion, sections, changeSections, toast
   );
 }
 
+function DetailsSetting({ toast }: Pick<Props, 'toast'>) {
+  const { detailsURL: saved } = useSettings();
+  const [text, setText] = useState(saved ?? '');
+  const [pad, setPad] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(value: string | null) {
+    if (busy) return;
+    const url = value === null ? null : detailsURL(value);
+    if (value !== null && !url) { setError('Use um endereço completo começando com https://'); return; }
+    setBusy(true);
+    setError('');
+    try {
+      await updateSettings({ detailsURL: url });
+      setText(url ?? '');
+      toast(url ? 'Site da aba Detalhes salvo.' : 'Site da aba Detalhes removido.', 'ok');
+    } catch {
+      setError('Não foi possível salvar o endereço.');
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className="key-box glass details-setting">
+      <div className="setup-line"><strong>Site da aba Detalhes</strong><span>{saved ? new URL(saved).host : 'Nenhum'}</span></div>
+      <p>Só endereços https://. Links para outros sites abrem no navegador.</p>
+      <div className="setup-line">
+        <input disabled={catalogReadOnly} data-nav data-nav-key="details-url" type="url" value={text} spellCheck={false} autoComplete="off"
+          placeholder="https://" aria-label="Endereço do site" onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); void save(text); } }} />
+        <button disabled={catalogReadOnly} data-nav data-nav-key="details-type" onMouseEnter={hoverFocus} onClick={() => setPad(true)}>Digitar</button>
+        <button disabled={catalogReadOnly} data-nav data-nav-key="details-save" onMouseEnter={hoverFocus} onClick={() => save(text)}>{busy ? 'Salvando…' : 'Salvar'}</button>
+        {saved && <button disabled={catalogReadOnly} data-nav data-nav-key="details-clear" onMouseEnter={hoverFocus} onClick={() => save(null)}>Remover</button>}
+      </div>
+      {error && <div role="alert">{error}</div>}
+      {pad && <Modal initial="key-0" close={() => { setPad(false); focusByKey('details-save', false); }}>
+        <h2 id="folder-title">Endereço do site</h2>
+        <TextPad pad="url" value={text} change={v => { if (v.length <= 2048) setText(v); }}
+          cancel={() => { setPad(false); focusByKey('details-save', false); }} />
+      </Modal>}
+    </div>
+  );
+}
+
 function CaptureFolder({ toast }: Pick<Props, 'toast'>) {
   const [base, setBase] = useState<string>();
   const [custom, setCustom] = useState(false);
@@ -303,7 +348,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
           </div>
         </div>}
         {panel === 'avatar' && <AvatarPicker value={avatar} choose={choose} profile={library.profile} down="continue" toast={toast} />}
-        {settings && <div className="api-keys"><ApiKey toast={toast} /><ApiKey grid toast={toast} /></div>}
+        {settings && <div className="api-keys"><ApiKey toast={toast} /><ApiKey grid toast={toast} /><DetailsSetting toast={toast} /></div>}
         {panel === 'accounts' && <ApiKey toast={toast} next={() => go('play')} />}
         {panel === 'play' && <div className="ready-profile">
           <div className="avatar"><AvatarImage avatar={avatar} profile={library.profile} /></div>
