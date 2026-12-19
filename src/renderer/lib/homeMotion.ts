@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { gamePlaying, onAppearance, reducedMotion } from './appearance';
 
 export function useHomeMotion(hero: string | undefined, paused: boolean) {
   const [idle, setIdle] = useState(false);
@@ -11,7 +12,7 @@ export function useHomeMotion(hero: string | undefined, paused: boolean) {
       clearTimeout(timer);
       setIdle(false);
       const focused = document.activeElement;
-      if (reduced.matches || document.hidden || !document.hasFocus() || !focused?.closest('.home')) return;
+      if (reduced.matches || reducedMotion() || gamePlaying() || document.hidden || !document.hasFocus() || !focused?.closest('.home')) return;
       timer = window.setTimeout(() => {
         if (document.activeElement === focused && document.hasFocus()) setIdle(true);
       }, 2000);
@@ -23,6 +24,7 @@ export function useHomeMotion(hero: string | undefined, paused: boolean) {
     window.addEventListener('focus', reset);
     window.addEventListener('blur', reset);
     reduced.addEventListener('change', reset);
+    const off = onAppearance(reset);
     return () => {
       clearTimeout(timer);
       document.removeEventListener('focusin', reset);
@@ -31,6 +33,7 @@ export function useHomeMotion(hero: string | undefined, paused: boolean) {
       window.removeEventListener('focus', reset);
       window.removeEventListener('blur', reset);
       reduced.removeEventListener('change', reset);
+      off();
     };
   }, [hero, paused]);
   return idle && !paused;

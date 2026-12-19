@@ -112,8 +112,13 @@ const BUTTONS: [number, Action][] = [
   [4, 'lb'], [5, 'rb'], [8, 'select'], [9, 'start'],
 ];
 const DIRS: Action[] = ['up', 'down', 'left', 'right'];
-const REPEAT_DELAY = 360;
-const REPEAT_RATE = 85;
+let REPEAT_DELAY = 360;
+let REPEAT_RATE = 85;
+
+/** Velocidade de repetição do direcional (Acessibilidade). */
+export function setRepeat(speed: 'slow' | 'normal' | 'fast') {
+  [REPEAT_DELAY, REPEAT_RATE] = speed === 'slow' ? [520, 150] : speed === 'fast' ? [260, 55] : [360, 85];
+}
 
 const prevButtons = new Map<string, boolean>();
 const dirHeld = new Map<Action, number>(); // ação -> próximo disparo (ms)

@@ -8,7 +8,8 @@ import { enterScreen, focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
 import { sfx } from '../lib/sound';
 import { updateSettings, useSettings } from '../lib/settings';
-import { detailsURL } from '../../shared/settings';
+import { detailsURL, options } from '../../shared/settings';
+import { Cycle, Toggle } from '../components/SettingRows';
 import { Modal, TextPad } from '../components/Modal';
 
 const steps = ['avatar', 'accounts', 'play'] as const;
@@ -95,8 +96,6 @@ function ApiKey({ toast, next, grid = false }: Pick<Props, 'toast'> & { next?: (
 }
 
 function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update' | 'toast'>) {
-  const [autoplay, setAutoplay] = useState(() => localStorage.getItem('trailer-autoplay') !== 'off');
-  const [sound, setSound] = useState(sfx.enabled);
   const [full, setFull] = useState(false);
   const [scanning, setScanning] = useState(false);
   useEffect(() => {
@@ -121,22 +120,13 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
 
   return (
     <div className="preferences">
-      <button data-nav data-nav-key="sounds" className="setup-line" role="switch" aria-checked={sound}
-        onMouseEnter={hoverFocus} onClick={() => { sfx.setEnabled(!sound); setSound(!sound); }}>
-        Sons da interface <i />
-      </button>
+      <Toggle k="sound" label="Sons da interface" toast={toast} />
       <button data-nav disabled={catalogReadOnly} data-nav-key="fullscreen" className="setup-line" role="switch" aria-checked={full}
         onMouseEnter={hoverFocus} onClick={() => void window.api.toggleFullscreen(true).then(setFull)
           .catch(() => toast('Não foi possível alternar a tela cheia.', 'warn'))}>
         Tela cheia <i />
       </button>
-      <button data-nav data-nav-key="autoplay" className="setup-line" role="switch" aria-checked={autoplay}
-        onMouseEnter={hoverFocus} onClick={() => {
-          localStorage.setItem('trailer-autoplay', autoplay ? 'off' : 'on');
-          setAutoplay(!autoplay);
-        }}>
-        Reproduzir trailers automaticamente <i />
-      </button>
+      <Toggle k="trailerAutoplay" label="Reproduzir trailers automaticamente" toast={toast} />
       <button data-nav data-nav-key="rescan" data-nav-down="cache-clear" className="setup-line"
         onMouseEnter={hoverFocus} onClick={scan}>
         {scanning ? 'Procurando jogos…' : 'Reescanear biblioteca'}
@@ -239,6 +229,22 @@ function DetailsSetting({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
+function Accessibility({ toast }: Pick<Props, 'toast'>) {
+  return (
+    <div className="preferences">
+      <h2>Acessibilidade e fluidez</h2>
+      <Cycle k="textScale" label="Tamanho do texto" values={options.textScale} names={{ 100: '100%', 115: '115%', 130: '130%' }} toast={toast} />
+      <Toggle k="contrast" label="Alto contraste" toast={toast} />
+      <Toggle k="reduceMotion" label="Reduzir movimento" toast={toast} />
+      <Cycle k="repeat" label="Repetição do direcional" values={options.repeat} names={{ slow: 'Lenta', normal: 'Normal', fast: 'Rápida' }} toast={toast} />
+      <Cycle k="fluidity" label="Perfil de fluidez" values={options.fluidity}
+        names={{ eco: 'Econômico', balanced: 'Equilibrado', performance: 'Desempenho' }} toast={toast} />
+      <p className="setting-note">Econômico desliga vidro, brilho, trailers automáticos e animações. Desempenho pré-carrega mais capas.
+        Com um jogo aberto, o launcher pausa trailers e animações.</p>
+    </div>
+  );
+}
+
 function CaptureFolder({ toast }: Pick<Props, 'toast'>) {
   const [base, setBase] = useState<string>();
   const [custom, setCustom] = useState(false);
@@ -307,7 +313,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
   const [finishing, setFinishing] = useState(false);
   const step = settings ? -1 : steps.indexOf(panel);
   useLayoutEffect(() => {
-    enterScreen(panel, settings ? 'sounds' : panel === 'avatar' ? `pick-${avatar}` : 'continue');
+    enterScreen(panel, settings ? 'set-sound' : panel === 'avatar' ? `pick-${avatar}` : 'continue');
   }, [panel]);
 
   async function finish() {
@@ -338,6 +344,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <CacheSettings toast={toast} />
             <CaptureFolder toast={toast} />
           </div>
+          <Accessibility toast={toast} />
           <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
           <div className="settings-avatar">
             <h2>Avatar</h2>

@@ -21,6 +21,7 @@ import { Retro } from './screens/Retro';
 import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
 import { initSettings, updateSettings, useSettings } from './lib/settings';
+import { setPlaying } from './lib/appearance';
 import type { Settings } from '../shared/settings';
 import { Details } from './screens/Details';
 
@@ -99,6 +100,7 @@ export function App() {
   const openFolder = (id: string) => setStack(s => [...s, { name: 'folder', id }]);
   const runningId = game?.phase === 'running' ? game.appId : 0;
   const runningGame = games.find((g) => g.appId === runningId) ?? null;
+  useEffect(() => setPlaying(runningId !== 0), [runningId]);
 
   // refs para os tratadores registrados uma vez só
   const st = useRef({ mode, stack, launching, games });
@@ -128,6 +130,12 @@ export function App() {
       setOrganization(saved.organization);
       setData(saved.collections);
       initSettings(saved.settings);
+      // Preferências antigas do localStorage vão para o catálogo uma única vez.
+      const sound = localStorage.getItem('ui-sound'), autoplay = localStorage.getItem('trailer-autoplay');
+      if (!saved.readOnly && (sound !== null || autoplay !== null)) {
+        void updateSettings({ ...(sound !== null && { sound: sound !== 'off' }), ...(autoplay !== null && { trailerAutoplay: autoplay !== 'off' }) }, true)
+          .then(() => { localStorage.removeItem('ui-sound'); localStorage.removeItem('trailer-autoplay'); }).catch(() => {});
+      }
       setAvatarVersion(saved.customAvatar);
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
@@ -282,6 +290,7 @@ export function App() {
   useEffect(() => {
     window.__debug = {
       settings: (patch: Partial<Settings>) => updateSettings(patch),
+      playing: (on: boolean) => setPlaying(on),
       go(step: string) {
         const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);

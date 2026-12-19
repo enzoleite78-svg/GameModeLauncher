@@ -3,7 +3,9 @@
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
-let enabled = localStorage.getItem('ui-sound') !== 'off';
+import { getSettings } from './settings';
+
+const on = () => getSettings().sound;
 
 function audio() {
   if (!ctx) {
@@ -36,42 +38,38 @@ let lastMove = 0;
 
 export const sfx = {
   move() {
-    if (!enabled) return;
+    if (!on()) return;
     const now = performance.now();
     if (now - lastMove < 45) return; // evita "metralhadora" ao segurar
     lastMove = now;
     blip(2100, 0.035, 'triangle', 0.35);
   },
   accept() {
-    if (!enabled) return;
+    if (!on()) return;
     blip(880, 0.06, 'sine', 0.5);
     blip(1320, 0.08, 'sine', 0.45, 0.045);
   },
   back() {
-    if (!enabled) return;
+    if (!on()) return;
     blip(700, 0.07, 'sine', 0.45, 0, 420);
   },
   tab() {
-    if (!enabled) return;
+    if (!on()) return;
     blip(1500, 0.045, 'square', 0.12);
     blip(1900, 0.04, 'triangle', 0.3, 0.03);
   },
   launch() {
-    if (!enabled) return;
+    if (!on()) return;
     [523, 659, 784, 1047].forEach((f, i) => blip(f, 0.32, 'sine', 0.32, i * 0.06));
   },
   mode() {
-    if (!enabled) return;
+    if (!on()) return;
     blip(300, 0.25, 'sine', 0.45, 0, 900);
     blip(1200, 0.12, 'triangle', 0.25, 0.12);
   },
   error() {
-    if (!enabled) return;
+    if (!on()) return;
     blip(220, 0.12, 'square', 0.15);
   },
-  get enabled() { return enabled; },
-  setEnabled(v: boolean) {
-    enabled = v;
-    localStorage.setItem('ui-sound', v ? 'on' : 'off');
-  },
+  get enabled() { return on(); },
 };

@@ -1,3 +1,4 @@
+import { overscan } from '../lib/appearance';
 import { catalogReadOnly } from '../lib/store';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
@@ -26,7 +27,6 @@ const SORTS: [Sort, string][] = [
 // Filtros e busca sobrevivem à troca de tela
 const preferences = new Map<string, { filter: Filter; sort: Sort; query: string }>();
 
-const OVERSCAN = 2;
 
 function useVirtualGrid(list: Game[], criteria: string, screen: string) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -66,8 +66,8 @@ function useVirtualGrid(list: Game[], criteria: string, screen: string) {
       const offset = Math.max(0, root.scrollTop - el!.offsetTop);
       const visible = row ?? Math.floor(offset / pitch);
       const count = Math.ceil(root.clientHeight / pitch) + 1;
-      const start = Math.max(0, Math.min(rows - 1, visible) - OVERSCAN);
-      const end = Math.min(rows, visible + count + OVERSCAN);
+      const start = Math.max(0, Math.min(rows - 1, visible) - overscan());
+      const end = Math.min(rows, visible + count + overscan());
       const signature = [start, end, visible, columns, pitch].join('/');
       if (previous === signature) return;
       previous = signature;

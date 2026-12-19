@@ -1791,3 +1791,23 @@ button.profile:focus { box-shadow: 0 0 0 .18rem var(--accent), 0 0 1.4rem #5ce4f
 .details-empty p { margin: 0; color: var(--muted); font-size: 1.2rem; max-width: 40rem; }
 .details-empty .btn-play { margin-top: 1rem; padding: 0 2rem; height: 3.6rem; }
 .details-setting .setup-line button { flex: none; }
+/* ---- Acessibilidade e fluidez (v0.4) ---- */
+:root { font-size: calc(clamp(11px, 0.84vw, 28px) * var(--text-scale, 1)); }
+html[data-contrast] {
+  --muted: #d3dae5;
+  --glass: rgba(20, 24, 32, .94);
+  --glass-strong: rgba(255, 255, 255, .2);
+  --glass-border: rgba(255, 255, 255, .55);
+}
+html[data-contrast] [data-nav]:focus { outline: .2rem solid #fff !important; outline-offset: .15rem; }
+html[data-contrast] .backdrop, html[data-contrast] .hero-bg { opacity: .35; }
+html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-motion='reduced'] *::after {
+  animation-duration: .001ms !important; animation-iteration-count: 1 !important;
+  transition-duration: .001ms !important; scroll-behavior: auto !important;
+}
+html[data-fluidity='eco'] *, html[data-fluidity='eco'] *::backdrop { backdrop-filter: none !important; }
+html[data-fluidity='eco'] .glass { background: rgba(18, 22, 30, .9); }
+html[data-fluidity='eco'] [data-nav]:focus { box-shadow: 0 0 0 .2rem var(--accent) !important; }
+html[data-playing] *, html[data-playing] *::before, html[data-playing] *::after { animation-play-state: paused !important; }
+.setup-line.cycle span { color: var(--accent); font-weight: 600; }
+.setting-note { color: var(--muted); font-size: 1rem; line-height: 1.5; margin: .4rem .2rem 1.6rem; }

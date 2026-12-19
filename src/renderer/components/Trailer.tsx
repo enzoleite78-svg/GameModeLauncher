@@ -4,11 +4,12 @@ import { img } from '../lib/format';
 import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { hoverFocus } from './ui';
+import { onAppearance, gamePlaying, trailerAutoplay } from '../lib/appearance';
 
 export function Trailer({ game }: { game: Game }) {
   const video = useRef<HTMLVideoElement>(null);
   const [src, setSrc] = useState<string | null>(null);
-  const [autoplay] = useState(() => localStorage.getItem('trailer-autoplay') !== 'off');
+  const [autoplay] = useState(() => trailerAutoplay());
   const [muted, setMuted] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -20,6 +21,9 @@ export function Trailer({ game }: { game: Game }) {
     }).catch(() => {});
     return () => { active = false; };
   }, [game.appId]);
+
+  // Jogo rodando: pausar o trailer até voltar.
+  useEffect(() => onAppearance(() => { if (gamePlaying()) video.current?.pause(); }), []);
 
   // A Gamepad API não garante o gesto exigido por requestFullscreen().
   useEffect(() => {
