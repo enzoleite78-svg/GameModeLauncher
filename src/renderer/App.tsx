@@ -385,10 +385,13 @@ export function App() {
         if (step.startsWith('retro-setup-')) setTimeout(() => document.querySelector<HTMLElement>(`[data-nav-key="rs-sys-${step.slice(12)}"]`)?.focus(), 50);
         // Estante: teclas como o usuário apertaria (o Retro.tsx repassa para o Museu).
         // Passos de captura usam os mesmos botões e eventos do fluxo normal.
-        if (['sheet-details', 'rg-tab-0', 'rg-media-manual', 'rg-media-captures', 'retro-manual-open', 'art-view-front', 'capture-0', 'retro-notice', 'rg-tab-2', 'rg-tab-3', 'rg-tab-4', 'rg-edit-title', 'rg-edit-args', 'rg-keyboard', 'rg-save'].includes(step))
+        if (['sheet-details', 'rg-tab-0', 'rg-tab-1', 'rg-media-manual', 'rg-media-captures', 'retro-manual-open', 'art-view-front', 'capture-0', 'retro-notice', 'rg-tab-2', 'rg-tab-3', 'rg-tab-4', 'rg-edit-title', 'rg-edit-args', 'rg-keyboard', 'rg-save'].includes(step))
           document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-y': 'f', 'shelf-b': 'Escape' };
         if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
+        // Etapa 5: as capturas usam a aba e a configuração que o usuário pode abrir pelo controle.
+        if (step === 'ra-edit') document.querySelector<HTMLElement>('[data-nav-key="ra-edit"]')?.click();
+        if (step === 'ra-settings') document.querySelector<HTMLElement>('[data-nav-key="ra-edit"]')?.focus();
         // Etapa 4: scroll e diálogos usam os controles da tela, com dados do perfil de captura.
         if (step === 'rs-folders') document.querySelector<HTMLElement>('[data-nav-key="rs-folder-saves-choose"]')?.focus();
         if (['rs-bios', 'rs-shader', 'rg-shader', 'save-create'].includes(step))

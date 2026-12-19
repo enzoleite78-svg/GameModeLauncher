@@ -4,6 +4,7 @@ import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from '../components/Modal';
 import { Gallery } from '../components/Gallery';
 import { RetroManualPanel } from '../components/RetroManualPanel';
+import { RetroAchievementsPanel } from '../components/RetroAchievements';
 import { RetroSavesPanel } from '../components/RetroSaves';
 import { RetroShader } from '../components/RetroRuntime';
 import { RetroScraperGame } from '../components/RetroScraper';
@@ -133,9 +134,7 @@ export function RetroGamePage({ game, state, summary, close }: {
         {error && !editing && <p role="status">{error}</p>}
       </>}
       {tab === 'Saves' && <RetroSavesPanel id={game.id} />}
-      {tab === 'Conquistas' && <section className="glass panel">
-        <h2>{tab}</h2><p>Disponível a partir da etapa 5.</p>
-      </section>}
+      {tab === 'Conquistas' && <RetroAchievementsPanel game={game} retroarch={emulator?.preset === 'retroarch'} />}
       {editing && <FieldEditor key={editing} field={editing}
         initial={editing === 'args' ? joinArgs(profile?.args ?? emulator?.args ?? ['{rom}'])
           : String(editing === 'title' ? title : meta?.[editing] ?? '')}

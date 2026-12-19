@@ -41,6 +41,7 @@ interface Catalog {
   encryptedSteamKey?: string;
   encryptedGridKey?: string;
   encryptedScreenCredentials?: string;
+  encryptedRaCredentials?: string;
   selections?: Selections;
   backlogs?: Record<string, Backlog>;
   library: SavedLibrary | null;
@@ -66,6 +67,8 @@ async function read(file: string): Promise<Catalog | null> {
     if (data?.version !== 1 || (data.homeMotion !== undefined && typeof data.homeMotion !== 'boolean') ||
         (data.backlogs !== undefined && !validBacklogs(data.backlogs)) ||
         (data.selections !== undefined && !validSelections(data.selections)) ||
+        (data.encryptedRaCredentials !== undefined && (typeof data.encryptedRaCredentials !== 'string' ||
+          !/^[A-Za-z0-9+/]{8,2048}={0,2}$/.test(data.encryptedRaCredentials))) ||
         (data.encryptedScreenCredentials !== undefined && typeof data.encryptedScreenCredentials !== 'string') ||
         (data.encryptedGridKey !== undefined && typeof data.encryptedGridKey !== 'string') || (data.organization !== undefined && !validOrganization(data.organization)) ||
         (data.collections !== undefined && !validCollections(data.collections)) ||
@@ -368,6 +371,13 @@ export class CatalogStore {
   completeOnboarding(avatar: Avatar) {
     if (!['steam', 'planet', 'bolt', 'custom'].includes(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
     return this.update((current) => ({ ...current, avatar, onboardingDone: true }));
+  }
+
+  // O catálogo guarda a dupla do RetroAchievements já cifrada pelo processo principal.
+  get encryptedRaCredentials() { return this.data.encryptedRaCredentials; }
+
+  saveEncryptedRaCredentials(bytes: Buffer | null) {
+    return this.update(current => ({ ...current, encryptedRaCredentials: bytes?.toString('base64') }));
   }
 
   get encryptedScreenCredentials() { return this.data.encryptedScreenCredentials; }

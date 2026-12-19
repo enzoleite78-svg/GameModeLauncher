@@ -21,7 +21,9 @@ import { systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
-import { readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
+import { createHash } from 'node:crypto';
+import { RetroAchievements } from './retroAchievements';
+import { readRaCredentials, raUsernameMask, saveRaCredentials, readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
 import { GridArt } from './gridArt';
 import { GameDetails } from './details';
 import { CatalogStore } from './catalog';
@@ -326,8 +328,17 @@ function runCapture(dir: string) {
     await fs.mkdir(dir, { recursive: true });
     // Janela offscreen nunca recebe foco: emula para o :focus aparecer
     win!.webContents.debugger.attach('1.3');
-    await win!.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    const cdp = win!.webContents.debugger;
+    await cdp.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+    // O Windows limita o tamanho da janela à área do monitor. A área de captura usa a dimensão pedida mesmo assim.
+    const width = process.env.CAPTURE_PORTRAIT ? 1080 : 1920;
+    const height = process.env.CAPTURE_PORTRAIT ? 1920 : 1080;
+    await cdp.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await wait(4000);
+    // Carregar a biblioteca pode demorar. Espera a primeira tela antes de despachar o roteiro.
+    const hasScreen = () => win!.webContents.executeJavaScript("!!window.__debug?.go && !!document.querySelector('.app')");
+    for (let attempt = 0; attempt < 100 && !await hasScreen(); attempt++) await wait(200);
+    if (!await hasScreen()) { console.error('A interface não terminou de carregar para a captura.'); app.exit(1); return; }
     const steps = (process.env.CAPTURE_STEPS ?? 'home,home-move,library,game,retro').split(',');
     for (const step of steps) {
       if (!validCaptureStep(step)) {
@@ -352,8 +363,10 @@ function runCapture(dir: string) {
         console.log(`[capture] ${cards} cards da grade no DOM / ${simulated.library.games.length} jogos`);
       }
       console.log(`[capture] ${step}: ${before} -> ${after}`);
-      const img = await win!.webContents.capturePage();
-      await fs.writeFile(path.join(dir, `${step}.png`), img.toPNG());
+      const screenshot = await cdp.sendCommand('Page.captureScreenshot', {
+        format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 },
+      });
+      await fs.writeFile(path.join(dir, `${step}.png`), Buffer.from(screenshot.data, 'base64'));
     }
     app.quit();
   });
@@ -439,8 +452,39 @@ async function start() {
   handle('screen:review', (_, id, choice) => scraper.review(id, choice));
   handle('screen:batch', (_, system) => scraper.start(system));
   handle('screen:cancel', () => scraper.cancelBatch());
+  // Respostas demonstrativas somente no perfil descartável, sem usar credenciais ou rede reais.
+  const raFixture = !!captureDir && process.env.CAPTURE_REAL !== '1' && process.env.CAPTURE_RA === '1';
+  const ra = new RetroAchievements({
+    root: path.join(app.getPath('userData'), 'retroachievements'), imageCache: images.cache,
+    game: id => catalog.retro.games.find(g => g.id === id), playing: () => !!session || !!runningRetro?.runningId,
+    credentials: () => raFixture ? Promise.resolve({ username: 'demo', key: '' }) : readRaCredentials(catalog),
+    transport: raFixture ? async target => {
+      const url = new URL(String(target));
+      if (url.hostname === 'media.retroachievements.org') {
+        const bytes = await fs.readFile(path.join(app.getPath('userData'), 'retro-exemplo', 'Artes', 'covers', 'Cavaleiro de Bronze (USA).png'));
+        return new Response(new Uint8Array(bytes));
+      }
+      if (url.pathname.endsWith('API_GetGameList.php')) {
+        const hash = createHash('md5').update('rom de exemplo Cavaleiro de Bronze (USA).sfc').digest('hex');
+        return Response.json([{ ID: 91, ConsoleID: 3, Hashes: [hash] }]);
+      }
+      return Response.json({ ID: 91, ConsoleID: 3, NumAwardedToUserHardcore: 1, Achievements: {
+        1: { Title: 'Pela primeira vez', Description: 'Atravesse a ponte da aldeia.', BadgeName: '91', DateEarned: '2025-01-01', DateEarnedHardcore: '2025-01-01' },
+        2: { Title: 'Luz no caminho', Description: 'Encontre um farol no vale.', BadgeName: '92', DateEarned: '2025-01-01' },
+        3: { Title: 'Além da torre', Description: 'Alcance o mirante ao anoitecer.', BadgeName: '93' },
+      } });
+    } : undefined,
+  });
+  handle('ra:username', () => raFixture ? '••••mo' : raUsernameMask(catalog));
+  handle('ra:credentials', async (_, values) => {
+    await saveRaCredentials(catalog, values);
+    ra.accountChanged();
+    win?.webContents.send('ra:changed');
+    return raUsernameMask(catalog);
+  });
+  handle('ra:progress', (_, id, refresh) => ra.forGame(id, refresh === true));
   protocol.handle('gameimg', async (req) => {
-    const localArt = await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
+    const localArt = await ra.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
     if (localArt) return localArt;
     const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url)) ?? await models.serve(new URL(req.url));
     if (shot) return shot;

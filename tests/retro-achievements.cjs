@@ -1,0 +1,194 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const http = require('node:http');
+const { createHash, randomBytes } = require('node:crypto');
+const { buildSync } = require('esbuild');
+
+function load(entry, electron = {}) {
+  const mod = {};
+  new Function('module', 'require', buildSync({ entryPoints: [entry], bundle: true, platform: 'node',
+    write: false, external: ['electron'] }).outputFiles[0].text)(mod, id => id === 'electron' ? electron : require(id));
+  return mod.exports;
+}
+const { RetroAchievementHashes } = load('src/main/retroAchievementHash.ts');
+const { RetroAchievements } = load('src/main/retroAchievements.ts');
+const { ImageCache } = load('src/main/imageCache.ts');
+const md5 = (...parts) => parts.reduce((hash, part) => hash.update(part), createHash('md5')).digest('hex');
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jMhkAAAAASUVORK5CYII=', 'base64');
+
+async function folder(t) {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'retro-conquistas-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  return tmp;
+}
+
+async function rom(tmp, file, system, body) {
+  const full = path.join(tmp, file);
+  await fs.writeFile(full, body);
+  return { id: file, kind: 'rom', system, path: full, files: [full], missing: false };
+}
+
+test('RetroAchievements: iNES, SNES e PC Engine ignoram seus cabeçalhos', async t => {
+  const tmp = await folder(t), hashes = new RetroAchievementHashes();
+  const nes = Buffer.alloc(16); nes.writeUInt32BE(0x4e45531a);
+  const body = randomBytes(128 * 1024), copier = Buffer.alloc(512, 0xa1);
+  assert.equal(await hashes.get(await rom(tmp, 'A.nes', 'nes', Buffer.concat([nes, body]))), md5(body));
+  assert.equal(await hashes.get(await rom(tmp, 'B.nes', 'nes', body)), md5(body));
+  assert.equal(await hashes.get(await rom(tmp, 'A.smc', 'snes', Buffer.concat([copier, body]))), md5(body));
+  assert.equal(await hashes.get(await rom(tmp, 'B.sfc', 'snes', body)), md5(body));
+  assert.equal(await hashes.get(await rom(tmp, 'A.pce', 'pce', Buffer.concat([copier, body]))), md5(body));
+});
+
+test('RetroAchievements: N64 normaliza v64 e n64, formatos comuns usam MD5, arquivos trocados invalidam o cache', async t => {
+  const tmp = await folder(t), hashes = new RetroAchievementHashes();
+  const body = randomBytes(300_000); body.writeUInt32BE(0x80371240);
+  for (const [extension, layout] of [['z64', body], ['v64', Buffer.from(body).swap16()], ['n64', Buffer.from(body).swap32()]]) {
+    assert.equal(await hashes.get(await rom(tmp, 'A.' + extension, 'n64', layout)), md5(body));
+  }
+  for (const [system, file] of [['gb', 'A.gb'], ['gbc', 'A.gbc'], ['gba', 'A.gba'], ['sms', 'A.sms'], ['md', 'A.gen']]) {
+    assert.equal(await hashes.get(await rom(tmp, file, system, body)), md5(body));
+  }
+  assert.equal(await hashes.get(await rom(tmp, 'A.zip', 'gba', body)), null);
+  const game = await rom(tmp, 'mutável.gba', 'gba', Buffer.from('original'));
+  assert.equal(await hashes.get(game), md5('original'));
+  await fs.writeFile(game.path, 'mudei de arquivo');
+  assert.equal(await hashes.get(game), md5('mudei de arquivo'));
+});
+
+test('RetroAchievements: NDS usa cabeçalho, ARM9, ARM7 e banner com preenchimento, inclusive no SuperCard', async t => {
+  const tmp = await folder(t), hashes = new RetroAchievementHashes();
+  const body = Buffer.alloc(1400, 0xad);
+  body.writeUInt32LE(700, 0x20); body.writeUInt32LE(12, 0x2c);
+  body.writeUInt32LE(900, 0x30); body.writeUInt32LE(20, 0x3c); body.writeUInt32LE(1000, 0x68);
+  const banner = Buffer.alloc(0xa00);
+  body.copy(banner, 0, 1000);
+  const expected = md5(body.subarray(0, 0x160), body.subarray(700, 712), body.subarray(900, 920), banner);
+  const prefix = Buffer.alloc(512);
+  prefix.writeUInt32BE(0x2e0000ea); prefix.writeUInt32BE(0x44469600, 0xb0);
+  assert.equal(await hashes.get(await rom(tmp, 'A.nds', 'nds', body)), expected);
+  assert.equal(await hashes.get(await rom(tmp, 'B.nds', 'nds', Buffer.concat([prefix, body]))), expected);
+  body.writeUInt32LE(0xffffff, 0x20);
+  assert.equal(await hashes.get(await rom(tmp, 'C.nds', 'nds', body)), null);
+});
+
+test('RetroAchievements com servidor local: identificação só pelo hash, cache, Hardcore, ícones e troca de conta', async t => {
+  const tmp = await folder(t);
+  const game = await rom(tmp, 'Mesmo nome.sfc', 'snes', 'jogo de exemplo');
+  const mismatch = await rom(tmp, 'Outro.sfc', 'snes', 'hash desconhecido');
+  const disc = await rom(tmp, 'Jogo.chd', 'pce', 'formato de disco');
+  const seen = [];
+  let offline = false;
+  const server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    seen.push({ route: url.pathname, i: url.searchParams.get('i'), h: url.searchParams.get('h'),
+      f: url.searchParams.get('f'), user: url.searchParams.get('u'), g: url.searchParams.get('g') });
+    if (offline) { res.writeHead(503).end(); return; }
+    if (url.pathname.startsWith('/Badge/')) { res.end(png); return; }
+    if (url.pathname.endsWith('API_GetGameList.php')) {
+      res.end(JSON.stringify([{ ID: 77, ConsoleID: 3, Title: 'Outro',
+        Hashes: [md5('jogo de exemplo')] }]));
+      return;
+    }
+    const secret = url.searchParams.get('y');
+    res.end(JSON.stringify({ ID: 77, ConsoleID: 3, NumAwardedToUserHardcore: url.searchParams.get('u') === 'PerfilA' ? 1 : 0,
+      Achievements: {
+        1: { Title: 'Bloqueada', BadgeName: '123', Description: 'Eco ' + secret, DisplayOrder: 1 },
+        2: { Title: 'Conquista', BadgeName: '124', Description: 'Objetivo', DisplayOrder: 2,
+          DateEarnedHardcore: url.searchParams.get('u') === 'PerfilA' ? '2025-04-09' : undefined },
+      } }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  let credentials = null, now = 10_000_000;
+  const imageCache = new ImageCache(path.join(tmp, 'imgcache'));
+  const cache = path.join(tmp, 'cache');
+  const opts = { root: cache, imageCache, now: () => now,
+    credentials: async () => credentials, game: id => [game, mismatch, disc].find(g => g.id === id),
+    transport: (url, options) => {
+      assert.equal(url.protocol, 'https:');
+      assert.equal(options.redirect, 'error');
+      assert.equal(url.hostname, url.pathname.startsWith('/Badge/') ? 'media.retroachievements.org' : 'retroachievements.org');
+      if (url.pathname.startsWith('/Badge/')) assert.equal(url.search, '');
+      return fetch('http://127.0.0.1:' + server.address().port + url.pathname + url.search, options);
+    },
+  };
+  const ra = new RetroAchievements(opts);
+  assert.deepEqual(await ra.forGame(game.id), { status: 'no-key' });
+  assert.equal(seen.length, 0);
+  credentials = { username: 'PerfilA', key: randomBytes(16).toString('hex') };
+  ra.accountChanged();
+  assert.equal((await ra.forGame(disc.id)).status, 'disc');
+  assert.equal((await ra.forGame(mismatch.id)).status, 'no-match');
+  assert.deepEqual(seen.map(r => [r.i, r.h, r.f]), [['3', '1', '1']]);
+  const data = await ra.forGame(game.id);
+  assert.equal(data.status, 'ok');
+  assert.deepEqual(seen.map(r => r.g), [null, '77']);
+  assert.equal(data.items[0].name, 'Conquista');
+  assert.equal(data.items[0].hardcore, true);
+  assert.equal(data.hardcore, 1);
+  assert.ok(!JSON.stringify(data).includes(credentials.key));
+  assert.equal((await ra.serve(new URL(data.items[0].icon))).status, 200);
+  assert.equal((await ra.serve(new URL('gameimg://ra-badge/000.png'))).status, 404);
+  assert.equal((await ra.serve(new URL(data.items[0].icon))).status, 200);
+  assert.equal(seen.length, 3);
+  const reopened = new RetroAchievements(opts);
+  assert.equal((await reopened.forGame(game.id)).hardcore, 1);
+  assert.equal(seen.length, 3);
+  for (const file of await fs.readdir(cache)) assert.ok(!(await fs.readFile(path.join(cache, file), 'utf8')).includes(credentials.key));
+  now += 11 * 60_000;
+  offline = true;
+  assert.equal((await reopened.forGame(game.id)).stale, true);
+  assert.equal((await reopened.forGame(game.id, true)).stale, true);
+  offline = false;
+  credentials = { ...credentials, username: 'PerfilB' };
+  reopened.accountChanged();
+  assert.equal((await reopened.forGame(game.id)).hardcore, 0);
+  assert.equal(seen.at(-1).user, 'PerfilB');
+  assert.equal(seen.filter(r => r.i).length, 1);
+  now += 8 * 86_400_000;
+  await reopened.forGame(game.id, true);
+  assert.equal(seen.filter(r => r.i).length, 2);
+});
+
+test('credenciais do RetroAchievements usam o backend seguro e devolvem só final do usuário', async () => {
+  const cipher = randomBytes(64);
+  let encoded = '';
+  const app = { safeStorage: { isAsyncEncryptionAvailable: async () => true, getSelectedStorageBackend: () => 'test',
+    encryptStringAsync: async clear => { encoded = clear; return cipher; },
+    decryptStringAsync: async bytes => { assert.deepEqual(bytes, cipher); return { result: encoded }; },
+  } };
+  const { saveRaCredentials, readRaCredentials, raUsernameMask } = load('src/main/steamKey.ts', app);
+  const catalog = { async saveEncryptedRaCredentials(bytes) { this.encryptedRaCredentials = bytes?.toString('base64'); } };
+  const values = { username: 'PerfilFicticio', key: randomBytes(16).toString('hex') };
+  await assert.rejects(saveRaCredentials(catalog, { username: values.username }), /Não foi possível/);
+  await saveRaCredentials(catalog, values);
+  assert.equal(catalog.encryptedRaCredentials, cipher.toString('base64'));
+  assert.deepEqual(await readRaCredentials(catalog), values);
+  assert.equal(await raUsernameMask(catalog), '••••icio');
+  await saveRaCredentials(catalog, null);
+  assert.equal(await raUsernameMask(catalog), null);
+});
+
+// Revisão da etapa 5: unidade subst/rede devolve outro realpath e não pode recusar o arquivo; junction continua recusada.
+test('noLinks aceita unidade subst e recusa junction', async t => {
+  const { noLinks } = load('src/main/realPath.ts');
+  const { execFileSync } = require('node:child_process');
+  const tmp = await folder(t);
+  await fs.mkdir(path.join(tmp, 'real'));
+  await fs.writeFile(path.join(tmp, 'real', 'jogo.sfc'), 'x');
+  assert.equal(await noLinks(path.join(tmp, 'real', 'jogo.sfc')), true);
+  await fs.symlink(path.join(tmp, 'real'), path.join(tmp, 'atalho'), 'junction');
+  assert.equal(await noLinks(path.join(tmp, 'atalho', 'jogo.sfc')), false);
+  await assert.rejects(noLinks(path.join(tmp, 'sumiu.sfc')));
+  if (process.platform !== 'win32') return;
+  const used = new Set((await Promise.all('QRSTUVWXYZ'.split('').map(async l =>
+    await fs.stat(l + ':\\').then(() => l, () => null)))).filter(Boolean));
+  const letter = 'QRSTUVWXYZ'.split('').find(l => !used.has(l));
+  if (!letter) return t.skip('sem letra livre para subst');
+  execFileSync('subst', [letter + ':', path.join(tmp, 'real')]);
+  t.after(() => { try { execFileSync('subst', [letter + ':', '/D']); } catch {} });
+  assert.equal(await noLinks(letter + ':\\jogo.sfc'), true);
+});

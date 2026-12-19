@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { noLinks } from './realPath';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import type { CatalogStore } from './catalog';
@@ -64,7 +65,7 @@ export async function findSaves(game: RetroGame, roots: Roots): Promise<LiveFile
   async function walk(kind: SaveKind, root: string, relative: string, depth: number, inGameFolder: boolean): Promise<void> {
     if (++examinedDirs > 300) throw new Error('A pasta de saves tem subpastas demais. Selecione uma pasta mais específica.');
     const dir = relative ? path.join(root, relative) : root;
-    if (path.relative(dir, await fs.realpath(dir))) throw new Error('A pasta de saves mudou durante a leitura.');
+    if (!await noLinks(dir)) throw new Error('A pasta de saves mudou durante a leitura.');
     const handle = await fs.opendir(dir);
     for await (const entry of handle) {
       if (++scanned > 18000) throw new Error('A pasta de saves tem arquivos demais. Selecione uma pasta mais específica.');
@@ -78,7 +79,7 @@ export async function findSaves(game: RetroGame, roots: Roots): Promise<LiveFile
       const key = file.toLowerCase();
       if (unique.has(key)) continue;
       const st = await info(file);
-      if (!st?.isFile() || path.relative(file, await fs.realpath(file))) continue;
+      if (!st?.isFile() || !await noLinks(file)) continue;
       unique.add(key);
       files.push({ file, kind, name, size: st.size, mtime: st.mtimeMs, stamp: stamp(st) });
       if (files.length > MAX_FILES) throw new Error('Há saves demais para um único backup.');
@@ -170,7 +171,7 @@ export class RetroSaves {
       if (create) await fs.mkdir(folder, { recursive: true });
       const stat = await info(folder);
       if (!stat) return null;
-      if (!stat.isDirectory() || path.relative(folder, await fs.realpath(folder))) throw new Error('Pasta de backups inválida.');
+      if (!stat.isDirectory() || !await noLinks(folder)) throw new Error('Pasta de backups inválida.');
     }
     return dir;
   }
@@ -178,9 +179,9 @@ export class RetroSaves {
   private async manifest(dir: string, id: string, backup: string) {
     if (!BACKUP_ID.test(backup)) throw new Error('Backup inválido.');
     const folder = path.join(dir, backup);
-    if (!(await info(folder))?.isDirectory() || path.relative(folder, await fs.realpath(folder))) throw new Error('Backup indisponível.');
+    if (!(await info(folder))?.isDirectory() || !await noLinks(folder)) throw new Error('Backup indisponível.');
     const file = path.join(folder, 'manifest.json');
-    if (!(await info(file))?.isFile() || path.relative(file, await fs.realpath(file))) throw new Error('Manifesto inválido.');
+    if (!(await info(file))?.isFile() || !await noLinks(file)) throw new Error('Manifesto inválido.');
     const value = JSON.parse((await readLimited(file, 2 * 1024 ** 2)).toString()) as Manifest;
     if (!value || value.version !== 1 || value.game !== id || value.at !== Number(backup.slice(0, 13)) ||
       !['manual', 'automatic', 'before-restore'].includes(value.reason) || !Array.isArray(value.files) ||
@@ -230,7 +231,7 @@ export class RetroSaves {
       const records: SavedFile[] = [];
       for (const [i, entry] of files.entries()) {
         const { file, stamp: original, ...saved } = entry;
-        if (path.relative(file, await fs.realpath(file))) throw new Error('Um save mudou de pasta.');
+        if (!await noLinks(file)) throw new Error('Um save mudou de pasta.');
         const sha1 = await transfer(file, entry.size, path.join(temp, String(i)), original);
         records.push({ ...saved, sha1 });
       }
@@ -247,7 +248,7 @@ export class RetroSaves {
     if (!BACKUP_ID.test(id)) throw new Error('Backup inválido.');
     const folder = path.join(dir, id);
     if (!contained(dir, folder) || !(await info(folder))?.isDirectory() ||
-        path.relative(folder, await fs.realpath(folder))) throw new Error('Backup indisponível.');
+        !await noLinks(folder)) throw new Error('Backup indisponível.');
     await fs.rm(folder, { recursive: true });
   }
 
@@ -287,7 +288,7 @@ export class RetroSaves {
   private async target(roots: Roots, record: SavedFile, create = false) {
     const root = roots[record.kind];
     if (!root) throw new Error('Configure a pasta de destino antes de restaurar.');
-    if (path.relative(root, await fs.realpath(root))) throw new Error('A pasta de destino mudou.');
+    if (!await noLinks(root)) throw new Error('A pasta de destino mudou.');
     const file = path.join(root, record.name);
     if (!contained(root, file)) throw new Error('Destino do save inválido.');
     let parent = root;
@@ -296,10 +297,10 @@ export class RetroSaves {
       let st = await info(parent);
       if (!st && create) { await fs.mkdir(parent); st = await info(parent); }
       if (!st) break;
-      if (!st.isDirectory() || path.relative(parent, await fs.realpath(parent))) throw new Error('Destino do save inválido.');
+      if (!st.isDirectory() || !await noLinks(parent)) throw new Error('Destino do save inválido.');
     }
     const st = await info(file);
-    if (st && (!st.isFile() || path.relative(file, await fs.realpath(file)))) throw new Error('Destino do save inválido.');
+    if (st && (!st.isFile() || !await noLinks(file))) throw new Error('Destino do save inválido.');
     return { file, st };
   }
 
@@ -351,7 +352,7 @@ export class RetroSaves {
       // Confere todos os arquivos de origem antes de criar a cópia de segurança.
       for (const [i, target] of data.targets.entries()) {
         const source = path.join(data.folder, String(i));
-        if (!(await info(source))?.isFile() || path.relative(source, await fs.realpath(source)) ||
+        if (!(await info(source))?.isFile() || !await noLinks(source) ||
             await transfer(source, target.record.size) !== target.record.sha1) throw new Error('Backup inválido. A soma SHA1 não confere.');
       }
       const safety = await this.create(data.game, data.current, 'before-restore');

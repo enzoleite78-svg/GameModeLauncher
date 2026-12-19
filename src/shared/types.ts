@@ -88,6 +88,7 @@ export interface Achievement {
   name: string;
   description: string;
   unlocked: boolean;
+  hardcore?: boolean;
   icon: string | null;
 }
 
@@ -120,6 +121,10 @@ export interface CaptureItem { file: string; time: number }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  raUsername(): Promise<string | null>;
+  raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
+  onRaChanged(cb: () => void): () => void;
+  retroAchievements(id: string, refresh?: boolean): Promise<import('./retroAchievements').RaResult>;
   screenStatus(): Promise<import('./screenscraper').ScreenStatus>;
   screenCredentials(values: import('./screenscraper').ScreenCredentials | null): Promise<void>;
   screenInfo(id: string): Promise<import('./screenscraper').ScreenResult>;

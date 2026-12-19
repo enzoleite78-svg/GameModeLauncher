@@ -77,6 +77,11 @@ export class ImageCache {
     });
   }
 
+  // O serviço de conquistas valida o nome antes de escolher este caminho de cache.
+  retroBadgePath(name: string) {
+    return path.join(this.root, 'retroachievements', name);
+  }
+
   artPath(hash: string) {
     return path.join(this.root, 'steamgriddb', hash);
   }

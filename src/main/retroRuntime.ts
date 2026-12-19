@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { noLinks } from './realPath';
 import { createHash } from 'node:crypto';
 import { type BiosResult, type BiosSpec } from '../shared/bios';
 import { validArgs, validShader, type Emulator } from '../shared/retro';
@@ -19,17 +20,18 @@ export async function resolveShader(emu: Emulator, file: unknown) {
   const root = shaderRoot(emu);
   if (!contained(root, file) || path.relative(root, file).split(path.sep).length > 4) return null;
   try {
+    // noLinks aceita unidade de rede ou subst; a contenção compara os dois caminhos já resolvidos.
+    if (!await noLinks(root) || !await noLinks(file)) return null;
     const actualRoot = await fs.realpath(root);
     const actualFile = await fs.realpath(file);
-    return !path.relative(root, actualRoot) && !path.relative(file, actualFile) &&
-      contained(actualRoot, actualFile) && (await fs.stat(actualFile)).isFile() ? actualFile : null;
+    return contained(actualRoot, actualFile) && (await fs.stat(actualFile)).isFile() ? actualFile : null;
   } catch { return null; }
 }
 
 export async function listShaders(emu: Emulator) {
   if (emu.preset !== 'retroarch') return [];
   const root = shaderRoot(emu);
-  if (await fs.realpath(root).then(real => !!path.relative(root, real), () => true)) return [];
+  if (await noLinks(root).then(ok => !ok, () => true)) return [];
   const found: { token: string; label: string; file: string }[] = [];
   let examined = 0;
   // Limita a travessia inteira e ignora atalhos. Somente presets viram opções.

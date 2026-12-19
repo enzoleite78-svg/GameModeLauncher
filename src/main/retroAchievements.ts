@@ -1,0 +1,265 @@
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { noLinks } from './realPath';
+import { createHash, randomUUID } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { RA_CARTS, isRaDisc, validRaHash, RetroAchievementHashes } from './retroAchievementHash';
+import { imageInfo, readLimited } from './retroArt';
+import type { RaCredentials } from './steamKey';
+import type { RaResult } from '../shared/retroAchievements';
+import type { Achievement } from '../shared/types';
+import type { ImageCache } from './imageCache';
+import type { RetroGame } from '../shared/retro';
+
+const LIST_TTL = 7 * 86_400_000;
+const PROGRESS_TTL = 10 * 60_000;
+const LIST_LIMIT = 32 * 1024 ** 2;
+const PROGRESS_LIMIT = 4 * 1024 ** 2;
+const ICON_LIMIT = 1024 ** 2;
+const badgeFile = /^[0-9]{1,12}(?:_lock)?\.png$/;
+const localBadge = /^gameimg:\/\/ra-badge\/[0-9]{1,12}(?:_lock)?\.png$/;
+type Json = Record<string, unknown>;
+type Index = Record<string, number>;
+type Progress = { items: Achievement[]; hardcore?: number };
+interface Cache<T> { version: 1; at: number; data: T }
+interface Options {
+  root: string;
+  imageCache: ImageCache;
+  credentials: () => Promise<RaCredentials | null>;
+  game: (id: unknown) => RetroGame | undefined;
+  playing?: () => boolean;
+  transport?: typeof fetch;
+  now?: () => number;
+}
+
+function object(value: unknown): Json {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
+}
+const positiveId = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+const accountId = (value: string) => createHash('sha256').update(value.toLowerCase()).digest('hex');
+
+// Uma colisão entre jogos no catálogo remoto fica sem vínculo, mesmo que ambos retornem o mesmo hash.
+function indexFor(raw: unknown, system: number): Index {
+  if (!Array.isArray(raw)) throw new Error('Lista inválida.');
+  const index: Index = Object.create(null);
+  for (const value of raw) {
+    const row = object(value);
+    if (!positiveId(row.ID) || row.ConsoleID !== system || !Array.isArray(row.Hashes)) continue;
+    for (const hash of row.Hashes) if (validRaHash(hash)) {
+      const key = hash.toLowerCase();
+      const old = index[key];
+      index[key] = old === undefined || old === row.ID ? row.ID : 0;
+    }
+  }
+  return index;
+}
+
+function cleanText(value: unknown, key: string, limit: number) {
+  if (typeof value !== 'string') return '';
+  // O cache e a projeção recebem apenas dados conhecidos e descartam qualquer eco da chave.
+  return (key ? value.split(key).join('••••') : value).replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, limit).trim();
+}
+
+function readProgress(raw: unknown, id: number, system: number, key: string): Progress {
+  const row = object(raw);
+  if (row.ID !== id || row.ConsoleID !== system || !row.Achievements || typeof row.Achievements !== 'object')
+    throw new Error('Resposta de progresso inválida.');
+  const parsed = Object.values(row.Achievements).slice(0, 4096).flatMap(entry => {
+    const a = object(entry);
+    const name = cleanText(a.Title, key, 300);
+    if (!name) return [];
+    const hardcore = typeof a.DateEarnedHardcore === 'string' && !!a.DateEarnedHardcore;
+    const unlocked = hardcore || typeof a.DateEarned === 'string' && !!a.DateEarned;
+    const badge = typeof a.BadgeName === 'string' && /^[0-9]{1,12}$/.test(a.BadgeName) ?
+      a.BadgeName + (unlocked ? '' : '_lock') + '.png' : null;
+    return [{ name, description: cleanText(a.Description, key, 1800), unlocked, hardcore,
+      icon: badge ? 'gameimg://ra-badge/' + badge : null,
+      order: typeof a.DisplayOrder === 'number' ? a.DisplayOrder : 0 }];
+  });
+  parsed.sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || a.order - b.order);
+  const hardcoreCount = parsed.filter(a => a.hardcore).length;
+  return { items: parsed.map(({ order: _order, ...item }) => item),
+    hardcore: typeof row.NumAwardedToUserHardcore === 'number' || hardcoreCount ? hardcoreCount : undefined };
+}
+
+// Revalida o arquivo de cache como dados locais, sem devolver propriedades ou URLs inesperadas ao renderer.
+function cachedProgress(value: unknown, key: string): Progress | null {
+  const row = object(value);
+  if (!Array.isArray(row.items) || row.items.length > 4096) return null;
+  const items: Achievement[] = [];
+  for (const entry of row.items) {
+    const item = object(entry);
+    const name = cleanText(item.name, key, 300);
+    if (!name || typeof item.unlocked !== 'boolean') return null;
+    items.push({ name, description: cleanText(item.description, key, 1800), unlocked: item.unlocked,
+      hardcore: item.hardcore === true, icon: typeof item.icon === 'string' && localBadge.test(item.icon) ? item.icon : null });
+  }
+  return { items, hardcore: typeof row.hardcore === 'number' && Number.isInteger(row.hardcore) &&
+    row.hardcore >= 0 && row.hardcore <= items.length ? row.hardcore : undefined };
+}
+
+async function download(response: Response, limit: number) {
+  if (!response.ok) { await response.body?.cancel(); throw new Error('Resposta indisponível.'); }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Resposta vazia.');
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return Buffer.concat(chunks, size);
+      size += value.byteLength;
+      if (size > limit) throw new Error('Resposta acima do limite.');
+      chunks.push(value);
+    }
+  } finally { await reader.cancel().catch(() => {}); }
+}
+
+export class RetroAchievements {
+  private hashes: RetroAchievementHashes;
+  private requests = new Map<string, Promise<unknown>>();
+  private knownBadges = new Set<string>();
+  private revision = 0;
+
+  constructor(private options: Options) { this.hashes = new RetroAchievementHashes(options.playing); }
+
+  accountChanged() {
+    ++this.revision;
+    this.knownBadges.clear();
+  }
+
+  private now() { return this.options.now?.() ?? Date.now(); }
+
+  private async load<T>(name: string, limit: number): Promise<Cache<T> | null> {
+    const file = path.join(this.options.root, name);
+    try {
+      if (!await noLinks(file)) return null;
+      const item = JSON.parse((await readLimited(file, limit)).toString()) as Cache<T>;
+      return item?.version === 1 && Number.isFinite(item.at) && item.at <= this.now() && item.data ? item : null;
+    } catch { return null; }
+  }
+
+  private async save<T>(name: string, data: T) {
+    const root = this.options.root;
+    await fs.mkdir(root, { recursive: true });
+    if (!await noLinks(root)) return;
+    const temp = path.join(root, randomUUID() + '.tmp');
+    try {
+      await fs.writeFile(temp, JSON.stringify({ version: 1, at: this.now(), data }), { flag: 'wx' });
+      await fs.rename(temp, path.join(root, name));
+    } finally { await fs.unlink(temp).catch(() => {}); }
+  }
+
+  private request<T>(name: string, run: () => Promise<T>): Promise<T> {
+    const current = this.requests.get(name) as Promise<T> | undefined;
+    if (current) return current;
+    const future = run().finally(() => this.requests.delete(name));
+    this.requests.set(name, future);
+    return future;
+  }
+
+  // Os endpoints e os hosts são fixos. Redirecionamentos são recusados antes de reenviar a URL com a chave.
+  private async api(endpoint: 'API_GetGameList' | 'API_GetGameInfoAndUserProgress', query: Record<string, string>, key: string, limit: number) {
+    const url = new URL('https://retroachievements.org/API/' + endpoint + '.php');
+    url.search = new URLSearchParams({ ...query, y: key }).toString();
+    const response = await (this.options.transport ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
+    return JSON.parse((await download(response, limit)).toString()) as unknown;
+  }
+
+  private async list(system: number, key: string, revision: number) {
+    const name = 'hashes-' + system + '.json';
+    const saved = await this.load<Index>(name, LIST_LIMIT);
+    if (saved && this.now() - saved.at < LIST_TTL) return saved.data;
+    try {
+      return await this.request(name + ':' + revision, async () => {
+        const data = indexFor(await this.api('API_GetGameList', { i: String(system), h: '1', f: '1' }, key, LIST_LIMIT), system);
+        if (revision === this.revision) await this.save(name, data).catch(() => {});
+        return data;
+      });
+    } catch (error) {
+      if (saved) return saved.data;
+      throw error;
+    }
+  }
+
+  private async progress(system: number, id: number, credentials: RaCredentials, revision: number, refresh: boolean) {
+    const file = 'progress-' + system + '-' + id + '-' + accountId(credentials.username) + '.json';
+    const saved = await this.load<Progress>(file, PROGRESS_LIMIT);
+    const cached = saved && cachedProgress(saved.data, credentials.key);
+    if (cached) {
+      const stale = this.now() - saved!.at >= PROGRESS_TTL;
+      if (!stale || !refresh) return { ...cached, stale };
+    }
+    try {
+      const data = await this.request(file + ':' + revision, async () => {
+        const raw = await this.api('API_GetGameInfoAndUserProgress', { g: String(id), u: credentials.username }, credentials.key, PROGRESS_LIMIT);
+        const result = readProgress(raw, id, system, credentials.key);
+        if (revision === this.revision) await this.save(file, result).catch(() => {});
+        return result;
+      });
+      return { ...data, stale: false };
+    } catch (error) {
+      if (cached) return { ...cached, stale: true };
+      throw error;
+    }
+  }
+
+  async forGame(id: unknown, refresh = false): Promise<RaResult> {
+    const revision = this.revision;
+    try {
+      const game = this.options.game(id);
+      if (!game || game.missing) return { status: 'missing' };
+      if (isRaDisc(game)) return { status: 'disc' };
+      const console = RA_CARTS[game.system];
+      if (game.kind !== 'rom' || !console) return { status: 'unsupported' };
+      const credentials = await this.options.credentials();
+      if (!credentials) return { status: 'no-key' };
+      if (!console.extensions.includes(path.extname(game.path).toLowerCase())) return { status: 'no-match' };
+      const md5 = await this.hashes.get(game);
+      if (!md5) return { status: 'no-match' };
+      if (revision !== this.revision) return { status: 'error' };
+      const gameId = (await this.list(console.id, credentials.key, revision))[md5];
+      if (!positiveId(gameId)) return { status: 'no-match' };
+      if (revision !== this.revision) return { status: 'error' };
+      const data = await this.progress(console.id, gameId, credentials, revision, refresh);
+      // Se a ROM mudou enquanto aguardava a rede, descarta o progresso do arquivo anterior.
+      if (await this.hashes.get(game) !== md5) return { status: 'no-match' };
+      if (revision !== this.revision) return { status: 'error' };
+      if (!data.items.length) return { status: 'empty' };
+      for (const item of data.items) {
+        const name = typeof item.icon === 'string' ? item.icon.slice('gameimg://ra-badge/'.length) : '';
+        if (item.icon?.startsWith('gameimg://ra-badge/') && badgeFile.test(name)) {
+          this.knownBadges.add(name);
+          if (this.knownBadges.size > 8192) this.knownBadges.delete(this.knownBadges.values().next().value!);
+        }
+      }
+      return { status: 'ok', ...data };
+    } catch { return { status: 'error' }; }
+  }
+
+  async serve(url: URL) {
+    if (url.hostname !== 'ra-badge') return null;
+    const name = url.pathname.slice(1);
+    if (url.search || !badgeFile.test(name) || !this.knownBadges.has(name)) return new Response(null, { status: 404 });
+    const file = this.options.imageCache.retroBadgePath(name);
+    try {
+      const bytes = await this.request('image:' + name, async () => {
+        if (await noLinks(file).catch(() => false)) {
+          const saved = await readLimited(file, ICON_LIMIT).catch(() => null);
+          if (saved) {
+            try { imageInfo(saved); return saved; } catch { /* Rebaixa o ícone se a cópia mudou. */ }
+          }
+        }
+        const generation = this.options.imageCache.generation;
+        const remote = new URL('/Badge/' + name, 'https://media.retroachievements.org');
+        const response = await (this.options.transport ?? fetch)(remote, { redirect: 'error', signal: AbortSignal.timeout(8000) });
+        const payload = await download(response, ICON_LIMIT);
+        imageInfo(payload);
+        await this.options.imageCache.write(file, payload, generation).catch(() => null);
+        return payload;
+      });
+      const { kind } = imageInfo(bytes);
+      return new Response(new Uint8Array(bytes), { headers: { 'Content-Type': 'image/' + (kind === 'jpg' ? 'jpeg' : kind) } });
+    } catch { return new Response(null, { status: 404 }); }
+  }
+}

@@ -1967,6 +1967,11 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 .retro-runtime-row + .retro-runtime-row { border-top: 1px solid #8885; }
 /* A lista de shaders usa o mesmo contraste do diálogo escuro mesmo nas Configurações claras. */
 .folder-dialog .shader-options button { color: #eef2f8; height: auto; overflow-wrap: anywhere; }
+/* A lista do Retrô usa a largura da página, com a mesma apresentação e navegação da Steam. */
+.ra-panel .achievements { grid-area: auto; }
+.ra-panel .achievements ol { max-height: min(52vh, 38rem); }
+.ra-panel .panel > button { margin-top: 1rem; }
+.ra-panel > p { margin: 1rem; }
 .retro-save-panel h3 { margin-top: 1.5rem; }
 .retro-save-review { max-height: 30vh; overflow: auto; overflow-wrap: anywhere; }
 /* Lista de preferências com controles alinhados para teclado, mouse e controle. */

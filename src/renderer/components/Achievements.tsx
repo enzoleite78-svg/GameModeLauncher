@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AchievementResult } from '../../shared/types';
+import type { Achievement, AchievementResult } from '../../shared/types';
 import { hoverFocus } from './ui';
 
 const messages = {
@@ -27,35 +27,43 @@ export function Achievements({ id, onSettings }: { id: number; onSettings: () =>
     return () => { active = false; };
   }, [id]);
 
-  const items = result?.status === 'ok' ? result.items : [];
-  const done = items.filter((item) => item.unlocked).length;
-  const percent = items.length ? Math.round(100 * done / items.length) : 0;
+  if (result?.status === 'ok') return <AchievementList items={result.items} previous="game-steam"
+    stale={result.stale ? 'Exibindo o último progresso salvo. A atualização depende da conexão com a Steam.' : undefined} />;
   return (
     <div className="panel glass achievements">
-      <h2>Conquistas {items.length > 0 && <span>{done} de {items.length} · {percent}%</span>}</h2>
-      {result?.status === 'ok' ? <>
-        <progress value={done} max={items.length} aria-label="Conquistas desbloqueadas" />
-        {result.stale && <p>Exibindo o último progresso salvo. A atualização depende da conexão com a Steam.</p>}
-        <ol>
-          {items.map((item, i) => (
-            <li key={i} data-nav tabIndex={0} data-nav-key={`achievement-${i}`}
-              data-nav-up={i ? `achievement-${i - 1}` : 'game-steam'}
-              data-nav-down={i + 1 < items.length ? `achievement-${i + 1}` : undefined}
-              className={item.unlocked ? 'unlocked' : ''} onMouseEnter={hoverFocus}>
-              <div className="achievement-icon">
-                {item.unlocked ? '★' : '☆'}
-                {item.icon && <img src={item.icon} alt="" loading="lazy" onError={(e) => e.currentTarget.hidden = true} />}
-              </div>
-              <div><strong>{item.name}</strong><p>{item.description}</p></div>
-              <small>{item.unlocked ? 'Desbloqueada' : 'Bloqueada'}</small>
-            </li>
-          ))}
-        </ol>
-      </> : <>
-        <p>{result ? messages[result.status] : 'Consultando conquistas…'}</p>
-        {result?.status === 'no-key' && <button className="btn-ghost" data-nav data-nav-key="achievement-0"
-          onMouseEnter={hoverFocus} onClick={onSettings}>Abrir Configurações</button>}
-      </>}
+      <h2>Conquistas</h2>
+      <p>{result ? messages[result.status] : 'Consultando conquistas…'}</p>
+      {result?.status === 'no-key' && <button className="btn-ghost" data-nav data-nav-key="achievement-0"
+        onMouseEnter={hoverFocus} onClick={onSettings}>Abrir Configurações</button>}
     </div>
   );
+}
+
+// Steam e Retrô compartilham a mesma lista e as posições de navegação.
+export function AchievementList({ items, previous, stale, hardcore, prefix = 'achievement' }: {
+  items: Achievement[]; previous: string; stale?: string; hardcore?: number; prefix?: string;
+}) {
+  const done = items.filter(item => item.unlocked).length;
+  const percent = items.length ? Math.round(100 * done / items.length) : 0;
+  return <div className="panel glass achievements">
+    <h2>Conquistas {items.length > 0 && <span>{done} de {items.length} · {percent}%</span>}</h2>
+    <progress value={done} max={items.length} aria-label="Conquistas desbloqueadas" />
+    {hardcore !== undefined && <p>Hardcore · {hardcore} de {items.length}</p>}
+    {stale && <p>{stale}</p>}
+    <ol>
+      {items.map((item, i) => (
+        <li key={i} data-nav tabIndex={0} data-nav-key={`${prefix}-${i}`}
+          data-nav-up={i ? `${prefix}-${i - 1}` : previous}
+          data-nav-down={i + 1 < items.length ? `${prefix}-${i + 1}` : undefined}
+          className={item.unlocked ? 'unlocked' : ''} onMouseEnter={hoverFocus}>
+          <div className="achievement-icon">
+            {item.unlocked ? '★' : '☆'}
+            {item.icon && <img key={item.icon} src={item.icon} alt="" loading="lazy" onError={(e) => e.currentTarget.hidden = true} />}
+          </div>
+          <div><strong>{item.name}</strong><p>{item.description}</p></div>
+          <small>{item.hardcore ? 'Hardcore' : item.unlocked ? 'Desbloqueada' : 'Bloqueada'}</small>
+        </li>
+      ))}
+    </ol>
+  </div>;
 }

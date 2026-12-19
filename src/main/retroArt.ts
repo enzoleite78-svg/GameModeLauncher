@@ -2,6 +2,7 @@ import { dialog, type BrowserWindow } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { noLinks } from './realPath';
 import { imageKind } from './avatar';
 import type { CatalogStore } from './catalog';
 import { ART_KINDS, gameKey, validMetaValue, type ArtKind, type ArtRef, type RetroGame, type RetroMeta, type SystemConfig } from '../shared/retro';
@@ -206,7 +207,7 @@ export class RetroArtStore {
     const dir = path.join(this.root, id);
     await fs.mkdir(dir, { recursive: true });
     // O diretório das cópias não pode redirecionar operações para arquivos do usuário.
-    if (path.relative(dir, await fs.realpath(dir))) throw new Error('Pasta de arte inválida.');
+    if (!await noLinks(dir)) throw new Error('Pasta de arte inválida.');
     return dir;
   }
 
@@ -253,7 +254,7 @@ export class RetroArtStore {
     try {
       const dir = path.join(this.root, id);
       const file = path.join(dir, ref.file);
-      if (path.relative(file, await fs.realpath(file))) throw new Error();
+      if (!await noLinks(file)) throw new Error();
       const bytes = await readLimited(file, IMAGE_LIMIT);
       const { kind } = imageInfo(bytes);
       return new Response(new Uint8Array(bytes), { headers: {
@@ -298,7 +299,7 @@ export class RetroArtStore {
     await this.catalog.patchRetroArt(id, kind, ref, hidden);
     if (before && before.file !== ref?.file) {
       const file = path.join(this.root, id, before.file);
-      if (await fs.realpath(file).then(p => !path.relative(file, p), () => false)) await fs.unlink(file).catch(() => {});
+      if (await noLinks(file).catch(() => false)) await fs.unlink(file).catch(() => {});
     }
   }
 
@@ -382,7 +383,7 @@ export class RetroArtStore {
       }
     }
     if (!sources.has('front') && game.cover && path.parse(game.cover).name.toLowerCase() === name.toLowerCase()) {
-      const file = await within(path.dirname(rom), game.cover);
+      const file = await within(path.dirname(rom), await fs.realpath(game.cover).catch(() => game.cover!));
       if (file) sources.set('front', file);
     }
     const fileStamps = await Promise.all([...sources].map(async ([kind, file]) => {

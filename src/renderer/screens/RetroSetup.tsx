@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
 import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, PortCandidate, PortReview } from '../../shared/types';
+import { RetroAchievementSettings } from '../components/RetroAchievements';
 import { RetroSaveOptions } from '../components/RetroSaves';
 import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime';
 import { RetroScraperSettings } from '../components/RetroScraper';
@@ -115,7 +116,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
             addEmulator={() => setModal({ kind: 'add', system: sel })} />
         </div>
       ) : (
-        view === 'sources' ? <div className="rs-emus"><RetroRegionsPanel state={state} /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
+        view === 'sources' ? <div className="rs-emus"><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
           {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
           {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast}
             edit={kind => setModal({ kind, id: e.id })} />)}

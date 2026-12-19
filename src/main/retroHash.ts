@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { noLinks } from './realPath';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { RetroGame } from '../shared/retro';
@@ -28,7 +29,7 @@ export async function firstHashFile(g: RetroGame) {
     const key = file.toLowerCase();
     if (visited.has(key) || visited.size >= 8) return null;
     visited.add(key);
-    if (path.relative(file, await fs.realpath(file))) return null;
+    if (!await noLinks(file)) return null;
     const firstRef = (await references(file))[0];
     const first = firstRef && known.get(firstRef.toLowerCase());
     if (!first) return null;
@@ -131,8 +132,7 @@ export class RetroHashes {
       }
     }
     if (!file || !game.files.includes(file) || LIST.test(file)) return null;
-    const canonical = await fs.realpath(file);
-    if (path.relative(file, canonical)) return null; // junction fora da origem não vira identificação
+    if (!await noLinks(file)) return null; // junction fora da origem não vira identificação
     const st = await fs.stat(file);
     if (!st.isFile()) return null;
     const previous = this.cache.files[file];

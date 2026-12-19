@@ -50,10 +50,10 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Ports e Recomps: seção própria, sempre no Retrô, nunca no PC (4.17), com revisão obrigatória dos .exe encontrados.
 - Ficou para a v0.6: botão "ver recém-adicionados" no aviso do scanner, galeria das capturas retrô e escolher o emulador por jogo na ficha (o canal `retro:gameEmulator` já existe).
 
-## v0.6 — Retrô completo (Fase 5)
+## ✅ v0.6 — Retrô completo (Fase 5) — validação física pendente
 - Artes completas: capa, contracapa, lombada, cartucho/disco e caixa 3D; visualizador e edição manual (4.17).
 - Metadados por fontes autorizadas (ScreenScraper com chave do usuário) e agrupamento de regiões, discos e duplicatas (4.17).
-- RetroAchievements, saves/save states, Texture Packs, shaders/CRT, manuais e verificação de BIOS sem download automático (4.17).
+- RetroAchievements para cartuchos com hash compatível, backups de saves/save states, referência a pastas de texturas, shaders do RetroArch, manuais e verificação local de BIOS (4.17).
 
 ## v0.7 — Experiência console (Fase 3)
 - Menu de pause e overlay pelo botão Home/Guide (4.11).

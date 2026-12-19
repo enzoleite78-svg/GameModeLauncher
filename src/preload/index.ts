@@ -3,6 +3,14 @@ import type { DetailsState, GameState, LauncherApi, LibraryPayload, RetroReport,
 
 const api: LauncherApi = {
   // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.
+  raUsername: () => ipcRenderer.invoke('ra:username'),
+  raCredentials: input => ipcRenderer.invoke('ra:credentials', input),
+  onRaChanged: cb => {
+    const listener = () => cb();
+    ipcRenderer.on('ra:changed', listener);
+    return () => ipcRenderer.removeListener('ra:changed', listener);
+  },
+  retroAchievements: (id, refresh) => ipcRenderer.invoke('ra:progress', id, refresh),
   screenStatus: () => ipcRenderer.invoke('screen:status'),
   screenCredentials: values => ipcRenderer.invoke('screen:credentials', values),
   screenInfo: id => ipcRenderer.invoke('screen:info', id),

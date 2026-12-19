@@ -49,6 +49,45 @@ export async function screenSuffixes(catalog: CatalogStore): Promise<ScreenCrede
     [key, key.endsWith('password') ? '••••' : '••••' + value.slice(value.length - Math.min(4, value.length - 1))]));
 }
 
+export interface RaCredentials { username: string; key: string }
+
+// Valida antes de cifrar e depois de ler. Toda falha vira texto fixo, sem ecoar credenciais.
+function parseRa(raw: unknown): RaCredentials | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const { username, key } = raw as RaCredentials;
+  return typeof username === 'string' && /^[a-z0-9_-]{1,64}$/i.test(username) &&
+    typeof key === 'string' && /^[a-z0-9_-]{16,128}$/i.test(key) ? { username, key } : null;
+}
+
+export async function saveRaCredentials(catalog: CatalogStore, raw: unknown) {
+  try {
+    if (raw === null) { await catalog.saveEncryptedRaCredentials(null); return; }
+    const credentials = parseRa(raw);
+    if (!credentials) throw new Error();
+    await requireProtection();
+    await catalog.saveEncryptedRaCredentials(await safeStorage.encryptStringAsync(JSON.stringify(credentials)));
+  } catch { throw new Error('Não foi possível proteger ou salvar as credenciais do RetroAchievements.'); }
+}
+
+export async function readRaCredentials(catalog: CatalogStore) {
+  const stored = catalog.encryptedRaCredentials;
+  if (!stored) return null;
+  try {
+    await requireProtection();
+    const { result } = await safeStorage.decryptStringAsync(Buffer.from(stored, 'base64'));
+    const credentials = parseRa(JSON.parse(result));
+    if (!credentials) throw new Error();
+    return credentials;
+  } catch { throw new Error('Não foi possível acessar as credenciais do RetroAchievements.'); }
+}
+
+export async function raUsernameMask(catalog: CatalogStore) {
+  const credentials = await readRaCredentials(catalog);
+  if (!credentials) return null;
+  const { username } = credentials;
+  return '••••' + username.slice(Math.max(1, username.length - 4));
+}
+
 type Provider = 'steam' | 'grid';
 function validKey(key: unknown, provider: Provider): key is string {
   return typeof key === 'string' && (provider === 'steam' ? /^[a-f0-9]{32}$/i : /^[a-z0-9_-]{16,128}$/i).test(key);
