@@ -20,6 +20,7 @@ import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
   META_FIELDS, validMetaValue, type MetaField, type Emulator, type SystemConfig,
 } from '../shared/retro';
+import { groupKey, validRegionOrder, type RetroDigests } from '../shared/retroVersions';
 import type { RetroState, SystemStatus, DetectCandidate } from '../shared/types';
 
 /** stat com tempo-limite (3 s). Retorna null se não existir, não responder ou der erro. */
@@ -37,11 +38,41 @@ export class RetroService {
   private detected = new Map<string, DetectCandidate & { exe: string; at: number }>();
 
   constructor(private catalog: CatalogStore, private changed: () => void, private scanSoon: (system: string | null) => void,
-    private models: RetroModels) {}
+    private models: RetroModels, private hashes: () => RetroDigests = () => ({})) {}
 
   /** Estado completo para a interface: dados do catálogo + estado de cada console. */
   async state(): Promise<RetroState> {
-    return { data: this.catalog.retro, status: await this.status(), models: await this.models.list() };
+    return { data: this.catalog.retro, status: await this.status(), models: await this.models.list(), hashes: this.hashes() };
+  }
+
+  // As chaves de grupo são calculadas aqui. IPC recebe apenas IDs do catálogo.
+  async versions(id: unknown, operation: unknown, target: unknown) {
+    await this.catalog.saveRetroVersions(data => {
+      const game = data.games.find(g => g.id === id && !g.hidden);
+      if (!game) throw new Error('Jogo retrô inválido.');
+      const key = groupKey(data, game);
+      const manual = { ...data.versions?.manual }, primary = { ...data.versions?.primary };
+      if (operation === 'primary' && !game.missing) primary[key] = game.id;
+      else if (operation === 'split' || operation === 'join') {
+        if (primary[key] === game.id) delete primary[key];
+        if (operation === 'split') manual[game.id] = '';
+        else {
+          const other = data.games.find(g => g.id === target && g.id !== id && !g.hidden && g.system === game.system);
+          if (!other || groupKey(data, other) === key) throw new Error('Escolha um jogo de outro grupo do mesmo console.');
+          manual[game.id] = groupKey(data, other);
+        }
+      } else throw new Error('Ação de versão inválida.');
+      return { manual, primary };
+    });
+    this.changed();
+    return this.state();
+  }
+
+  async regions(order: unknown) {
+    if (!validRegionOrder(order)) throw new Error('Ordem de regiões inválida.');
+    await this.catalog.saveRetroRegions(order);
+    this.changed();
+    return this.state();
   }
 
   /**

@@ -7,6 +7,7 @@
 // - A interface só manda ids (sistema, jogo, emulador); caminhos ficam no catálogo e são resolvidos no main.
 // - Argumentos de emulador são sempre um array (sem shell). `{rom}` marca onde entra o caminho do jogo
 //   e `{core}` (só RetroArch) o arquivo do core do sistema.
+import { validRegionOrder, type Region } from './retroVersions';
 import { validSession, type PlaySession } from './backlog';
 
 export type Media = 'cart' | 'disc' | 'card';
@@ -222,6 +223,7 @@ export interface RetroData {
   manuals?: Record<string, string>;
   profiles?: Record<string, RetroProfile>;
   versions?: RetroVersions;
+  regionOrder?: Region[];
   systems: Record<string, SystemConfig>;
   emulators: Emulator[];
   games: RetroGame[];
@@ -349,7 +351,7 @@ export function validRetro(d: RetroData): boolean {
   if (d.ignored !== undefined && (!Array.isArray(d.ignored) || d.ignored.length > LIMITS.ignored || !d.ignored.every(absPath))) return false;
   if (!optionalGameMap(d.meta, validMeta) || !optionalGameMap(d.art, validArt) ||
       !optionalGameMap(d.artHidden, v => Array.isArray(v) && v.every(k => ART_KINDS.includes(k)) && new Set(v).size === v.length) ||
-      !optionalGameMap(d.manuals, absPath) || !optionalGameMap(d.profiles, validProfile) || (d.versions !== undefined && !validVersions(d.versions))) return false;
+      !optionalGameMap(d.manuals, absPath) || !optionalGameMap(d.profiles, validProfile) || (d.versions !== undefined && !validVersions(d.versions)) || (d.regionOrder !== undefined && !validRegionOrder(d.regionOrder))) return false;
   return !!d.play && typeof d.play === 'object' && !Array.isArray(d.play) &&
     Object.entries(d.play).every(([id, p]) => gameKey(id) && !!p && typeof p.favorite === 'boolean' &&
       Array.isArray(p.sessions) && p.sessions.length <= LIMITS.sessions && p.sessions.every(validSession));

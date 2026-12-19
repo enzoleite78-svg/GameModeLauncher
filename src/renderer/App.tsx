@@ -388,6 +388,15 @@ export function App() {
           document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-y': 'f', 'shelf-b': 'Escape' };
         if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
+        // Etapa 3: abre as opções e usa os mesmos botões da navegação normal.
+        if (step === 'retro-sources') {
+          setPanel(null); setMode('retro'); setRetroView('setup');
+          setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-sources"]')?.click(), 80);
+        }
+        if (step === 'ss-pending') document.querySelector<HTMLElement>('[data-nav-key="ss-system"]')?.scrollIntoView({ block: 'center' });
+        if (['ss-edit', 'rg-screen', 'ss-auto', 'ss-manual', 'ss-batch', 'ss-cancel'].includes(step))
+          document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
+        if (step === 'rv-join') document.querySelector<HTMLElement>('[data-nav-key^="rv-join-"]')?.click();
         // Ports: abre a revisão do primeiro candidato (depois de retro-setup-ports)
         if (step === 'port-review') document.querySelector<HTMLElement>('[data-nav-key="rs-port-review-0"]')?.click();
         if (step === 'retro-emus') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);

@@ -5,6 +5,8 @@ import { validCaptureStep, captureLibrary, captureGridSource } from './captureLi
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
 import { Captures } from './captures';
 import { RetroManuals } from './retroManual';
+import { ScreenScraper } from './screenscraper';
+import { RetroHashes } from './retroHash';
 import { RetroArtStore } from './retroArt';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
@@ -18,7 +20,7 @@ import { systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
-import { saveSteamKey, steamKeySuffix } from './steamKey';
+import { readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
 import { GridArt } from './gridArt';
 import { GameDetails } from './details';
 import { CatalogStore } from './catalog';
@@ -393,10 +395,51 @@ async function start() {
   if (captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
+  // O hash usa leitura em blocos e cede a fila enquanto há uma partida.
+  let runningRetro: RetroLauncher | undefined;
+  let hashNotice: ReturnType<typeof setTimeout> | undefined;
+  const hashes = new RetroHashes(path.join(app.getPath('userData'), 'retro-hashes.json'),
+    () => !!session || !!runningRetro?.runningId, () => {
+      hashNotice ??= setTimeout(() => {
+        hashNotice = undefined;
+        win?.webContents.send('retro:changed');
+      }, 500).unref();
+    });
   const art = new RetroArtStore(catalog, path.join(app.getPath('userData'), 'retroart'));
   const manuals = new RetroManuals(catalog);
+  const scraperFixture = !!captureDir && process.env.CAPTURE_REAL !== '1' && process.env.CAPTURE_SS === '1';
+  const scraper = new ScreenScraper(path.join(app.getPath('userData'), 'screenscraper'), {
+    catalog, art, hashes, changed: () => win?.webContents.send('retro:changed'),
+    credentials: () => scraperFixture ? Promise.resolve({}) : readScreenCredentials(catalog),
+    // A captura tem dados fictícios em memória e nunca acessa o provedor.
+    transport: scraperFixture ? async target => {
+      if (new URL(String(target)).pathname.endsWith('.png')) {
+        const sample = await fs.readFile(path.join(app.getPath('userData'), 'retro-exemplo', 'Artes', 'covers', 'Cavaleiro de Bronze (USA).png'));
+        return new Response(new Uint8Array(sample));
+      }
+      return Response.json({ response: { jeux: [
+        { id: 91, noms: [{ text: 'Cavaleiro de Bronze', region: 'wor' }], dates: [{ text: '1994' }],
+          medias: [{ type: 'box-2D', region: 'wor', url: 'https://media.screenscraper.fr/fixture.png' }] },
+        { id: 92, noms: [{ text: 'Cavaleiro de Bronze II', region: 'wor' }], dates: [{ text: '1996' }] },
+      ] } });
+    } : undefined,
+  });
+  // Compartilha somente a promessa dos sufixos, sem descriptografar a cada atualização do progresso.
+  let suffixes: ReturnType<typeof screenSuffixes> | undefined;
+  handle('screen:status', async () => ({ ...await scraper.status(), fields: scraperFixture ? { devid: '••••' } :
+    await (suffixes ??= screenSuffixes(catalog).catch(error => { suffixes = undefined; throw error; })) }));
+  handle('screen:credentials', async (_, values) => {
+    await saveScreenCredentials(catalog, values);
+    suffixes = undefined;
+    await scraper.credentialsChanged();
+  });
+  handle('screen:info', (_, id) => scraper.info(id));
+  handle('screen:search', (_, id, query) => scraper.search(id, query));
+  handle('screen:review', (_, id, choice) => scraper.review(id, choice));
+  handle('screen:batch', (_, system) => scraper.start(system));
+  handle('screen:cancel', () => scraper.cancelBatch());
   protocol.handle('gameimg', async (req) => {
-    const localArt = await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
+    const localArt = await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
     if (localArt) return localArt;
     const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url)) ?? await models.serve(new URL(req.url));
     if (shot) return shot;
@@ -413,9 +456,9 @@ async function start() {
     if (report.added || report.truncated.length)
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
   }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000,
-    afterScan: (games, config) => art.scan(games, config) });
+    afterScan: async (games, config) => { hashes.scan(games); await art.scan(games, config); } });
   const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'));
-  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models);
+  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models, () => hashes.snapshot);
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   // Arquivos partem do diálogo. A fixture só existe em perfis isolados de teste/captura.
   handle('retro:artDir', (_, id, clear) => retro.artDirectory(needWin(), id, clear === true));
@@ -439,6 +482,8 @@ async function start() {
     needWin();
     return manuals.openPdf(id);
   });
+  handle('retro:versions', (_, id, operation, target) => retro.versions(id, operation, target));
+  handle('retro:regions', (_, order) => retro.regions(order));
   handle('retro:state', () => retro.state());
   handle('retro:addDir', (_, system) => retro.addDir(needWin(), system));
   handle('retro:removeDir', (_, system, index) => retro.removeDir(system, index));
@@ -480,6 +525,7 @@ async function start() {
       win?.focus();
     },
   });
+  runningRetro = retroLauncher;
   handle('retro:launch', async (_, id, emulatorId) => {
     if (captureDir) throw new Error('Indisponível no modo captura.');
     if (session) throw new Error('Feche o jogo da Steam antes de abrir um jogo retrô.');
@@ -694,7 +740,7 @@ async function seedRetro() {
   // ROMs falsas (só nomes inventados) para a estante aparecer nas capturas; capas = cores geradas pelo Museu.
   const roms: [string, string[]][] = [
     [gba, ['Lenda do Vale (Brazil).gba', 'Corrida Neon.gba', 'Robôs em Fuga (USA).gba', 'Ilha das Lanternas.gba']],
-    [snes, ['Cavaleiro de Bronze (USA).sfc', 'Torre do Relógio.sfc', 'Planeta Azul (Europe).sfc']],
+    [snes, ['Cavaleiro de Bronze (USA).sfc', 'Cavaleiro de Bronze (Europe).sfc', 'Cavaleiro de Bronze (Japan).sfc', 'Torre do Relógio.sfc', 'Planeta Azul (Europe).sfc']],
     [n64, ['Pilotos do Céu.z64', 'Futebol Total (Brazil).z64']],
   ];
   for (const [dir, names] of roms) for (const n of names) await fs.writeFile(path.join(dir, n), 'rom de exemplo ' + n);

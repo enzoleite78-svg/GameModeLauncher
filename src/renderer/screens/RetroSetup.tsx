@@ -10,6 +10,8 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
 import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
 import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, PortCandidate, PortReview } from '../../shared/types';
+import { RetroScraperSettings } from '../components/RetroScraper';
+import { RetroRegionsPanel } from '../components/RetroVersions';
 import { Modal, TextPad, nav } from '../components/Modal';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey } from '../lib/nav';
@@ -46,18 +48,18 @@ function useCall(toast: Toast) {
 
 export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) {
   const state = useRetro();
-  const [view, setView] = useState<'systems' | 'emulators'>('systems');
+  const [view, setView] = useState<'systems' | 'emulators' | 'sources'>('systems');
   const [sel, setSel] = useState(SYSTEMS[0].id);
   const [modal, setModal] = useState<ModalState | null>(null);
   const { call, busy } = useCall(toast);
 
-  useLayoutEffect(() => { enterScreen('retro-setup-' + view, view === 'systems' ? 'rs-sys-' + SYSTEMS[0].id : 'rs-tab-emus'); }, [view, !!state]);
+  useLayoutEffect(() => { enterScreen('retro-setup-' + view, view === 'systems' ? 'rs-sys-' + SYSTEMS[0].id : view === 'emulators' ? 'rs-tab-emus' : 'rs-tab-sources'); }, [view, !!state]);
 
   // B: o Modal trata o próprio B (registrado depois, roda antes). Aqui: Emuladores → Consoles → sair.
   useLayoutEffect(() => onAction(a => {
     if (a !== 'back') return false;
     sfx.back();
-    if (view === 'emulators') setView('systems');
+    if (view !== 'systems') setView('systems');
     else exit();
     return true;
   }), [view, exit]);
@@ -84,6 +86,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
           <button {...nav('rs-tab-systems')} className={view === 'systems' ? 'active' : ''} onClick={() => setView('systems')}>Consoles</button>
           <button {...nav('rs-tab-emus')} className={view === 'emulators' ? 'active' : ''} onClick={() => setView('emulators')}>
             Emuladores <small>{emus.length}</small></button>
+          <button {...nav('rs-tab-sources')} className={view === 'sources' ? 'active' : ''} onClick={() => setView('sources')}>Fontes de artes e dados</button>
           <button {...nav('rs-detect')} disabled={catalogReadOnly || busy} onClick={detect}>Detectar emuladores numa pasta</button>
           <button {...nav('rs-scan-all')} disabled={catalogReadOnly || busy} onClick={() => call(() => window.api.retroScan(null), 'Leitura concluída.')}>
             {busy ? 'Lendo…' : 'Escanear tudo'}</button>
@@ -110,7 +113,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
             addEmulator={() => setModal({ kind: 'add', system: sel })} />
         </div>
       ) : (
-        <div className="rs-emus">
+        view === 'sources' ? <div className="rs-emus"><RetroRegionsPanel state={state} /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
           {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
           {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast}
             edit={kind => setModal({ kind, id: e.id })} />)}

@@ -40,6 +40,7 @@ interface Catalog {
   retro?: RetroData;
   encryptedSteamKey?: string;
   encryptedGridKey?: string;
+  encryptedScreenCredentials?: string;
   selections?: Selections;
   backlogs?: Record<string, Backlog>;
   library: SavedLibrary | null;
@@ -65,6 +66,7 @@ async function read(file: string): Promise<Catalog | null> {
     if (data?.version !== 1 || (data.homeMotion !== undefined && typeof data.homeMotion !== 'boolean') ||
         (data.backlogs !== undefined && !validBacklogs(data.backlogs)) ||
         (data.selections !== undefined && !validSelections(data.selections)) ||
+        (data.encryptedScreenCredentials !== undefined && typeof data.encryptedScreenCredentials !== 'string') ||
         (data.encryptedGridKey !== undefined && typeof data.encryptedGridKey !== 'string') || (data.organization !== undefined && !validOrganization(data.organization)) ||
         (data.collections !== undefined && !validCollections(data.collections)) ||
         (data.settings !== undefined && !validSettingsPatch(data.settings)) ||
@@ -190,7 +192,9 @@ export class CatalogStore {
 
   private retroUpdate(change: (current: RetroData) => RetroData) {
     return this.update(current => {
-      const next = change(current.retro ?? emptyRetro());
+      const previous = current.retro ?? emptyRetro();
+      const next = change(previous);
+      if (next === previous) return current;
       if (!validRetro(next)) throw new Error('Configuração retrô inválida.');
       return { ...current, retro: next };
     });
@@ -288,8 +292,13 @@ export class CatalogStore {
     return this.retroUpdate(r => ({ ...r, manuals: { ...r.manuals, [id]: file } }));
   }
 
-  saveRetroVersions(versions: RetroVersions) {
-    return this.retroUpdate(r => ({ ...r, versions }));
+  // Resolve as versões na fila, sobre a mesma revisão que será gravada.
+  saveRetroVersions(value: RetroVersions | ((data: RetroData) => RetroVersions)) {
+    return this.retroUpdate(r => ({ ...r, versions: typeof value === 'function' ? value(r) : value }));
+  }
+
+  saveRetroRegions(regionOrder: NonNullable<RetroData['regionOrder']>) {
+    return this.retroUpdate(r => ({ ...r, regionOrder }));
   }
 
   /** Ports/recomps ignorados na revisão (retroPorts.ts). */
@@ -359,6 +368,24 @@ export class CatalogStore {
   completeOnboarding(avatar: Avatar) {
     if (!['steam', 'planet', 'bolt', 'custom'].includes(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
     return this.update((current) => ({ ...current, avatar, onboardingDone: true }));
+  }
+
+  get encryptedScreenCredentials() { return this.data.encryptedScreenCredentials; }
+
+  saveEncryptedScreenCredentials(bytes: Buffer | null) {
+    return this.update(current => ({ ...current, encryptedScreenCredentials: bytes?.toString('base64') }));
+  }
+
+  // Campos travados são lidos sobre a revisão que será gravada, inclusive durante uma importação.
+  mergeScreenMeta(id: string, incoming: RetroMeta, keepTitle: boolean) {
+    return this.retroUpdate(r => {
+      if (!r.games.some(g => g.id === id)) return r;
+      const previous = r.meta?.[id];
+      const locked = previous?.locked ?? [];
+      const values = Object.fromEntries(Object.entries(incoming).filter(([key]) => !locked.includes(key) && !(keepTitle && key === 'title')));
+      const next = { ...previous, ...values, locked, source: 'screenscraper' } as RetroMeta;
+      return JSON.stringify(previous) === JSON.stringify(next) ? r : { ...r, meta: { ...r.meta, [id]: next } };
+    });
   }
 
   get encryptedSteamKey() {

@@ -3,6 +3,15 @@ import type { DetailsState, GameState, LauncherApi, LibraryPayload, RetroReport,
 
 const api: LauncherApi = {
   // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.
+  screenStatus: () => ipcRenderer.invoke('screen:status'),
+  screenCredentials: values => ipcRenderer.invoke('screen:credentials', values),
+  screenInfo: id => ipcRenderer.invoke('screen:info', id),
+  screenSearch: (id, query) => ipcRenderer.invoke('screen:search', id, query),
+  screenReview: (id, choice) => ipcRenderer.invoke('screen:review', id, choice),
+  screenBatch: system => ipcRenderer.invoke('screen:batch', system),
+  screenCancel: () => ipcRenderer.invoke('screen:cancel'),
+  retroVersions: (id, operation, target) => ipcRenderer.invoke('retro:versions', id, operation, target),
+  retroRegions: order => ipcRenderer.invoke('retro:regions', order),
   retroState: () => ipcRenderer.invoke('retro:state'),
   retroAddDir: system => ipcRenderer.invoke('retro:addDir', system),
   retroRemoveDir: (system, index) => ipcRenderer.invoke('retro:removeDir', system, index),

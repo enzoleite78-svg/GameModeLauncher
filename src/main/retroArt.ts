@@ -212,19 +212,36 @@ export class RetroArtStore {
 
   private async copy(id: string, kind: ArtKind, source: string, locked: boolean): Promise<ArtRef> {
     const bytes = await readLimited(source, IMAGE_LIMIT);
+    return this.writeImage(id, kind, bytes, locked ? 'manual' : 'local');
+  }
+
+  private async writeImage(id: string, kind: ArtKind, bytes: Buffer, source: ArtRef['source']): Promise<ArtRef> {
+    const locked = source === 'manual';
     const { kind: ext, w, h } = imageInfo(bytes);
     const hash = createHash('sha1').update(bytes).digest('hex').slice(0, 16);
     const file = kind + '-' + hash + '.' + ext;
     const dir = await this.folder(id);
     const dest = path.join(dir, file);
     // O nome leva o hash do conteúdo: se já existe, é a mesma imagem e não precisa regravar.
-    if (await fs.lstat(dest).then(s => s.isFile(), () => false)) return { file, w, h, source: locked ? 'manual' : 'local', locked };
+    if (await fs.lstat(dest).then(s => s.isFile(), () => false)) return { file, w, h, source, locked };
     const tmp = path.join(dir, randomUUID() + '.tmp');
     try {
       await fs.writeFile(tmp, bytes, { flag: 'wx', flush: true });
       await fs.rename(tmp, dest);
     } finally { await fs.unlink(tmp).catch(() => {}); }
-    return { file, w, h, source: locked ? 'manual' : 'local', locked };
+    return { file, w, h, source, locked };
+  }
+
+  // A importação remota compartilha a fila, verifica os bloqueios e conserva a arte própria do port.
+  screenArt(id: string, kind: ArtKind, bytes: Buffer) {
+    return this.enqueue(async () => {
+      const game = this.game(id);
+      const current = this.catalog.retro.art?.[id]?.[kind];
+      if (current?.locked || this.catalog.retro.artHidden?.[id]?.includes(kind) ||
+          (game.kind !== 'rom' && current?.source === 'local')) return;
+      const ref = await this.writeImage(id, kind, bytes, 'screenscraper');
+      if (ref.file !== current?.file || ref.source !== current.source) await this.replace(id, kind, ref, false);
+    });
   }
 
   async serve(url: URL) {
@@ -384,7 +401,7 @@ export class RetroArtStore {
         if (ref && ref.file !== current?.file) await this.replace(game.id, kind, ref, false);
       }
     }
-    if (meta && Object.keys(meta).length > 2) await this.catalog.mergeLocalRetroMeta(game.id, meta);
+    if (meta && this.catalog.retro.meta?.[game.id]?.source !== 'screenscraper' && Object.keys(meta).length > 2) await this.catalog.mergeLocalRetroMeta(game.id, meta);
     this.seen.set(game.id, stampOf());
     this.seenDirty = true;
   }

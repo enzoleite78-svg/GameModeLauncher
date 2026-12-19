@@ -1,4 +1,5 @@
 import { safeStorage } from 'electron';
+import { SCREEN_FIELDS, type ScreenCredentials } from '../shared/screenscraper';
 import type { CatalogStore } from './catalog';
 
 async function requireProtection() {
@@ -6,6 +7,46 @@ async function requireProtection() {
       (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) {
     throw new Error('Proteção indisponível');
   }
+}
+
+// A dupla de desenvolvedor é obrigatória. A conta pessoal é opcional, sempre em par.
+function screenCredentials(raw: unknown): ScreenCredentials | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const result: ScreenCredentials = {};
+  for (const key of SCREEN_FIELDS) {
+    const value = Object.hasOwn(raw, key) ? (raw as ScreenCredentials)[key] : '';
+    if (typeof value !== 'string' || value.length > 256 || /[\x00-\x1f\x7f]/.test(value)) return null;
+    if (value.trim()) result[key] = value;
+  }
+  return result.devid && result.devpassword && Boolean(result.ssid) === Boolean(result.sspassword) ? result : null;
+}
+
+export async function readScreenCredentials(catalog: CatalogStore) {
+  if (!catalog.encryptedScreenCredentials) return null;
+  try {
+    await requireProtection();
+    const { result } = await safeStorage.decryptStringAsync(Buffer.from(catalog.encryptedScreenCredentials, 'base64'));
+    const credentials = screenCredentials(JSON.parse(result));
+    if (!credentials) throw new Error();
+    return credentials;
+  } catch { throw new Error('Não foi possível acessar as credenciais protegidas.'); }
+}
+
+export async function saveScreenCredentials(catalog: CatalogStore, raw: unknown) {
+  try {
+    if (raw === null) { await catalog.saveEncryptedScreenCredentials(null); return; }
+    const credentials = screenCredentials(raw);
+    if (!credentials) throw new Error();
+    await requireProtection();
+    await catalog.saveEncryptedScreenCredentials(await safeStorage.encryptStringAsync(JSON.stringify(credentials)));
+  } catch { throw new Error('Informe os pares completos de credenciais. Se o erro persistir, verifique a proteção do sistema.'); }
+}
+
+// IDs mostram o final (para o usuário reconhecer a conta); senhas nunca mostram nenhum caractere.
+export async function screenSuffixes(catalog: CatalogStore): Promise<ScreenCredentials> {
+  const credentials = await readScreenCredentials(catalog);
+  return Object.fromEntries(Object.entries(credentials ?? {}).map(([key, value]) =>
+    [key, key.endsWith('password') ? '••••' : '••••' + value.slice(value.length - Math.min(4, value.length - 1))]));
 }
 
 type Provider = 'steam' | 'grid';

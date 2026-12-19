@@ -4,6 +4,8 @@ import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from '../components/Modal';
 import { Gallery } from '../components/Gallery';
 import { RetroManualPanel } from '../components/RetroManualPanel';
+import { RetroScraperGame } from '../components/RetroScraper';
+import { RetroVersionsPanel } from '../components/RetroVersions';
 import { RetroMedia } from '../components/RetroMedia';
 import { Hints } from '../components/ui';
 import { onAction } from '../lib/input';
@@ -85,6 +87,7 @@ export function RetroGamePage({ game, state, summary, close }: {
       </nav>
       {tab === 'Detalhes' && <div className="rg-details">
         <section className="glass panel">{summary}</section>
+        {game.kind === 'rom' && <RetroVersionsPanel game={game} state={state} />}
         <section className="glass panel">
           <h2>Metadados</h2>
           <div className="rg-fields">{fields.map(field => <button {...nav('rg-edit-' + field)} key={field}
@@ -93,6 +96,7 @@ export function RetroGamePage({ game, state, summary, close }: {
             <strong>{field === 'title' ? title : meta?.[field] ?? '—'}</strong>
           </button>)}</div>
         </section>
+        <RetroScraperGame game={game} />
       </div>}
       {tab === 'Opções' && <section className="glass panel">
         <h2>Execução</h2>

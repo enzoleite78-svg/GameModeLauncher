@@ -106,7 +106,7 @@ export interface ModelInfo { console?: number; controle?: number; options: Model
 export interface PortCandidate { token: string; title: string; folder: string; exes: string[] }
 /** O que o usuário confirma na revisão. `exe` = índice em PortCandidate.exes; `args` = texto (splitArgs no main). */
 export interface PortReview { title: string; exe: number; args: string; origin: string; kind: 'port' | 'recomp' }
-export interface RetroState { data: RetroData; status: Record<string, SystemStatus>; models: Record<string, ModelInfo> }
+export interface RetroState { data: RetroData; status: Record<string, SystemStatus>; models: Record<string, ModelInfo>; hashes?: import('./retroVersions').RetroDigests }
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
 /** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
 export interface RetroReport { system: string; name: string; added: number; addedIds: string[]; truncated: string[]; unreachable: string[] }
@@ -120,6 +120,15 @@ export interface CaptureItem { file: string; time: number }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  screenStatus(): Promise<import('./screenscraper').ScreenStatus>;
+  screenCredentials(values: import('./screenscraper').ScreenCredentials | null): Promise<void>;
+  screenInfo(id: string): Promise<import('./screenscraper').ScreenResult>;
+  screenSearch(id: string, query?: string): Promise<import('./screenscraper').ScreenResult>;
+  screenReview(id: string, choice: number | null): Promise<import('./screenscraper').ScreenResult>;
+  screenBatch(system: string | null): Promise<void>;
+  screenCancel(): Promise<void>;
+  retroVersions(id: string, operation: 'primary' | 'split' | 'join', target?: string): Promise<RetroState>;
+  retroRegions(order: import('./retroVersions').Region[]): Promise<RetroState>;
   retroState(): Promise<RetroState>;
   retroAddDir(system: string): Promise<RetroState | null>;
   retroRemoveDir(system: string, index: number): Promise<RetroState>;

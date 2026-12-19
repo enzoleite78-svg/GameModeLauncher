@@ -21,14 +21,14 @@ export function Modal({ children, close, initial }: { children: ReactNode; close
     onCancel={e => { e.preventDefault(); close(); }}>{children}</dialog>;
 }
 
-export function TextPad({ value, change, cancel, pad = 'name' }: {
-  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex' | 'note' | 'url' | 'args';
+export function TextPad({ value, change, cancel, pad = 'name', masked = false }: {
+  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex' | 'note' | 'url' | 'args' | 'secret'; masked?: boolean;
 }) {
-  const [upper, setUpper] = useState(pad !== 'url' && pad !== 'args');
-  const extra = pad === 'args' ? '{}"-=:/\\.,' : pad === 'url' ? ':/?#&=%+@!~$,;()*' : pad === 'note' ? ',:;!?/()@#%+&' : '';
+  const [upper, setUpper] = useState(pad !== 'url' && pad !== 'args' && pad !== 'secret');
+  const extra = pad === 'secret' ? '!@#$%^&*()+=[]{};:\"\'\\|,<>/?~`' : pad === 'args' ? '{}"-=:/\\.,' : pad === 'url' ? ':/?#&=%+@!~$,;()*' : pad === 'note' ? ',:;!?/()@#%+&' : '';
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÁÀÂÃÉÊÍÓÔÕÚÜÇ';
   return <>
-      <p className="pad-display" ref={el => { if (el) el.scrollTop = el.scrollHeight; }}>{pad === 'hex' ? '#' : ''}{value || (pad === 'name' ? 'Digite o nome' : 'Digite o texto')}</p>
+      <p className="pad-display" ref={el => { if (el) el.scrollTop = el.scrollHeight; }}>{pad === 'hex' ? '#' : ''}{(masked ? '•'.repeat(value.length) : value) || (pad === 'name' ? 'Digite o nome' : 'Digite o texto')}</p>
       <div className="folder-keys">
         {[...(pad === 'hex' ? '0123456789ABCDEF' : (upper ? letters : letters.toLowerCase()) + '0123456789-_.' + extra)].map((c, i) =>
           <button key={i} {...nav('key-' + i)} onClick={() => change(value + c)}>{c}</button>)}

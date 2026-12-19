@@ -1961,6 +1961,17 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 }
 .retro-game-page .panel p, .retro-game-page .retro-sheet dt, .retro-game-page .rg-fields span { color: #bab0c9; }
 .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
+/* Lista de preferências com controles alinhados para teclado, mouse e controle. */
+.rv-regions { display: grid; gap: .4rem; margin: .75rem 0 0; padding-left: 1.25rem; }
+.rv-regions li { margin: 0; align-items: center; }
+.rv-regions strong { width: 9rem; }
+/* Candidatos e campos da fonte remota cabem no diálogo também em retrato. */
+.ss-field { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; margin-block: .5rem; }
+.ss-field input { flex: 1 1 12rem; min-width: 0; padding: .5rem; }
+.ss-field > span { flex: 1 0 100%; }
+.ss-candidates { display: grid; gap: .5rem; max-height: 30vh; }
+.ss-candidates button { display: flex; align-items: center; gap: .8rem; text-align: left; }
+.ss-candidates img { width: 3rem; max-height: 4.5rem; object-fit: contain; }
 .rg-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
 .rg-fields, .rg-options { display: grid; gap: .6rem; }
 .rg-fields button, .rg-options button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }

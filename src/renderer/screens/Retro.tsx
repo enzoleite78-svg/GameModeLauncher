@@ -18,6 +18,7 @@ import { Modal, nav } from '../components/Modal';
 import { glyphText, hoverFocus } from '../components/ui';
 import { size as formatSize } from '../lib/format';
 import { onAction } from '../lib/input';
+import { groupVersions } from '../../shared/retroVersions';
 import { loadMuseum, museumData, museumHost, perfLevel, preloadModels, refreshBoxes } from '../lib/museum';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
@@ -91,12 +92,16 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
   const light = useRef(0); // índice em Museum.lights() (o Museu não informa a iluminação atual)
   // Jogos com o título já resolvido (meta.title editado na página vence o nome do arquivo):
   // assim estante, grade, ficha e overlay mostram o mesmo nome.
-  const selectedGames = useMemo(() => recent ? recentRetroGames(state.data.games, recent) : state.data.games, [state.data.games, recent]);
+  // Uma caixa por grupo. As demais versões continuam acessíveis nos detalhes.
+  const selectedGames = useMemo(() => groupVersions(state.data, recent ? recentRetroGames(state.data.games, recent) : state.data.games)
+    .map(group => group.primary), [state.data, recent]);
   const games = useMemo(() => selectedGames.map(g => { const t = displayTitle(state.data, g); return t === g.title ? g : { ...g, title: t }; }),
     [selectedGames, state.data.games, state.data.meta]);
   // primeiro jogo na ordem da grade (SYSTEMS, depois título) — foco inicial da lista simples
   const firstGrid = SYSTEMS.map(s => games.find(g => g.system === s.id && !g.hidden)).find(Boolean);
-  const byId = useMemo(() => new Map(games.map(g => [g.id, g])), [games]);
+  // A página continua aberta se o usuário trocar a versão principal enquanto a consulta.
+  // Guarda o jogo CRU (título do arquivo, usado no agrupamento de versões); para exibir, use displayTitle.
+  const byId = useMemo(() => new Map(state.data.games.filter(g => !g.hidden).map(g => [g.id, g])), [state.data.games]);
   // Se a pasta for removida em segundo plano, a estante não fica pausada sem página.
   const detailed = page ? byId.get(page) : undefined;
   useEffect(() => { if (page && !detailed) setPage(null); }, [page, detailed]);
@@ -259,7 +264,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
       {mode === 'museum' && <>
         <div ref={focusRef} className="shelf-focus" data-nav data-nav-key="shelf" tabIndex={-1} aria-label="Estante" />
         <div className="shelf-bar" aria-live="polite">
-          {g ? (g.missing ? <><strong>{g.title}</strong><span>Arquivo indisponível agora</span></> : null) : sel?.wide ? <><strong>{sel.wide.label}</strong><span>{sel.wide.sub}</span></>
+          {g ? (g.missing ? <><strong>{displayTitle(state.data, g)}</strong><span>Arquivo indisponível agora</span></> : null) : sel?.wide ? <><strong>{sel.wide.label}</strong><span>{sel.wide.sub}</span></>
             : sel?.row ? <><strong>{sel.row.name}</strong><span>{sel.row.games?.length ?? 0} jogos</span></> : null}
         </div>
       </>}
@@ -272,7 +277,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
       {detailed && <RetroGamePage key={detailed.id} game={detailed} state={state} close={closePage}
         summary={<Summary game={detailed} state={state} toast={toast} close={closePage} />} />}
       {launching && <div className="launch-overlay retro-launch" data-nav-layer>
-        <div className="launch-card"><strong>{launching.title}</strong><div className="spinner" /><p>Abrindo no emulador…</p></div>
+        <div className="launch-card"><strong>{displayTitle(state.data, launching)}</strong><div className="spinner" /><p>Abrindo no emulador…</p></div>
       </div>}
     </div>
   );
