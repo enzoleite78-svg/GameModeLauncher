@@ -9,6 +9,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { isUserData } from '../shared/userData';
+import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
+  gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig } from '../shared/retro';
 import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
 
 const AVATAR_FILE = /^avatar-[a-z0-9]{8}\.(png|jpg|webp|gif)$/;
@@ -34,6 +36,8 @@ interface Catalog {
   capturesDir?: string;
   customAvatar?: string;
   soundPacks?: SoundPack[];
+  /** Modo Retrô (v0.5): consoles, emuladores, jogos e uso. Ver src/shared/retro.ts. */
+  retro?: RetroData;
   encryptedSteamKey?: string;
   encryptedGridKey?: string;
   selections?: Selections;
@@ -68,6 +72,7 @@ async function read(file: string): Promise<Catalog | null> {
         (data.capturesDir !== undefined && (typeof data.capturesDir !== 'string' || !path.isAbsolute(data.capturesDir))) ||
         (data.customAvatar !== undefined && (typeof data.customAvatar !== 'string' || !AVATAR_FILE.test(data.customAvatar))) ||
         (data.soundPacks !== undefined && !validPacks(data.soundPacks)) ||
+        (data.retro !== undefined && !validRetro(data.retro)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     return data;
@@ -172,6 +177,82 @@ export class CatalogStore {
       if (settings.soundPack && !Object.hasOwn({ default: 1, arcade: 1, soft: 1 }, settings.soundPack) &&
           !soundPacks.some(p => p.id === settings.soundPack)) settings.soundPack = 'default';
       return { ...current, soundPacks, settings };
+    });
+  }
+
+  // ---- Retrô (v0.5) ----
+  // Tudo passa por retroUpdate, que valida o resultado inteiro com validRetro antes de gravar.
+  // Nenhum método aqui toca em arquivos do usuário: "remover" mexe só nas referências.
+
+  get retro(): RetroData {
+    return this.data.retro ?? emptyRetro();
+  }
+
+  private retroUpdate(change: (current: RetroData) => RetroData) {
+    return this.update(current => {
+      const next = change(current.retro ?? emptyRetro());
+      if (!validRetro(next)) throw new Error('Configuração retrô inválida.');
+      return { ...current, retro: next };
+    });
+  }
+
+  /** Grava a configuração de um console (pastas, subpastas, emulador padrão e alternativo). */
+  async saveRetroSystem(id: string, config: SystemConfig) {
+    if (!validSystem(id) || !validSystemConfig(config)) throw new Error('Console inválido.');
+    const clean: SystemConfig = { dirs: [...config.dirs], recursive: config.recursive, emulator: config.emulator, alt: config.alt };
+    await this.retroUpdate(r => ({ ...r, systems: { ...r.systems, [id]: clean } }));
+  }
+
+  retroSystem(id: string): SystemConfig {
+    return this.retro.systems[id] ?? emptySystem();
+  }
+
+  /** Adiciona ou substitui (mesmo id) um emulador. */
+  async saveEmulator(emu: Emulator) {
+    if (!validEmulator(emu)) throw new Error('Emulador inválido.');
+    const clean: Emulator = { id: emu.id, preset: emu.preset, name: emu.name, exe: emu.exe, args: [...emu.args],
+      workdir: emu.workdir, systems: [...emu.systems] };
+    await this.retroUpdate(r => ({ ...r, emulators: r.emulators.some(e => e.id === emu.id)
+      ? r.emulators.map(e => e.id === emu.id ? clean : e) : [...r.emulators, clean] }));
+  }
+
+  /** Remove só o cadastro; consoles e jogos que apontavam para ele voltam para "sem emulador". */
+  async removeEmulator(id: string) {
+    await this.retroUpdate(r => ({
+      ...r,
+      emulators: r.emulators.filter(e => e.id !== id),
+      systems: Object.fromEntries(Object.entries(r.systems).map(([k, s]) =>
+        [k, { ...s, emulator: s.emulator === id ? null : s.emulator, alt: s.alt === id ? null : s.alt }])),
+      games: r.games.map(g => g.emulator === id ? { ...g, emulator: null } : g),
+    }));
+  }
+
+  /** Usado pelo scanner: substitui a lista inteira de jogos (já mesclada com a anterior em retroScan.ts). */
+  async saveRetroGames(games: RetroGame[]) {
+    await this.retroUpdate(r => ({ ...r, games }));
+  }
+
+  /** Muda campos que o usuário controla num jogo: emulador próprio e ocultar. */
+  async patchRetroGame(id: string, patch: { emulator?: string | null; hidden?: boolean }) {
+    if (!gameKey(id) || !this.retro.games.some(g => g.id === id)) throw new Error('Jogo inválido.');
+    await this.retroUpdate(r => ({ ...r, games: r.games.map(g => g.id !== id ? g : {
+      ...g,
+      ...(patch.emulator !== undefined ? { emulator: patch.emulator } : {}),
+      ...(patch.hidden !== undefined ? { hidden: patch.hidden } : {}),
+    }) }));
+  }
+
+  async setRetroFavorite(id: string, favorite: boolean) {
+    if (!gameKey(id) || typeof favorite !== 'boolean') throw new Error('Jogo inválido.');
+    await this.retroUpdate(r => ({ ...r, play: { ...r.play, [id]: { favorite, sessions: r.play[id]?.sessions ?? [] } } }));
+  }
+
+  /** Sessão de jogo retrô (mais recente primeiro; guarda as 500 últimas por jogo). */
+  async recordRetroSession(id: string, session: PlaySession) {
+    if (!gameKey(id) || !validSession(session)) throw new Error('Sessão inválida.');
+    await this.retroUpdate(r => {
+      const prev = r.play[id] ?? { favorite: false, sessions: [] };
+      return { ...r, play: { ...r.play, [id]: { favorite: prev.favorite, sessions: [session, ...prev.sessions].slice(0, 500) } } };
     });
   }
 
