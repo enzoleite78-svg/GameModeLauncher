@@ -22,10 +22,10 @@ export function Modal({ children, close, initial }: { children: ReactNode; close
 }
 
 export function TextPad({ value, change, cancel, pad = 'name' }: {
-  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex' | 'note' | 'url';
+  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex' | 'note' | 'url' | 'args';
 }) {
-  const [upper, setUpper] = useState(pad !== 'url');
-  const extra = pad === 'url' ? ':/?#&=%+@!~$,;()*' : pad === 'note' ? ',:;!?/()@#%+&' : '';
+  const [upper, setUpper] = useState(pad !== 'url' && pad !== 'args');
+  const extra = pad === 'args' ? '{}"-=:/\\.,' : pad === 'url' ? ':/?#&=%+@!~$,;()*' : pad === 'note' ? ',:;!?/()@#%+&' : '';
   const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÁÀÂÃÉÊÍÓÔÕÚÜÇ';
   return <>
       <p className="pad-display" ref={el => { if (el) el.scrollTop = el.scrollHeight; }}>{pad === 'hex' ? '#' : ''}{value || (pad === 'name' ? 'Digite o nome' : 'Digite o texto')}</p>

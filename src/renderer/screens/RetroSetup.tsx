@@ -1,0 +1,318 @@
+// Configurações do Retrô: "Consoles, Emuladores e Jogos" (v0.5, PLAN.md etapa 2).
+//
+// Duas visões:
+//  - Consoles: lista à esquerda (estado + contagem) e detalhe do console focado à direita
+//    (pastas de jogos, subpastas, emulador padrão/alternativo, testar, escanear).
+//  - Emuladores: cada emulador cadastrado com comando, consoles atendidos, pasta de trabalho, testar e remover.
+//
+// Tudo que muda dados chama o main por id; o main abre os diálogos nativos e devolve o estado novo.
+// B volta: fecha o modal → volta para Consoles → sai para a estante.
+import { useCallback, useLayoutEffect, useState } from 'react';
+import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
+import type { DetectCandidate, RetroState } from '../../shared/types';
+import { Modal, TextPad, nav } from '../components/Modal';
+import { onAction } from '../lib/input';
+import { enterScreen, focusByKey } from '../lib/nav';
+import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
+import { sfx } from '../lib/sound';
+import { catalogReadOnly } from '../lib/store';
+
+type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
+type ModalState =
+  | { kind: 'add'; system: string }
+  | { kind: 'args'; id: string }
+  | { kind: 'systems'; id: string }
+  | { kind: 'detect'; list: DetectCandidate[] }
+  | { kind: 'remove'; id: string };
+
+/** Executa uma chamada ao main uma de cada vez, aplica o estado devolvido e mostra o erro como toast. */
+function useCall(toast: Toast) {
+  const [busy, setBusy] = useState(false);
+  const call = useCallback(async <T,>(fn: () => Promise<T>, ok?: string): Promise<T | undefined> => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await fn();
+      if (result && typeof result === 'object' && 'data' in (result as object)) setRetroState(result as unknown as RetroState);
+      if (result && ok) { sfx.accept(); toast(ok, 'ok'); }
+      return result;
+    } catch (err) {
+      sfx.error();
+      toast(ipcMessage(err, 'Não foi possível salvar.'), 'warn');
+    } finally { setBusy(false); }
+  }, [busy, toast]);
+  return { call, busy };
+}
+
+export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) {
+  const state = useRetro();
+  const [view, setView] = useState<'systems' | 'emulators'>('systems');
+  const [sel, setSel] = useState(SYSTEMS[0].id);
+  const [modal, setModal] = useState<ModalState | null>(null);
+  const { call, busy } = useCall(toast);
+
+  useLayoutEffect(() => { enterScreen('retro-setup-' + view, view === 'systems' ? 'rs-sys-' + SYSTEMS[0].id : 'rs-tab-emus'); }, [view, !!state]);
+
+  // B: o Modal trata o próprio B (registrado depois, roda antes). Aqui: Emuladores → Consoles → sair.
+  useLayoutEffect(() => onAction(a => {
+    if (a !== 'back') return false;
+    sfx.back();
+    if (view === 'emulators') setView('systems');
+    else exit();
+    return true;
+  }), [view, exit]);
+
+  const closeModal = (focus: string) => { setModal(null); requestAnimationFrame(() => focusByKey(focus, false)); };
+
+  if (!state) return <div className="screen retro retro-setup"><p className="rs-loading">Carregando…</p></div>;
+  const { data, status } = state;
+  const emus = data.emulators;
+
+  async function detect() {
+    const list = await call(() => window.api.retroDetect());
+    if (list === null || list === undefined) return;
+    if (!list.length) { toast('Nenhum emulador conhecido nessa pasta.', 'info'); return; }
+    setModal({ kind: 'detect', list });
+  }
+
+  return (
+    <div className="screen retro retro-setup scroll">
+      <header className="rs-head">
+        <h1>Consoles, <em>Emuladores</em> e Jogos</h1>
+        <p>Escolha as pastas dos seus jogos e o emulador de cada console. Nada é apagado do disco: remover tira só da lista.</p>
+        <div className="rs-tabs">
+          <button {...nav('rs-tab-systems')} className={view === 'systems' ? 'active' : ''} onClick={() => setView('systems')}>Consoles</button>
+          <button {...nav('rs-tab-emus')} className={view === 'emulators' ? 'active' : ''} onClick={() => setView('emulators')}>
+            Emuladores <small>{emus.length}</small></button>
+          <button {...nav('rs-detect')} disabled={catalogReadOnly || busy} onClick={detect}>Detectar emuladores numa pasta</button>
+        </div>
+      </header>
+
+      {view === 'systems' ? (
+        <div className="rs-body">
+          <div className="rs-list">
+            {SYSTEMS.map(s => {
+              const st = status[s.id];
+              return (
+                <button key={s.id} {...nav('rs-sys-' + s.id)} data-nav-group="rs-systems"
+                  className={`rs-sys ${sel === s.id ? 'selected' : ''}`} style={{ '--hue': s.hue } as React.CSSProperties}
+                  onFocus={() => setSel(s.id)} onClick={() => focusByKey('rs-add-dir', false)}>
+                  <strong>{s.name}</strong>
+                  <span className={`rs-chip ${st?.state ?? 'none'}`}>{STATE_LABEL[st?.state ?? 'none']}</span>
+                  {!!st?.games && <small>{st.games} {st.games === 1 ? 'jogo' : 'jogos'}</small>}
+                </button>
+              );
+            })}
+          </div>
+          <SystemDetail key={sel} id={sel} state={state} call={call} busy={busy} toast={toast}
+            addEmulator={() => setModal({ kind: 'add', system: sel })} />
+        </div>
+      ) : (
+        <div className="rs-emus">
+          {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
+          {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast}
+            edit={kind => setModal({ kind, id: e.id })} />)}
+        </div>
+      )}
+
+      {modal?.kind === 'add' && <AddEmulator system={modal.system} close={() => closeModal('rs-add-emu')}
+        pick={async preset => {
+          const r = await call(() => window.api.retroAddEmulator(preset, modal.system));
+          if (r === undefined) return;
+          closeModal('rs-emu');
+          if (r) { sfx.accept(); toast(r.warning ?? 'Emulador cadastrado.', r.warning ? 'warn' : 'ok'); setRetroState(r.state); }
+        }}
+        detect={() => { setModal(null); void detect(); }} />}
+      {modal?.kind === 'args' && <ArgsEditor emu={emus.find(e => e.id === modal.id)!} call={call}
+        close={() => closeModal('rs-args-' + modal.id)} />}
+      {modal?.kind === 'systems' && <SystemsPicker emu={emus.find(e => e.id === modal.id)!} call={call}
+        close={() => closeModal('rs-systems-' + modal.id)} />}
+      {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} />}
+      {modal?.kind === 'remove' && (() => {
+        const emu = emus.find(e => e.id === modal.id)!;
+        return <Modal initial="rs-remove-no" close={() => closeModal('rs-remove-' + modal.id)}>
+          <h2 id="folder-title">Remover {emu.name}?</h2>
+          <p>Só o cadastro sai do launcher. O emulador continua instalado em{'\n'}{emu.exe}</p>
+          <footer>
+            <button {...nav('rs-remove-no')} onClick={() => closeModal('rs-remove-' + modal.id)}>Cancelar</button>
+            <button {...nav('rs-remove-yes')} className="folder-primary" onClick={async () => {
+              if (await call(() => window.api.retroRemoveEmulator(emu.id), 'Emulador removido.')) closeModal('rs-tab-emus');
+            }}>Remover</button>
+          </footer>
+        </Modal>;
+      })()}
+    </div>
+  );
+}
+
+type Call = ReturnType<typeof useCall>['call'];
+
+/** Detalhe de um console: pastas, subpastas, emuladores, testar. (Escanear agora entra na etapa 3.) */
+function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
+  id: string; state: RetroState; call: Call; busy: boolean; toast: Toast; addEmulator: () => void;
+}) {
+  const sys = systemById(id)!;
+  const cfg = state.data.systems[id] ?? emptySystem();
+  const st = state.status[id];
+  const serving = state.data.emulators.filter(e => e.systems.includes(id));
+  const nameOf = (eid: string | null) => serving.find(e => e.id === eid)?.name ?? 'Nenhum';
+  // Selecionar avança para o próximo emulador compatível (Nenhum → A → B → Nenhum).
+  const nextEmu = (eid: string | null) => {
+    const opts = [null, ...serving.map(e => e.id)];
+    return opts[(opts.indexOf(eid) + 1) % opts.length];
+  };
+  const ro = catalogReadOnly || busy;
+  const ports = id === 'ports';
+  return (
+    <section className="rs-detail" style={{ '--hue': sys.hue } as React.CSSProperties}>
+      <div className="rs-detail-head">
+        <h2>{sys.name}</h2><span>{sys.maker}</span>
+        <span className={`rs-chip ${st?.state ?? 'none'}`}>{STATE_LABEL[st?.state ?? 'none']}</span>
+      </div>
+      {!!st?.missing.length && <p className="rs-warn" role="alert">Não encontrado agora: {st.missing.join(' · ')}</p>}
+
+      <h3>Pastas de jogos</h3>
+      {!cfg.dirs.length && <p className="rs-note">Nenhuma pasta. Aceita: {sys.exts.join(' ')}</p>}
+      {cfg.dirs.map((d, i) => (
+        <div key={d} className="rs-row">
+          <span className={st?.missing.includes(d) ? 'gone' : ''}>{d}</span>
+          <button {...nav('rs-dir-' + i)} disabled={ro} onClick={async () => {
+            if (await call(() => window.api.retroRemoveDir(id, i), 'Pasta tirada da lista (nenhum arquivo foi apagado).')) focusByKey('rs-add-dir', false);
+          }}>Remover</button>
+        </div>
+      ))}
+      <div className="rs-actions">
+        <button {...nav('rs-add-dir')} disabled={ro} onClick={() => call(() => window.api.retroAddDir(id), 'Pasta adicionada.')}>Adicionar pasta</button>
+        <button {...nav('rs-recursive')} disabled={ro} role="switch" aria-checked={cfg.recursive} className="rs-switch"
+          onClick={() => call(() => window.api.retroSetSystem(id, { recursive: !cfg.recursive }))}>Incluir subpastas <i /></button>
+      </div>
+
+      {!ports && <>
+        <h3>Emulador</h3>
+        <button {...nav('rs-emu')} disabled={ro} className="rs-cycle"
+          onClick={() => serving.length ? call(() => window.api.retroSetSystem(id, { emulator: nextEmu(cfg.emulator) })) : addEmulator()}>
+          Padrão <span>‹ {nameOf(cfg.emulator)} ›</span></button>
+        <button {...nav('rs-alt')} disabled={ro || !serving.length} className="rs-cycle"
+          onClick={() => call(() => window.api.retroSetSystem(id, { alt: nextEmu(cfg.alt) }))}>
+          Alternativo <span>‹ {nameOf(cfg.alt)} ›</span></button>
+        <div className="rs-actions">
+          <button {...nav('rs-add-emu')} disabled={ro} onClick={addEmulator}>Adicionar emulador</button>
+          {cfg.emulator && <button {...nav('rs-test')} disabled={busy} onClick={async () => {
+            const r = await call(() => window.api.retroTestEmulator(cfg.emulator!));
+            if (r) toast(r.message, r.ok ? 'ok' : 'warn');
+          }}>Testar emulador</button>}
+        </div>
+      </>}
+      {ports && <p className="rs-note">Ports e recomps rodam direto no Windows, sem emulador. A revisão dos executáveis encontrados chega na etapa 7.</p>}
+    </section>
+  );
+}
+
+/** Um emulador cadastrado: comando (prévia), consoles, pasta de trabalho, testar, remover. */
+function EmulatorCard({ emu, call, busy, toast, edit }: {
+  emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove') => void;
+}) {
+  const ro = catalogReadOnly || busy;
+  return (
+    <div className="rs-emu">
+      <div className="rs-emu-head">
+        <strong>{emu.name}</strong>
+        <span>{emu.systems.map(s => systemById(s)?.name).join(' · ')}</span>
+      </div>
+      <code title="Prévia do comando">{emu.exe} {joinArgs(emu.args)}</code>
+      <p className="rs-note">Pasta de trabalho: {emu.workdir ?? 'a do emulador'}</p>
+      <div className="rs-actions">
+        <button {...nav('rs-args-' + emu.id)} disabled={ro} onClick={() => edit('args')}>Argumentos</button>
+        <button {...nav('rs-systems-' + emu.id)} disabled={ro} onClick={() => edit('systems')}>Consoles</button>
+        <button {...nav('rs-workdir-' + emu.id)} disabled={ro}
+          onClick={() => call(() => window.api.retroEmulatorWorkdir(emu.id, !!emu.workdir), 'Pasta de trabalho salva.')}>
+          {emu.workdir ? 'Usar a pasta do emulador' : 'Escolher pasta de trabalho'}</button>
+        <button {...nav('rs-test-' + emu.id)} disabled={busy} onClick={async () => {
+          const r = await call(() => window.api.retroTestEmulator(emu.id));
+          if (r) toast(r.message, r.ok ? 'ok' : 'warn');
+        }}>Testar</button>
+        <button {...nav('rs-remove-' + emu.id)} disabled={ro} onClick={() => edit('remove')}>Remover</button>
+      </div>
+    </div>
+  );
+}
+
+/** Escolha do emulador a cadastrar: presets que atendem o console, Personalizado ou Detectar numa pasta. */
+function AddEmulator({ system, close, pick, detect }: {
+  system: string; close: () => void; pick: (preset: string | null) => void; detect: () => void;
+}) {
+  const presets = EMULATOR_PRESETS.filter(p => p.systems.includes(system));
+  return <Modal initial={presets.length ? 'rs-preset-0' : 'rs-preset-custom'} close={close}>
+    <h2 id="folder-title">Adicionar emulador — {systemById(system)?.name}</h2>
+    <p>Escolha o emulador e depois o arquivo .exe dele. Nada é baixado.</p>
+    <div className="membership">
+      {presets.map((p, i) => <button key={p.id} {...nav('rs-preset-' + i)} onClick={() => pick(p.id)}>
+        {p.name}<small>{p.exes[0]}</small></button>)}
+      <button {...nav('rs-preset-custom')} onClick={() => pick(null)}>Outro (personalizado)</button>
+      <button {...nav('rs-preset-detect')} onClick={detect}>Procurar emuladores numa pasta</button>
+    </div>
+    <footer><button {...nav('rs-add-cancel')} onClick={close}>Cancelar</button></footer>
+  </Modal>;
+}
+
+/** Argumentos: texto (teclado físico) ou TextPad (controle). {rom} = jogo; {core} = core do RetroArch. */
+function ArgsEditor({ emu, call, close }: { emu: Emulator; call: Call; close: () => void }) {
+  const [text, setText] = useState(joinArgs(emu.args));
+  const [pad, setPad] = useState(false);
+  const preset = EMULATOR_PRESETS.find(p => p.id === emu.preset);
+  const save = async (value: string) => { if (await call(() => window.api.retroUpdateEmulator(emu.id, { args: value }), 'Argumentos salvos.')) close(); };
+  if (pad) return <Modal initial="key-0" close={() => setPad(false)}>
+    <h2 id="folder-title">Argumentos</h2>
+    <TextPad pad="args" value={text} change={v => { if (v.length <= 4000) setText(v); }} cancel={() => setPad(false)} />
+  </Modal>;
+  return <Modal initial="rs-args-input" close={close}>
+    <h2 id="folder-title">Argumentos — {emu.name}</h2>
+    <p>{'{rom}'} marca onde entra o jogo{emu.preset === 'retroarch' ? ' e {core} o core do console' : ''}. Use aspas para juntar palavras.</p>
+    <div className="folder-form-line">
+      <input {...nav('rs-args-input')} value={text} spellCheck={false} aria-label="Argumentos" onChange={e => setText(e.target.value)}
+        onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); void save(text); } }} />
+    </div>
+    <p className="rs-note">Exemplo: {emu.exe} {text.replace('{rom}', '"E:\\Jogos\\Exemplo.iso"')}</p>
+    <footer>
+      {preset && <button {...nav('rs-args-reset')} onClick={() => setText(joinArgs(preset.args))}>Restaurar padrão</button>}
+      <button {...nav('rs-args-pad')} onClick={() => setPad(true)}>Digitar</button>
+      <button {...nav('rs-args-save')} className="folder-primary" onClick={() => save(text)}>Salvar</button>
+    </footer>
+  </Modal>;
+}
+
+/** Quais consoles este emulador atende (pelo menos um). */
+function SystemsPicker({ emu, call, close }: { emu: Emulator; call: Call; close: () => void }) {
+  const [chosen, setChosen] = useState(emu.systems);
+  return <Modal initial={'rs-pick-' + SYSTEMS[0].id} close={close}>
+    <h2 id="folder-title">Consoles do {emu.name}</h2>
+    <div className="rs-picks">
+      {SYSTEMS.filter(s => s.id !== 'ports').map(s => <button key={s.id} {...nav('rs-pick-' + s.id)} role="switch"
+        aria-checked={chosen.includes(s.id)}
+        onClick={() => setChosen(c => c.includes(s.id) ? c.filter(x => x !== s.id) : [...c, s.id])}>{s.name}</button>)}
+    </div>
+    <footer>
+      <button {...nav('rs-pick-cancel')} onClick={close}>Cancelar</button>
+      <button {...nav('rs-pick-save')} className="folder-primary" disabled={!chosen.length}
+        onClick={async () => { if (await call(() => window.api.retroUpdateEmulator(emu.id, { systems: chosen }), 'Consoles salvos.')) close(); }}>Salvar</button>
+    </footer>
+  </Modal>;
+}
+
+/** Resultado do "Detectar": marcar quais cadastrar. */
+function DetectList({ list, call, close }: { list: DetectCandidate[]; call: Call; close: () => void }) {
+  const [chosen, setChosen] = useState(list.map(c => c.token));
+  return <Modal initial="rs-found-0" close={close}>
+    <h2 id="folder-title">Emuladores encontrados</h2>
+    <div className="membership">
+      {list.map((c, i) => <button key={c.token} {...nav('rs-found-' + i)} role="switch" aria-checked={chosen.includes(c.token)}
+        onClick={() => setChosen(x => x.includes(c.token) ? x.filter(t => t !== c.token) : [...x, c.token])}>
+        {c.name}<small>{c.file}</small></button>)}
+    </div>
+    <footer>
+      <button {...nav('rs-found-cancel')} onClick={close}>Cancelar</button>
+      <button {...nav('rs-found-save')} className="folder-primary" disabled={!chosen.length}
+        onClick={async () => { if (await call(() => window.api.retroAddDetected(chosen), `${chosen.length} emulador(es) cadastrado(s).`)) close(); }}>Cadastrar</button>
+    </footer>
+  </Modal>;
+}

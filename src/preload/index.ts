@@ -2,6 +2,23 @@ import { contextBridge, ipcRenderer } from 'electron';
 import type { DetailsState, GameState, LauncherApi, LibraryPayload } from '../shared/types';
 
 const api: LauncherApi = {
+  // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.
+  retroState: () => ipcRenderer.invoke('retro:state'),
+  retroAddDir: system => ipcRenderer.invoke('retro:addDir', system),
+  retroRemoveDir: (system, index) => ipcRenderer.invoke('retro:removeDir', system, index),
+  retroSetSystem: (system, patch) => ipcRenderer.invoke('retro:setSystem', system, patch),
+  retroAddEmulator: (preset, system) => ipcRenderer.invoke('retro:addEmulator', preset, system),
+  retroUpdateEmulator: (id, patch) => ipcRenderer.invoke('retro:updateEmulator', id, patch),
+  retroEmulatorWorkdir: (id, reset) => ipcRenderer.invoke('retro:emulatorWorkdir', id, reset),
+  retroRemoveEmulator: id => ipcRenderer.invoke('retro:removeEmulator', id),
+  retroTestEmulator: id => ipcRenderer.invoke('retro:testEmulator', id),
+  retroDetect: () => ipcRenderer.invoke('retro:detect'),
+  retroAddDetected: tokens => ipcRenderer.invoke('retro:addDetected', tokens),
+  onRetroChanged(cb) {
+    const h = () => cb();
+    ipcRenderer.on('retro:changed', h);
+    return () => ipcRenderer.removeListener('retro:changed', h);
+  },
   showDetails: rect => ipcRenderer.invoke('details:show', rect),
   hideDetails: () => ipcRenderer.invoke('details:hide'),
   detailsCommand: (cmd, amount) => ipcRenderer.invoke('details:command', cmd, amount),

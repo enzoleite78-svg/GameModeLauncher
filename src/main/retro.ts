@@ -1,0 +1,267 @@
+// Modo RETRÔ no processo principal (v0.5).
+//
+// Responsabilidades, por etapa do PLAN.md:
+//  2. Configuração: pastas por console, emuladores (presets, personalizado, "Detectar"), estados dos caminhos.
+//  3. Scanner e monitoramento: em retroScan.ts; esta classe só agenda (`scan`) e avisa a interface.
+//  4. Lançamento: em retroLaunch.ts.
+//
+// Regras (não quebrar):
+//  - Caminhos só entram pelo diálogo nativo ou por um token criado aqui ("Detectar"); a interface manda ids.
+//  - Nada aqui apaga, move ou executa arquivos do usuário. "Remover" mexe só no catálogo.
+//  - Checagem de caminho tem tempo-limite: um disco de rede fora do ar não pode travar a tela.
+import { dialog, type BrowserWindow } from 'electron';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import type { CatalogStore } from './catalog';
+import {
+  EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
+  type Emulator, type SystemConfig,
+} from '../shared/retro';
+import type { RetroState, SystemStatus, DetectCandidate } from '../shared/types';
+
+/** stat com tempo-limite (3 s). Retorna null se não existir, não responder ou der erro. */
+export function statSafe(file: string, ms = 3000) {
+  return Promise.race([
+    fs.stat(file).catch(() => null),
+    new Promise<null>(resolve => setTimeout(() => resolve(null), ms).unref?.()),
+  ]);
+}
+
+const newId = (prefix: string) => prefix + randomBytes(4).toString('hex');
+
+export class RetroService {
+  /** Resultados de "Detectar", válidos por 10 min: a interface escolhe por token, nunca manda o caminho. */
+  private detected = new Map<string, DetectCandidate & { exe: string; at: number }>();
+
+  constructor(private catalog: CatalogStore, private changed: () => void, private scanSoon: (system: string | null) => void) {}
+
+  /** Estado completo para a interface: dados do catálogo + estado de cada console. */
+  async state(): Promise<RetroState> {
+    return { data: this.catalog.retro, status: await this.status() };
+  }
+
+  /**
+   * Estado de cada console (PLAN.md etapa 2):
+   *  none    = Não configurado (sem pasta nem emulador)
+   *  partial = Configurado (falta a pasta ou o emulador)
+   *  missing = Caminho não encontrado (alguma pasta ou o exe do emulador não existe agora)
+   *  ready   = Pronto para jogar
+   * Ports e Recomps não precisam de emulador.
+   */
+  async status(): Promise<Record<string, SystemStatus>> {
+    const r = this.catalog.retro;
+    const out: Record<string, SystemStatus> = {};
+    const exists = new Map<string, Promise<boolean>>();
+    const check = (p: string, dir: boolean) => {
+      const key = (dir ? 'd:' : 'f:') + p.toLowerCase();
+      if (!exists.has(key)) exists.set(key, statSafe(p).then(s => !!s && (dir ? s.isDirectory() : s.isFile())));
+      return exists.get(key)!;
+    };
+    await Promise.all(SYSTEMS.map(async s => {
+      const cfg = r.systems[s.id] ?? emptySystem();
+      const emu = r.emulators.find(e => e.id === cfg.emulator) ?? null;
+      const missing: string[] = [];
+      for (const d of cfg.dirs) if (!await check(d, true)) missing.push(d);
+      if (emu && !await check(emu.exe, false)) missing.push(emu.exe);
+      const games = r.games.filter(g => g.system === s.id && !g.hidden).length;
+      const needsEmu = s.id !== 'ports';
+      const hasDirs = cfg.dirs.length > 0, hasEmu = !needsEmu || !!emu;
+      const state = missing.length ? 'missing' : hasDirs && hasEmu ? 'ready' : hasDirs || (needsEmu && emu) ? 'partial' : 'none';
+      out[s.id] = { state, missing, games };
+    }));
+    return out;
+  }
+
+  private system(id: unknown): SystemConfig {
+    if (!validSystem(id)) throw new Error('Console inválido.');
+    return this.catalog.retroSystem(id);
+  }
+
+  /** Adiciona uma pasta de jogos pelo diálogo nativo e já agenda a leitura dela. */
+  async addDir(win: BrowserWindow, system: unknown) {
+    const cfg = this.system(system);
+    const result = await dialog.showOpenDialog(win, { title: 'Pasta de jogos', properties: ['openDirectory'] });
+    const dir = result.filePaths[0];
+    if (result.canceled || !dir) return null;
+    if (!absPath(dir)) throw new Error('Esse caminho não é aceito (use uma pasta local ou de rede).');
+    if (cfg.dirs.some(d => d.toLowerCase() === dir.toLowerCase())) throw new Error('Essa pasta já está na lista.');
+    if (cfg.dirs.length >= 20) throw new Error('Limite de 20 pastas por console.');
+    await this.catalog.saveRetroSystem(system as string, { ...cfg, dirs: [...cfg.dirs, dir] });
+    this.scanSoon(system as string);
+    return this.done();
+  }
+
+  /** Tira a pasta da lista. Os arquivos continuam no disco; os jogos dela somem na próxima leitura. */
+  async removeDir(system: unknown, index: unknown) {
+    const cfg = this.system(system);
+    if (!Number.isInteger(index) || (index as number) < 0 || (index as number) >= cfg.dirs.length) throw new Error('Pasta inválida.');
+    await this.catalog.saveRetroSystem(system as string, { ...cfg, dirs: cfg.dirs.filter((_, i) => i !== index) });
+    this.scanSoon(system as string);
+    return this.done();
+  }
+
+  /** Subpastas, emulador padrão e alternativo. O emulador precisa atender o console. */
+  async setSystem(system: unknown, patch: { recursive?: unknown; emulator?: unknown; alt?: unknown }) {
+    const cfg = this.system(system);
+    const next = { ...cfg };
+    const serves = (id: unknown) => id === null ||
+      (emulatorId(id) && this.catalog.retro.emulators.some(e => e.id === id && e.systems.includes(system as string)));
+    if (patch?.recursive !== undefined) {
+      if (typeof patch.recursive !== 'boolean') throw new Error('Valor inválido.');
+      next.recursive = patch.recursive;
+    }
+    for (const k of ['emulator', 'alt'] as const) if (patch?.[k] !== undefined) {
+      if (!serves(patch[k])) throw new Error('Esse emulador não atende este console.');
+      next[k] = patch[k] as string | null;
+    }
+    await this.catalog.saveRetroSystem(system as string, next);
+    if (patch?.recursive !== undefined) this.scanSoon(system as string);
+    return this.done();
+  }
+
+  /**
+   * Cadastra um emulador escolhendo o .exe no diálogo. `preset` null = personalizado (argumentos ['{rom}']).
+   * Se o console ainda não tiver emulador padrão, este vira o padrão. Nome de exe diferente do esperado só gera aviso.
+   */
+  async addEmulator(win: BrowserWindow, preset: unknown, system: unknown) {
+    this.system(system);
+    const p = preset === null ? null : presetById(preset);
+    if (preset !== null && !p) throw new Error('Emulador desconhecido.');
+    const result = await dialog.showOpenDialog(win, {
+      title: p ? `Executável do ${p.name}` : 'Executável do emulador',
+      properties: ['openFile'], filters: [{ name: 'Programas', extensions: ['exe'] }],
+    });
+    const exe = result.filePaths[0];
+    if (result.canceled || !exe) return null;
+    const warning = p && !p.exes.includes(path.basename(exe).toLowerCase())
+      ? `O arquivo escolhido não se chama ${p.exes[0]}. Confira se é o ${p.name}.` : undefined;
+    const id = await this.register(p?.id ?? null, exe, system as string);
+    return { state: await this.done(), id, warning };
+  }
+
+  private async register(preset: string | null, exe: string, system: string | null) {
+    if (!absPath(exe) || !/\.exe$/i.test(exe)) throw new Error('Escolha um arquivo .exe.');
+    if (this.catalog.retro.emulators.length >= 40) throw new Error('Limite de 40 emuladores.');
+    const p = presetById(preset);
+    const emu: Emulator = {
+      id: newId('emu-'), preset: p?.id ?? null, name: p?.name ?? (path.basename(exe, path.extname(exe)).slice(0, 80) || 'Emulador'),
+      exe, args: p ? [...p.args] : ['{rom}'], workdir: null,
+      systems: p ? [...p.systems] : [system ?? 'nes'],
+    };
+    await this.catalog.saveEmulator(emu);
+    // Primeiro emulador de cada console vira o padrão (só onde ainda não há um).
+    for (const s of emu.systems) {
+      const cfg = this.catalog.retroSystem(s);
+      if (!cfg.emulator && (s === system || !system)) await this.catalog.saveRetroSystem(s, { ...cfg, emulator: emu.id });
+    }
+    return emu.id;
+  }
+
+  /** Muda nome, argumentos (texto digitado, dividido sem shell) e sistemas atendidos. */
+  async updateEmulator(id: unknown, patch: { name?: unknown; args?: unknown; systems?: unknown }) {
+    const emu = this.catalog.retro.emulators.find(e => e.id === id);
+    if (!emu) throw new Error('Emulador inválido.');
+    const next: Emulator = { ...emu };
+    if (patch?.name !== undefined) {
+      if (typeof patch.name !== 'string' || !patch.name.trim()) throw new Error('Dê um nome ao emulador.');
+      next.name = patch.name.trim().slice(0, 80);
+    }
+    if (patch?.args !== undefined) {
+      if (typeof patch.args !== 'string' || patch.args.length > 4000) throw new Error('Argumentos inválidos.');
+      const args = splitArgs(patch.args);
+      if (!validArgs(args, emu.preset))
+        throw new Error(emu.preset === 'retroarch' ? 'Use {rom} exatamente uma vez ({core} é opcional).' : 'Use {rom} exatamente uma vez para indicar o jogo.');
+      next.args = args;
+    }
+    if (patch?.systems !== undefined) {
+      if (!Array.isArray(patch.systems) || !patch.systems.length || !patch.systems.every(validSystem))
+        throw new Error('Escolha ao menos um console.');
+      next.systems = [...new Set(patch.systems as string[])];
+    }
+    await this.catalog.saveEmulator(next);
+    // Consoles que deixaram de ser atendidos perdem a referência (padrão/alternativo).
+    for (const [s, cfg] of Object.entries(this.catalog.retro.systems)) {
+      if (next.systems.includes(s)) continue;
+      if (cfg.emulator === emu.id || cfg.alt === emu.id)
+        await this.catalog.saveRetroSystem(s, { ...cfg, emulator: cfg.emulator === emu.id ? null : cfg.emulator, alt: cfg.alt === emu.id ? null : cfg.alt });
+    }
+    return this.done();
+  }
+
+  /** Diretório de trabalho do emulador (null = pasta do exe). */
+  async emulatorWorkdir(win: BrowserWindow, id: unknown, reset: unknown) {
+    const emu = this.catalog.retro.emulators.find(e => e.id === id);
+    if (!emu) throw new Error('Emulador inválido.');
+    let workdir: string | null = null;
+    if (reset !== true) {
+      const result = await dialog.showOpenDialog(win, { title: 'Pasta de trabalho do emulador', defaultPath: path.dirname(emu.exe), properties: ['openDirectory'] });
+      if (result.canceled || !result.filePaths[0]) return null;
+      if (!absPath(result.filePaths[0])) throw new Error('Esse caminho não é aceito.');
+      workdir = result.filePaths[0];
+    }
+    await this.catalog.saveEmulator({ ...emu, workdir });
+    return this.done();
+  }
+
+  /** Remove só o cadastro (o emulador continua instalado). */
+  async removeEmulator(id: unknown) {
+    if (!emulatorId(id)) throw new Error('Emulador inválido.');
+    await this.catalog.removeEmulator(id);
+    return this.done();
+  }
+
+  /** "Testar emulador": confere se o .exe existe. Não executa nada. */
+  async testEmulator(id: unknown) {
+    const emu = this.catalog.retro.emulators.find(e => e.id === id);
+    if (!emu) throw new Error('Emulador inválido.');
+    const st = await statSafe(emu.exe);
+    return st?.isFile() ? { ok: true, message: `${emu.name} encontrado.` } : { ok: false, message: `Não encontrei ${emu.exe}.` };
+  }
+
+  /**
+   * "Detectar": procura executáveis conhecidos (EMULATOR_PRESETS[].exes) até 2 níveis abaixo da pasta escolhida.
+   * Só lê nomes de arquivo; não abre nem executa nada. Para em 3000 entradas.
+   */
+  async detect(win: BrowserWindow) {
+    const result = await dialog.showOpenDialog(win, { title: 'Pasta onde ficam os emuladores', properties: ['openDirectory'] });
+    const root = result.filePaths[0];
+    if (result.canceled || !root) return null;
+    const known = new Map(EMULATOR_PRESETS.flatMap(p => p.exes.map(e => [e, p] as const)));
+    const have = new Set(this.catalog.retro.emulators.map(e => e.exe.toLowerCase()));
+    const found: (DetectCandidate & { exe: string; at: number })[] = [];
+    let seen = 0;
+    const walk = async (dir: string, depth: number): Promise<void> => {
+      const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const e of entries) {
+        if (++seen > 3000) return;
+        const full = path.join(dir, e.name);
+        if (e.isDirectory() && depth < 2 && !e.name.startsWith('.')) await walk(full, depth + 1);
+        const p = e.isFile() ? known.get(e.name.toLowerCase()) : undefined;
+        if (p && absPath(full) && !have.has(full.toLowerCase()))
+          found.push({ token: randomBytes(8).toString('hex'), preset: p.id, name: p.name, file: path.relative(root, full), exe: full, at: Date.now() });
+      }
+    };
+    await walk(root, 0);
+    this.detected.clear();
+    for (const f of found) this.detected.set(f.token, f);
+    return found.map(({ token, preset, name, file }) => ({ token, preset, name, file }));
+  }
+
+  /** Cadastra os candidatos escolhidos em "Detectar" (por token). */
+  async addDetected(tokens: unknown) {
+    if (!Array.isArray(tokens) || tokens.length > 40) throw new Error('Seleção inválida.');
+    for (const t of tokens) {
+      const c = typeof t === 'string' ? this.detected.get(t) : undefined;
+      if (!c || Date.now() - c.at > 600000) throw new Error('A detecção expirou. Procure de novo.');
+      this.detected.delete(t as string);
+      await this.register(c.preset, c.exe, null);
+    }
+    return this.done();
+  }
+
+  private async done() {
+    this.changed();
+    return this.state();
+  }
+}

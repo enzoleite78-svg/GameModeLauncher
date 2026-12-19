@@ -1,65 +1,51 @@
+// Tela inicial do modo RETRÔ.
+// v0.5: estado vazio com "Configurar consoles" e a grade de consoles com estado e contagem.
+// A estante do Museu (etapa 5 do PLAN.md) substitui a grade quando houver jogos.
 import { useLayoutEffect, type CSSProperties } from 'react';
+import { SYSTEMS } from '../../shared/retro';
 import { hoverFocus } from '../components/ui';
 import { enterScreen } from '../lib/nav';
+import { STATE_LABEL, useRetro } from '../lib/retro';
 
-// Prévia do ambiente Retrô: identidade clara e colorida, uma "área" por console.
-// A estante de caixas e o leitor de ROMs entram na próxima etapa.
-const SYSTEMS: [string, string, number][] = [
-  ['NES', 'Nintendo', 350],
-  ['SNES', 'Nintendo', 265],
-  ['Nintendo 64', 'Nintendo', 145],
-  ['GameCube', 'Nintendo', 262],
-  ['Wii', 'Nintendo', 200],
-  ['Wii U', 'Nintendo', 195],
-  ['Switch', 'Nintendo', 355],
-  ['Game Boy', 'Nintendo', 95],
-  ['GBA', 'Nintendo', 245],
-  ['DS', 'Nintendo', 210],
-  ['3DS', 'Nintendo', 5],
-  ['PlayStation', 'Sony', 220],
-  ['PS2', 'Sony', 230],
-  ['PSP', 'Sony', 250],
-  ['Mega Drive', 'Sega', 0],
-  ['Saturn', 'Sega', 25],
-  ['Dreamcast', 'Sega', 30],
-  ['Ports & Recomps', 'PC nativo', 160],
-];
-
-export function Retro({ onToast }: { onToast: (t: string) => void }) {
+export function Retro({ onSetup }: { onToast: (t: string) => void; onSetup: () => void }) {
+  const state = useRetro();
   useLayoutEffect(() => {
-    enterScreen('retro');
-  }, []);
+    enterScreen('retro', 'retro-setup');
+  }, [!!state]);
+
+  const configured = state ? SYSTEMS.filter(s => state.status[s.id]?.state !== 'none') : [];
+  const total = configured.reduce((n, s) => n + (state?.status[s.id]?.games ?? 0), 0);
 
   return (
     <div className="screen retro scroll">
       <div className="retro-head">
-        <span className="retro-tag">EM CONSTRUÇÃO</span>
+        <span className="retro-tag">{total ? `${total} ${total === 1 ? 'JOGO' : 'JOGOS'}` : 'COMECE AQUI'}</span>
         <h1>
           Seus jogos, <em>nas caixas.</em>
         </h1>
         <p>
-          A estante com as caixas no plástico, uma área para cada console e o leitor automático das suas pastas de
-          ROMs chegam na próxima etapa.
+          {configured.length
+            ? 'Os consoles configurados aparecem abaixo. A estante com as caixas chega em seguida.'
+            : 'Escolha a pasta dos seus jogos e o emulador de cada console. O launcher monta a biblioteca sozinho.'}
         </p>
+        <button className="retro-setup-button" data-nav data-nav-key="retro-setup" onMouseEnter={hoverFocus} onClick={onSetup}>
+          {configured.length ? 'Consoles, Emuladores e Jogos' : 'Configurar consoles'}
+        </button>
       </div>
-      <div className="systems">
-        {SYSTEMS.map(([name, maker, hue], i) => (
-          <button
-            key={name}
-            className="system"
-            data-nav
-            data-nav-group="systems"
-            data-nav-key={`sys-${name}`}
-            data-nav-default={i === 0 ? '' : undefined}
-            style={{ '--hue': hue } as CSSProperties}
-            onClick={() => onToast(`${name}: configure emulador e pastas na próxima etapa`)}
-            onMouseEnter={hoverFocus}
-          >
-            <strong>{name}</strong>
-            <span>{maker}</span>
-          </button>
-        ))}
-      </div>
+      {!!configured.length && (
+        <div className="systems">
+          {configured.map(s => {
+            const st = state!.status[s.id];
+            return (
+              <button key={s.id} className="system" data-nav data-nav-group="systems" data-nav-key={`sys-${s.id}`}
+                style={{ '--hue': s.hue } as CSSProperties} onClick={onSetup} onMouseEnter={hoverFocus}>
+                <strong>{s.name}</strong>
+                <span>{st.games ? `${st.games} ${st.games === 1 ? 'jogo' : 'jogos'} · ` : ''}{STATE_LABEL[st.state]}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

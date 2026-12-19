@@ -7,6 +7,7 @@ import { Captures } from './captures';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
+import { RetroService } from './retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -378,6 +379,7 @@ async function start() {
       return { on: s.sound, volume: s.volume, pack: s.soundPack, file: own ? 'data:' + own.type + ';base64,' + own.bytes.toString('base64') : null };
     });
   if (captureDir && process.env.CAPTURE_REAL !== '1') await seedCaptures(captures);
+  if (captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   protocol.handle('gameimg', async (req) => {
@@ -387,6 +389,21 @@ async function start() {
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
     return await grid.handle(req) ?? images.handle(req);
   });
+
+  // ---- Retrô (v0.5). Diálogos precisam da janela e ficam indisponíveis no modo captura. ----
+  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), () => { /* scanner: etapa 3 */ });
+  const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
+  handle('retro:state', () => retro.state());
+  handle('retro:addDir', (_, system) => retro.addDir(needWin(), system));
+  handle('retro:removeDir', (_, system, index) => retro.removeDir(system, index));
+  handle('retro:setSystem', (_, system, patch) => retro.setSystem(system, patch));
+  handle('retro:addEmulator', (_, preset, system) => retro.addEmulator(needWin(), preset, system));
+  handle('retro:updateEmulator', (_, id, patch) => retro.updateEmulator(id, patch));
+  handle('retro:emulatorWorkdir', (_, id, reset) => retro.emulatorWorkdir(needWin(), id, reset));
+  handle('retro:removeEmulator', (_, id) => retro.removeEmulator(id));
+  handle('retro:testEmulator', (_, id) => retro.testEmulator(id));
+  handle('retro:detect', () => retro.detect(needWin()));
+  handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
 
   const details = new GameDetails(app.getPath('userData'), catalog);
   handle('game:achievements', async (_, id, refresh) => {
@@ -538,6 +555,26 @@ app.on('will-quit', () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+
+/**
+ * Modo captura: consoles de exemplo no perfil temporário, com os quatro estados da tela de consoles
+ * (GBA pronto, SNES com caminho não encontrado, N64 só com pasta, o resto não configurado).
+ * Os .exe são arquivos vazios: nunca são executados aqui.
+ */
+async function seedRetro() {
+  const root = path.join(app.getPath('userData'), 'retro-exemplo');
+  const dir = (...p: string[]) => fs.mkdir(path.join(root, ...p), { recursive: true }).then(() => path.join(root, ...p));
+  const gba = await dir('Jogos', 'GBA'), snes = await dir('Jogos', 'SNES'), n64 = await dir('Jogos', 'N64');
+  const emu = await dir('Emuladores', 'mGBA');
+  await fs.writeFile(path.join(emu, 'mGBA.exe'), '');
+  const mgba = { id: 'emu-0000mgba', preset: 'mgba', name: 'mGBA', exe: path.join(emu, 'mGBA.exe'), args: ['-f', '{rom}'], workdir: null, systems: ['gb', 'gbc', 'gba'] };
+  const snes9x = { id: 'emu-000snes9', preset: 'snes9x', name: 'Snes9x', exe: path.join(root, 'Emuladores', 'Snes9x', 'snes9x-x64.exe'), args: ['-fullscreen', '{rom}'], workdir: null, systems: ['snes'] };
+  await catalog.saveEmulator(mgba);
+  await catalog.saveEmulator(snes9x);
+  await catalog.saveRetroSystem('gba', { dirs: [gba], recursive: true, emulator: mgba.id, alt: null });
+  await catalog.saveRetroSystem('snes', { dirs: [snes], recursive: true, emulator: snes9x.id, alt: null });
+  await catalog.saveRetroSystem('n64', { dirs: [n64], recursive: false, emulator: null, alt: null });
+}
 
 /** Modo captura: capturas de exemplo no perfil temporário para a galeria aparecer nas imagens. */
 async function seedCaptures(service: Captures) {

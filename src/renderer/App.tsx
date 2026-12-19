@@ -18,6 +18,7 @@ import { Home } from './screens/Home';
 import { Library } from './screens/Library';
 import { Setup, type Panel } from './screens/Setup';
 import { Retro } from './screens/Retro';
+import { RetroSetup } from './screens/RetroSetup';
 import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
 import { initSettings, updateSettings, useSettings } from './lib/settings';
@@ -44,6 +45,8 @@ export function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const settings = useSettings();
   const [mode, setModeState] = useState<Mode>('pc');
+  /** Dentro do Retrô: a estante (shelf) ou "Consoles, Emuladores e Jogos" (setup). */
+  const [retroView, setRetroView] = useState<'shelf' | 'setup'>('shelf');
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
   const [launching, setLaunching] = useState<Game | null>(null);
@@ -179,6 +182,7 @@ export function App() {
     setModeState(m);
     document.documentElement.dataset.mode = m;
     if (m === 'pc') setStack([{ name: 'home' }]);
+    else setRetroView('shelf');
   }, []);
 
   const setTab = useCallback(
@@ -346,6 +350,10 @@ export function App() {
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
         if (step === 'retro') setMode('retro');
+        // Retrô (v0.5): tela de consoles com um console focado e a visão de emuladores.
+        if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
+        if (step.startsWith('retro-setup-')) setTimeout(() => document.querySelector<HTMLElement>(`[data-nav-key="rs-sys-${step.slice(12)}"]`)?.focus(), 50);
+        if (step === 'retro-emus') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);
         // ex.: "move-down-right" → baixo, direita
         if (step.startsWith('move-')) step.slice(5).split('-').forEach((d) => move(d as 'up'));
       },
@@ -359,7 +367,8 @@ export function App() {
     <div className="app mode-pc">
       {warning}
       <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
-        library={lib} update={setLib} toast={toast} />
+        library={lib} update={setLib} toast={toast}
+        retroSetup={panel === 'settings' ? () => { setPanel(null); setMode('retro'); setRetroView('setup'); } : undefined} />
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       <Toasts items={toasts} />
       <Rest games={all} />
@@ -371,8 +380,11 @@ export function App() {
 
   let screen;
   let hints: [Action, string][];
-  if (mode === 'retro') {
-    screen = <Retro key="retro" onToast={toast} />;
+  if (mode === 'retro' && retroView === 'setup') {
+    screen = <RetroSetup key="retro-setup" toast={toast} exit={() => setRetroView('shelf')} />;
+    hints = [['accept', 'Selecionar'], ['back', 'Voltar']];
+  } else if (mode === 'retro') {
+    screen = <Retro key="retro" onToast={toast} onSetup={() => setRetroView('setup')} />;
     hints = [
       ['accept', 'Selecionar'],
       ['lb', 'Abas'],

@@ -1,3 +1,4 @@
+import type { RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
 import type { Artwork, ArtType, ArtOptions } from './artwork';
 import type { Organization } from './organization';
@@ -94,11 +95,30 @@ export type AchievementResult =
   | { status: 'ok'; items: Achievement[]; stale?: boolean }
   | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
 
+// ---- Retrô (v0.5) ----
+/** none = Não configurado · partial = Configurado (falta algo) · missing = Caminho não encontrado · ready = Pronto para jogar */
+export interface SystemStatus { state: 'none' | 'partial' | 'missing' | 'ready'; missing: string[]; games: number }
+export interface RetroState { data: RetroData; status: Record<string, SystemStatus> }
+/** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
+export interface DetectCandidate { token: string; preset: string; name: string; file: string }
+
 export interface CaptureItem { file: string; time: number }
 
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  retroState(): Promise<RetroState>;
+  retroAddDir(system: string): Promise<RetroState | null>;
+  retroRemoveDir(system: string, index: number): Promise<RetroState>;
+  retroSetSystem(system: string, patch: { recursive?: boolean; emulator?: string | null; alt?: string | null }): Promise<RetroState>;
+  retroAddEmulator(preset: string | null, system: string): Promise<{ state: RetroState; id: string; warning?: string } | null>;
+  retroUpdateEmulator(id: string, patch: { name?: string; args?: string; systems?: string[] }): Promise<RetroState>;
+  retroEmulatorWorkdir(id: string, reset: boolean): Promise<RetroState | null>;
+  retroRemoveEmulator(id: string): Promise<RetroState>;
+  retroTestEmulator(id: string): Promise<{ ok: boolean; message: string }>;
+  retroDetect(): Promise<DetectCandidate[] | null>;
+  retroAddDetected(tokens: string[]): Promise<RetroState>;
+  onRetroChanged(cb: () => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;
   detailsCommand(cmd: 'back' | 'forward' | 'reload' | 'scroll', amount?: number): Promise<void>;

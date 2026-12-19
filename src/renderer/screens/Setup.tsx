@@ -28,6 +28,8 @@ interface Props {
   library: LibraryPayload;
   update: (lib: LibraryPayload) => void;
   toast: (text: string, tone?: ToastMsg['tone']) => void;
+  /** Abre "Consoles, Emuladores e Jogos" no modo Retrô (v0.5). */
+  retroSetup?: () => void;
 }
 
 function ApiKey({ toast, next, grid = false }: Pick<Props, 'toast'> & { next?: () => void; grid?: boolean }) {
@@ -376,7 +378,7 @@ function CacheSettings({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
-export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast }: Props) {
+export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast, retroSetup }: Props) {
   const settings = panel === 'settings';
   const [finishing, setFinishing] = useState(false);
   const step = settings ? -1 : steps.indexOf(panel);
@@ -411,6 +413,8 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <Preferences library={library} update={update} toast={toast} />
             <CacheSettings toast={toast} />
             <CaptureFolder toast={toast} />
+            {retroSetup && <button data-nav data-nav-key="set-retro" className="setup-line" onMouseEnter={hoverFocus} onClick={retroSetup}>
+              Consoles, Emuladores e Jogos <span>Retrô ›</span></button>}
           </div>
           <Accessibility toast={toast} />
           <ScreenCare toast={toast} />
