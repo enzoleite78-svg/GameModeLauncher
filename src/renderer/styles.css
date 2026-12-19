@@ -1941,3 +1941,32 @@ html[data-shelf] .mode-retro .toast { background: #0b0e16ee; color: #e8ecf5; }
 /* Modais no modo Retrô: o tema claro do Retrô muda --text para escuro; o modal é sempre escuro, então fixa o texto claro. */
 .mode-retro .folder-dialog { --text: #eef2f8; color: #eef2f8; }
 .mode-retro .folder-dialog .rs-note { color: #aab6c8; }
+
+/* Página retrô sobre a estante pausada. Os painéis empilham em retrato. */
+.retro-game-page { position: absolute; inset: 0; z-index: 8; overflow: auto; background: #100c17; color: var(--text); }
+.app:has(.retro-game-page) > .hints { display: none; }
+.rg-body { width: min(100%, 96rem); margin: 0 auto; padding: 7rem clamp(1.4rem, 4vw, 5rem) 6rem; }
+.rg-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
+.rg-heading h1 { margin: 0; font-size: clamp(2rem, 4vw, 4rem); overflow-wrap: anywhere; }
+.rg-heading p { color: var(--muted); margin: 0 0 .5rem; }
+.rg-tabs { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1.5rem 0; }
+.rg-tabs button, .rg-options button, .rg-fields button, .retro-game-page .sheet-actions button {
+  min-height: 2.8rem; padding: .55rem .85rem; border-radius: .6rem; background: #ffffff12;
+}
+.rg-tabs [aria-current] { background: #66428a; }
+.retro-game-page [data-nav]:focus, .rg-input:focus { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* O modo Retrô clareia painéis genéricos. Aqui o fundo escuro mantém a leitura sobre a estante. */
+html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
+  background: #20192c; color: #f0eafa; border: 1px solid #ffffff19; backdrop-filter: none;
+}
+.retro-game-page .panel p, .retro-game-page .retro-sheet dt, .retro-game-page .rg-fields span { color: #bab0c9; }
+.retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
+.rg-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
+.rg-fields, .rg-options { display: grid; gap: .6rem; }
+.rg-fields button, .rg-options button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }
+.rg-fields strong, .rg-options code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.retro-game-page .sheet-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rg-input { width: 100%; background: #17121f; color: var(--text); border: 1px solid #ffffff26; border-radius: .5rem; padding: .6rem; }
+@media (max-aspect-ratio: 1/1) {
+  .rg-details { grid-template-columns: 1fr; }
+}

@@ -123,6 +123,12 @@ export interface SystemConfig {
   /** Emulador padrão e alternativo (ids de `emulators`). */
   emulator: string | null;
   alt: string | null;
+  artDir?: string | null;
+  saves?: string | null;
+  states?: string | null;
+  bios?: string | null;
+  textures?: string | null;
+  shader?: string | null;
 }
 
 export type GameKind = 'rom' | 'port' | 'recomp';
@@ -163,7 +169,43 @@ export interface RetroPlay {
   sessions: PlaySession[];
 }
 
+// Dados separados da lista que o scanner reescreve.
+export const META_FIELDS = { title: 'Título', year: 'Ano', dev: 'Estúdio', pub: 'Publicadora',
+  genre: 'Gênero', players: 'Jogadores', desc: 'Descrição', rating: 'Avaliação (0 a 5)' } as const;
+export type MetaField = keyof typeof META_FIELDS;
+export type RetroSource = 'local' | 'screenscraper' | 'manual';
+
+export interface RetroMeta {
+  title?: string;
+  year?: number;
+  dev?: string;
+  pub?: string;
+  genre?: string;
+  players?: string;
+  desc?: string;
+  rating?: number;
+  source: RetroSource;
+  ssId?: number;
+  locked: string[];
+}
+
+export const ART_KINDS = ['front', 'back', 'spine', 'full', 'media', 'mediaBack', 'logo', 'hero', 'shot'] as const;
+export type ArtKind = typeof ART_KINDS[number];
+export interface ArtRef { file: string; source: RetroSource; locked: boolean; w: number; h: number }
+export type RetroArt = Partial<Record<ArtKind, ArtRef>>;
+export interface RetroProfile { args?: string[]; shader?: string | null }
+export interface RetroVersions { manual: Record<string, string>; primary: Record<string, string> }
+
+/** Título mostrado: o editado à mão (meta.title) vence o nome tirado do arquivo pelo scanner. */
+export function displayTitle(d: Pick<RetroData, 'meta'>, g: RetroGame) {
+  return d.meta?.[g.id]?.title ?? g.title;
+}
+
 export interface RetroData {
+  meta?: Record<string, RetroMeta>;
+  art?: Record<string, RetroArt>;
+  profiles?: Record<string, RetroProfile>;
+  versions?: RetroVersions;
   systems: Record<string, SystemConfig>;
   emulators: Emulator[];
   games: RetroGame[];
@@ -210,7 +252,8 @@ export function validEmulator(e: Emulator): boolean {
 export function validSystemConfig(c: SystemConfig): boolean {
   return !!c && Array.isArray(c.dirs) && c.dirs.length <= LIMITS.dirs && c.dirs.every(absPath) &&
     new Set(c.dirs.map(d => d.toLowerCase())).size === c.dirs.length && typeof c.recursive === 'boolean' &&
-    (c.emulator === null || emulatorId(c.emulator)) && (c.alt === null || emulatorId(c.alt));
+    (c.emulator === null || emulatorId(c.emulator)) && (c.alt === null || emulatorId(c.alt)) &&
+    [c.artDir, c.saves, c.states, c.bios, c.textures].every(v => v == null || absPath(v)) && validShader(c.shader);
 }
 
 export function validRetroGame(g: RetroGame): boolean {
@@ -225,6 +268,58 @@ export function validRetroGame(g: RetroGame): boolean {
     (port ? /\.exe$/i.test(g.path) && validArgs(g.args ?? [], null, false) : g.args === undefined);
 }
 
+// Referência a um preset do RetroArch. A aplicação do shader entra na etapa 5.
+function validShader(value: unknown) {
+  return value == null || (absPath(value) && /\.(slangp|glslp)$/i.test(value));
+}
+
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+const validSource = (v: unknown) => v === 'local' || v === 'screenscraper' || v === 'manual';
+
+export function validMetaValue(key: MetaField, value: unknown): boolean {
+  if (key === 'year') return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9999;
+  if (key === 'rating') return typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 5;
+  if (key === 'desc') return typeof value === 'string' && value.length <= 4000 && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
+  return str(value, 200) && value.trim().length > 0;
+}
+
+function validMeta(value: unknown): boolean {
+  return record(value) && validSource(value.source) &&
+    (value.ssId === undefined || (Number.isSafeInteger(value.ssId) && Number(value.ssId) > 0)) &&
+    Array.isArray(value.locked) && new Set(value.locked).size === value.locked.length &&
+    value.locked.every(key => typeof key === 'string' && Object.hasOwn(META_FIELDS, key)) &&
+    Object.entries(value).every(([key, v]) => ['source', 'ssId', 'locked'].includes(key) ||
+      (Object.hasOwn(META_FIELDS, key) && validMetaValue(key as MetaField, v)));
+}
+
+function validArt(value: unknown): boolean {
+  return record(value) && Object.entries(value).every(([kind, ref]) =>
+    ART_KINDS.includes(kind as ArtKind) && record(ref) &&
+    // Só um nome raster dentro da pasta do jogo, sem caminhos ou nomes de dispositivo.
+    typeof ref.file === 'string' && /^[a-z0-9_-]{1,120}\.(png|jpe?g|webp)$/i.test(ref.file) &&
+    !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])\./i.test(ref.file) &&
+    validSource(ref.source) && typeof ref.locked === 'boolean' &&
+    [ref.w, ref.h].every(n => Number.isSafeInteger(n) && Number(n) > 0));
+}
+
+function validProfile(value: unknown): boolean {
+  return record(value) && Object.keys(value).every(k => k === 'args' || k === 'shader') &&
+    (value.args === undefined || validArgs(value.args, 'retroarch')) && validShader(value.shader);
+}
+
+function validVersions(value: unknown): boolean {
+  return record(value) && record(value.manual) && record(value.primary) &&
+    Object.entries(value.manual).every(([id, key]) => gameKey(id) && (key === '' || str(key, 512))) &&
+    Object.entries(value.primary).every(([key, id]) => str(key, 512) && gameKey(id));
+}
+
+function optionalGameMap(value: unknown, validate: (entry: unknown) => boolean) {
+  return value === undefined || (record(value) && Object.entries(value).every(([id, entry]) => gameKey(id) && validate(entry)));
+}
+
 export function validRetro(d: RetroData): boolean {
   if (!d || typeof d !== 'object' || !d.systems || typeof d.systems !== 'object' || Array.isArray(d.systems)) return false;
   if (!Object.entries(d.systems).every(([id, c]) => validSystem(id) && validSystemConfig(c))) return false;
@@ -236,6 +331,8 @@ export function validRetro(d: RetroData): boolean {
   if (!Array.isArray(d.games) || d.games.length > LIMITS.games || !d.games.every(validRetroGame) ||
       new Set(d.games.map(g => g.id)).size !== d.games.length || !d.games.every(g => !g.emulator || emus.has(g.emulator))) return false;
   if (d.ignored !== undefined && (!Array.isArray(d.ignored) || d.ignored.length > LIMITS.ignored || !d.ignored.every(absPath))) return false;
+  if (!optionalGameMap(d.meta, validMeta) || !optionalGameMap(d.art, validArt) ||
+      !optionalGameMap(d.profiles, validProfile) || (d.versions !== undefined && !validVersions(d.versions))) return false;
   return !!d.play && typeof d.play === 'object' && !Array.isArray(d.play) &&
     Object.entries(d.play).every(([id, p]) => gameKey(id) && !!p && typeof p.favorite === 'boolean' &&
       Array.isArray(p.sessions) && p.sessions.length <= LIMITS.sessions && p.sessions.every(validSession));

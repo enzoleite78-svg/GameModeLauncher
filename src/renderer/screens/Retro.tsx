@@ -10,13 +10,14 @@
 //   B = voltar dentro do Museu; na visão geral, sobe para o Header. Analógico direito gira o que está na mão.
 // LB/RB/Select continuam com o App (abas e PC/Retrô).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { SYSTEMS, systemById, type RetroGame } from '../../shared/retro';
+import { SYSTEMS, displayTitle, systemById, type RetroGame } from '../../shared/retro';
 import type { RetroRun, RetroState } from '../../shared/types';
+import { RetroGamePage } from './RetroGame';
 import { Modal, nav } from '../components/Modal';
 import { glyphText, hoverFocus } from '../components/ui';
 import { size as formatSize } from '../lib/format';
 import { onAction } from '../lib/input';
-import { loadMuseum, museumData, museumHost, perfLevel, preloadModels } from '../lib/museum';
+import { loadMuseum, museumData, museumHost, perfLevel, preloadModels, retitleBoxes } from '../lib/museum';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
 import { useSettings } from '../lib/settings';
@@ -74,16 +75,34 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
   const [mode, setMode] = useState<'loading' | 'museum' | 'grid'>('loading');
   const [sel, setSel] = useState<Selection>(null);
   const [sheet, setSheet] = useState<string | null>(null);
+  const [page, setPage] = useState<string | null>(null);
   const focusRef = useRef<HTMLDivElement>(null);
   const light = useRef(0); // índice em Museum.lights() (o Museu não informa a iluminação atual)
-  const games = state.data.games;
+  // Jogos com o título já resolvido (meta.title editado na página vence o nome do arquivo):
+  // assim estante, grade, ficha e overlay mostram o mesmo nome.
+  const games = useMemo(() => state.data.games.map(g => { const t = displayTitle(state.data, g); return t === g.title ? g : { ...g, title: t }; }),
+    [state.data.games, state.data.meta]);
   // primeiro jogo na ordem da grade (SYSTEMS, depois título) — foco inicial da lista simples
   const firstGrid = SYSTEMS.map(s => games.find(g => g.system === s.id && !g.hidden)).find(Boolean);
   const byId = useMemo(() => new Map(games.map(g => [g.id, g])), [games]);
+  // Se a pasta for removida em segundo plano, a estante não fica pausada sem página.
+  const detailed = page ? byId.get(page) : undefined;
+  useEffect(() => { if (page && !detailed) setPage(null); }, [page, detailed]);
   // Reabrir o Museu (reconstrói a sala e volta à primeira prateleira) só quando mudam as caixas: ids, títulos, capas.
   // Favoritos e horas não entram: mudam pela ficha e reconstruir tiraria o usuário do lugar; aparecem na próxima abertura.
   // (os modelos .glb também: trocar um modelo reconstrói a sala com ele)
-  const signature = useMemo(() => JSON.stringify([games.filter(g => !g.hidden).map(g => [g.id, g.title, g.cover, g.missing]), state.models]), [games, state.models]);
+  // Usa o título do ARQUIVO (state.data.games), não o editado: título editado é trocado no lugar por retitleBoxes.
+  const signature = useMemo(() => JSON.stringify([state.data.games.filter(g => !g.hidden).map(g => [g.id, g.title, g.cover, g.missing]), state.models]),
+    [state.data.games, state.models]);
+  // Título editado na página: atualiza só as caixas afetadas, sem reabrir a estante.
+  const shownTitles = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (mode !== 'museum') return;
+    const changed = new Map<string, string>();
+    for (const g of games) if (shownTitles.current.has(g.id) && shownTitles.current.get(g.id) !== g.title) changed.set(g.id, g.title);
+    shownTitles.current = new Map(games.map(g => [g.id, g.title]));
+    retitleBoxes(changed);
+  }, [games, mode]);
   const latest = useRef(state);
   latest.current = state;
 
@@ -119,7 +138,7 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
         },
       };
       if (reduceMotion) M.skipFill?.();
-      M.open(museumData(latest.current.data.games, latest.current.data.play), hooks);
+      M.open(museumData(latest.current.data.games.map(g => ({ ...g, title: displayTitle(latest.current.data, g) })), latest.current.data.play), hooks);
       if (reduceMotion) M.skipFill?.();
       setMode('museum');
     });
@@ -131,6 +150,13 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
     };
   }, [signature]);
 
+  // A página pausa o Museu sem desmontar o canvas nem trocar a caixa selecionada.
+  useLayoutEffect(() => {
+    if (!page || mode !== 'museum') return;
+    window.Museum?.setPaused(true, 'page');
+    return () => window.Museum?.setPaused(false, 'page');
+  }, [page, mode]);
+
   // Jogo aberto: o Museu pausa (GPU livre para o emulador) e volta ao fechar.
   useEffect(() => { window.Museum?.setPaused?.(run?.phase === 'running' || run?.phase === 'launching', 'launcher-play'); }, [run?.phase, mode]);
   useEffect(() => { if (mode === 'museum') { window.Perf?.set(perfLevel(fluidity)); window.Museum?.setShadows(fluidity !== 'eco'); } }, [fluidity, mode]);
@@ -140,7 +166,7 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
 
   // ---- entrada ----
   useLayoutEffect(() => onAction(a => {
-    if (mode !== 'museum' || sheet || document.activeElement !== focusRef.current) return false;
+    if (mode !== 'museum' || sheet || page || document.activeElement !== focusRef.current) return false;
     const M = window.Museum;
     switch (a) {
       case 'up': M.move(0, -1); sfx.move(); return true;
@@ -166,11 +192,11 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
         return true;
     }
     return false;
-  }), [mode, sheet]);
+  }), [mode, sheet, page]);
 
   // Analógico direito gira a caixa/console na mão (a Gamepad API não passa pelo input.ts para os eixos 2/3).
   useEffect(() => {
-    if (mode !== 'museum') return;
+    if (mode !== 'museum' || page) return;
     let raf = 0;
     const tick = () => {
       const M = window.Museum, p = [...(navigator.getGamepads?.() ?? [])].find(Boolean);
@@ -179,7 +205,7 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [mode]);
+  }, [mode, page]);
 
   // Lê a seleção direto do Museu: o tratador de entrada é registrado uma vez e veria um `sel` antigo.
   function openSheet(id: string | undefined = window.Museum?.current()?.game?.id) {
@@ -188,6 +214,11 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
     setSheet(id);
   }
   const closeSheet = () => { setSheet(null); requestAnimationFrame(() => focusByKey(mode === 'museum' ? 'shelf' : 'rgrid-' + sheet, false)); };
+
+  const closePage = () => {
+    setPage(null);
+    requestAnimationFrame(() => focusByKey(mode === 'museum' ? 'shelf' : 'rgrid-' + page, false));
+  };
 
   const g = sel?.game ? byId.get(sel.game.id) : undefined;
   const launching = run?.phase === 'launching' ? byId.get(run.gameId) : undefined;
@@ -203,7 +234,12 @@ function Shelf({ state, toast, run, onShelf }: { state: RetroState; toast: Toast
       </>}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
       {mode === 'grid' && <CoverGrid games={games} open={openSheet} />}
-      {sheet && byId.get(sheet) && <Sheet game={byId.get(sheet)!} state={state} toast={toast} close={closeSheet} />}
+      {sheet && byId.get(sheet) && <Modal initial="sheet-play" close={closeSheet}>
+        <Summary game={byId.get(sheet)!} state={state} toast={toast} close={closeSheet}
+          details={() => { setPage(sheet); setSheet(null); }} />
+      </Modal>}
+      {detailed && <RetroGamePage key={detailed.id} game={detailed} state={state} close={closePage}
+        summary={<Summary game={detailed} state={state} toast={toast} close={closePage} />} />}
       {launching && <div className="launch-overlay retro-launch" data-nav-layer>
         <div className="launch-card"><strong>{launching.title}</strong><div className="spinner" /><p>Abrindo no emulador…</p></div>
       </div>}
@@ -235,7 +271,9 @@ function CoverGrid({ games, open }: { games: RetroGame[]; open: (id: string) => 
 }
 
 /** Ficha do jogo: informações, Jogar, Abrir com…, Favorito, Abrir pasta, Ocultar da estante. */
-function Sheet({ game, state, toast, close }: { game: RetroGame; state: RetroState; toast: Toast; close: () => void }) {
+function Summary({ game, state, toast, close, details }: {
+  game: RetroGame; state: RetroState; toast: Toast; close: () => void; details?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const sys = systemById(game.system)!;
   const cfg = state.data.systems[game.system];
@@ -260,9 +298,9 @@ function Sheet({ game, state, toast, close }: { game: RetroGame; state: RetroSta
   }
   const launch = (emu?: string) => act(() => window.api.retroLaunch(game.id, emu ?? null), () => { sfx.launch(); close(); });
 
-  return <Modal initial="sheet-play" close={close}>
-    <div className="retro-sheet" style={{ '--hue': sys.hue } as CSSProperties}>
-      <h2 id="folder-title">{game.title}</h2>
+  // Ficha e página compartilham os dados e as ações para manter o mesmo comportamento.
+  return <div className="retro-sheet" style={{ '--hue': sys.hue } as CSSProperties}>
+      <h2 id={details ? 'folder-title' : undefined}>{details ? state.data.meta?.[game.id]?.title ?? game.title : 'Resumo'}</h2>
       <p className="sheet-sub">{sys.name}{game.tags.length ? ' · ' + game.tags.join(' · ') : ''}{port ? ` · ${game.kind === 'port' ? 'Port' : 'Recomp'} de ${systemById(game.origin)?.name ?? ''}` : ''}</p>
       {game.missing && <p className="danger">Arquivo não encontrado agora (disco desconectado ou arquivo movido).</p>}
       <dl>
@@ -274,6 +312,7 @@ function Sheet({ game, state, toast, close }: { game: RetroGame; state: RetroSta
       </dl>
       <footer className="sheet-actions">
         <button {...nav('sheet-play')} className="folder-primary" disabled={busy || game.missing || (!port && !chosen)} onClick={() => launch()}>Jogar</button>
+        {details && <button {...nav('sheet-details')} onClick={details}>Mais detalhes</button>}
         {!port && others.map(e => <button key={e.id} {...nav('sheet-with-' + e.id)} disabled={busy || game.missing} onClick={() => launch(e.id)}>Abrir com {e.name}</button>)}
         <button {...nav('sheet-fav')} disabled={busy || catalogReadOnly} aria-pressed={!!play?.favorite}
           onClick={() => act(() => window.api.retroFavorite(game.id, !play?.favorite))}>{play?.favorite ? '★ Favorito' : '☆ Favoritar'}</button>
@@ -281,6 +320,5 @@ function Sheet({ game, state, toast, close }: { game: RetroGame; state: RetroSta
         <button {...nav('sheet-hide')} disabled={busy || catalogReadOnly}
           onClick={() => act(() => window.api.retroHide(game.id, true), () => { toast('Ocultado da estante. Os ocultos voltam pela tela de consoles.', 'ok'); close(); })}>Ocultar da estante</button>
       </footer>
-    </div>
-  </Modal>;
+    </div>;
 }

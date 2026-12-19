@@ -368,6 +368,9 @@ export function App() {
         if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
         if (step.startsWith('retro-setup-')) setTimeout(() => document.querySelector<HTMLElement>(`[data-nav-key="rs-sys-${step.slice(12)}"]`)?.focus(), 50);
         // Estante: teclas como o usuário apertaria (o Retro.tsx repassa para o Museu).
+        // Passos de captura usam os mesmos botões e eventos do fluxo normal.
+        if (['sheet-details', 'rg-tab-0', 'rg-tab-2', 'rg-tab-3', 'rg-tab-4', 'rg-edit-title', 'rg-edit-args', 'rg-keyboard', 'rg-save'].includes(step))
+          document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         const shelfKeys: Record<string, string> = { 'shelf-right': 'ArrowRight', 'shelf-down': 'ArrowDown', 'shelf-a': 'Enter', 'shelf-a2': 'Enter', 'shelf-x': 'x', 'shelf-b': 'Escape' };
         if (shelfKeys[step]) window.dispatchEvent(new KeyboardEvent('keydown', { key: shelfKeys[step] }));
         // Ports: abre a revisão do primeiro candidato (depois de retro-setup-ports)

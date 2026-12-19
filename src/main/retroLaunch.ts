@@ -11,7 +11,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
 import { statSafe } from './retro';
-import { RETROARCH_CORES, buildArgs, gameKey, type Emulator, type RetroGame } from '../shared/retro';
+import { RETROARCH_CORES, buildArgs, gameKey, validArgs, type Emulator, type RetroGame } from '../shared/retro';
 import type { RetroRun } from '../shared/types';
 
 export interface LaunchHooks {
@@ -70,14 +70,20 @@ export class RetroLauncher {
     const sys = game.system;
     if (!emu) throw new Error(emulatorId ? 'Esse emulador não atende este console.' : 'Configure um emulador para este console.');
     if (!(await statSafe(emu.exe))?.isFile()) throw new Error(`Não encontrei o ${emu.name} em ${emu.exe}.`);
+    // Os argumentos próprios do jogo valem para o emulador que ele usa normalmente (jogo → padrão → alternativo).
+    // "Abrir com" outro emulador usa os argumentos daquele emulador: um "-b -e {rom}" do Dolphin não serve para outro.
+    const usual = this.resolveEmulator(game);
+    const own = this.catalog.retro.profiles?.[game.id]?.args;
+    const args = own && emu.id === usual?.id ? own : emu.args;
+    if (!validArgs(args, emu.preset)) throw new Error('Os argumentos do jogo não são compatíveis com este emulador.');
     let core: string | null = null;
-    if (emu.args.some(a => a.includes('{core}'))) {
+    if (args.some(a => a.includes('{core}'))) {
       const name = RETROARCH_CORES[sys];
       if (!name) throw new Error('O RetroArch não tem core definido para este console.');
       core = path.join(path.dirname(emu.exe), 'cores', `${name}_libretro.dll`);
       if (!(await statSafe(core))?.isFile()) throw new Error(`Core ${name} não encontrado na pasta cores do RetroArch.`);
     }
-    return { game, exe: emu.exe, args: buildArgs(emu.args, game.path, core), cwd: emu.workdir ?? path.dirname(emu.exe) };
+    return { game, exe: emu.exe, args: buildArgs(args, game.path, core), cwd: emu.workdir ?? path.dirname(emu.exe) };
   }
 
   async launch(id: unknown, emulatorId?: unknown) {

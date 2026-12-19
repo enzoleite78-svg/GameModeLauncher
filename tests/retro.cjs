@@ -286,6 +286,77 @@ test('lançamento: fechou logo com erro, emulador relançado, faltas com mensage
   assert.equal(cmd.cwd, path.join(f.dir, 'RA'));
 });
 
+// A atualização de jogos não leva consigo os mapas opcionais de personalização.
+test('v0.6: catálogo v0.5 abre e preserva dados quando o jogo sai da lista', async t => {
+  const dir = tmp(t);
+  const retro = { ...R.emptyRetro(), games: [game()] };
+  fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({
+    version: 1, library: null, migrated: true, onboardingDone: true,
+    userData: { favorites: [], progress: {} }, retro,
+  }));
+  const db = new CatalogStore(dir);
+  await db.load();
+  assert.deepEqual(db.retro, retro);
+  const { id } = game();
+  const meta = { title: 'Título próprio', desc: 'Linha 1\nLinha 2', source: 'manual', locked: ['title', 'desc'], rating: 0 };
+  const art = { front: { file: 'front-abc.png', source: 'manual', locked: true, w: 1, h: 2 } };
+  const profile = { args: ['-f', '{rom}'], shader: null };
+  const versions = { manual: { [id]: '' }, primary: { 'gc|jogo': id } };
+  const cfg = { ...R.emptySystem(), artDir: 'E:\\Capas', states: null, saves: 'E:\\Saves',
+    bios: null, textures: null, shader: 'C:\\RetroArch\\shaders\\crt.slangp' };
+  await db.saveRetroSystem('gc', cfg);
+  await Promise.all([db.saveRetroMeta(id, meta), db.saveRetroArt(id, art), db.saveRetroProfile(id, profile),
+    db.saveRetroVersions(versions), db.saveRetroGames([])]);
+  const again = new CatalogStore(dir);
+  await again.load();
+  assert.deepEqual(again.retro, { ...R.emptyRetro(), systems: { gc: cfg },
+    meta: { [id]: meta }, art: { [id]: art }, profiles: { [id]: profile }, versions });
+  assert.ok(fs.existsSync(path.join(dir, 'catalog.json')));
+});
+
+test('v0.6: rejeita ids, metadados, caminhos, mídia, argumentos e versões inválidos', async t => {
+  const db = new CatalogStore(tmp(t));
+  const { id } = game();
+  const ref = { file: 'front-a.png', source: 'local', locked: false, w: 10, h: 20 };
+  for (const patch of [{ year: 1995.5 }, { rating: Infinity }, { desc: 'a'.repeat(4001) },
+    { locked: ['path'] }, { ssId: '100' }, { source: 'outro' }]) {
+    await assert.rejects(db.saveRetroMeta(id, { source: 'manual', locked: [], ...patch }));
+  }
+  for (const patch of [{ file: '../front.png' }, { file: 'C:\\capa.png' }, { file: 'CON.png' },
+    { file: 'capa.gif' }, { h: 0 }, { locked: 1 }]) {
+    await assert.rejects(db.saveRetroArt(id, { front: { ...ref, ...patch } }));
+  }
+  await assert.rejects(db.saveRetroArt(id, { video: ref }));
+  await assert.rejects(db.saveRetroProfile(id, { args: ['-f'] }));
+  await assert.rejects(db.saveRetroProfile(id, { args: ['{rom}', '{rom}'] }));
+  await assert.rejects(db.saveRetroVersions({ manual: { 42: 'gc|x' }, primary: {} }));
+  await assert.rejects(db.saveRetroVersions({ manual: {}, primary: { 'gc|x': 'inválido' } }));
+  for (const patch of [{ saves: 'relativo' }, { bios: 'C:\\a\\..\\x' }, { shader: 'C:\\pasta\\jogo.exe' }]) {
+    await assert.rejects(db.saveRetroSystem('gc', { ...R.emptySystem(), ...patch }));
+  }
+  assert.deepEqual(db.retro, R.emptyRetro());
+});
+
+test('v0.6: perfil substitui argumentos do emulador e revalida {core} na execução', async t => {
+  const f = await launcherFixture(t, 'jogo com espaço.sfc');
+  const id = 'r00000000000a';
+  await f.db.saveRetroProfile(id, { args: ['--jogo={rom}', 'opção com espaço'] });
+  assert.deepEqual((await f.launcher.command(id)).args, ['--jogo=' + f.rom, 'opção com espaço']);
+  await f.db.saveRetroProfile(id, { args: ['-L', '{core}', '{rom}'] });
+  await assert.rejects(f.launcher.command(id), /não são compatíveis/);
+  await f.db.saveRetroProfile(id, {});
+  assert.deepEqual((await f.launcher.command(id)).args, [path.join(f.dir, 'emu.js'), '--modo', f.rom]);
+
+  // "Abrir com" outro emulador: os argumentos próprios do jogo NÃO vão junto (eram do emulador de sempre)
+  await f.db.saveEmulator(emu({ id: 'emu-outro001', preset: null, name: 'Outro', exe: process.execPath, args: ['--outro', '{rom}'], systems: ['snes'] }));
+  await f.db.saveRetroProfile(id, { args: ['--meu', '{rom}'] });
+  assert.deepEqual((await f.launcher.command(id)).args, ['--meu', f.rom], 'emulador de sempre usa o perfil');
+  assert.deepEqual((await f.launcher.command(id, 'emu-outro001')).args, ['--outro', f.rom], 'Abrir com usa os do outro');
+  assert.deepEqual((await f.launcher.command(id, 'emu-node0001')).args, ['--meu', f.rom], 'escolher o mesmo de sempre mantém o perfil');
+  assert.equal(R.displayTitle({ meta: { [id]: { title: 'Editado', source: 'manual', locked: ['title'] } } }, { id, title: 'Arquivo' }), 'Editado');
+  assert.equal(R.displayTitle({}, { id, title: 'Arquivo' }), 'Arquivo');
+});
+
 // ---- Etapa 7: Ports e Recomps (main/retroPorts.ts) ----
 test('ports: filtro de exes, 2 níveis, revisão obrigatória, ignorar e tirar da estante', async t => {
   const P = load('src/main/retroPorts.ts', ['electron']);

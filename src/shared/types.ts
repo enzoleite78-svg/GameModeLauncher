@@ -1,4 +1,4 @@
-import type { RetroData } from './retro';
+import type { MetaField, RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
 import type { Artwork, ArtType, ArtOptions } from './artwork';
 import type { Organization } from './organization';
@@ -137,6 +137,8 @@ export interface LauncherApi {
   onRetroRun(cb: (r: RetroRun) => void): () => void;
   retroFavorite(gameId: string, on: boolean): Promise<RetroState>;
   retroHide(gameId: string, on: boolean): Promise<RetroState>;
+  retroGameMeta(gameId: string, field: MetaField, value: string): Promise<RetroState>;
+  retroGameArgs(gameId: string, value: string | null): Promise<RetroState>;
   retroGameEmulator(gameId: string, emulatorId: string | null): Promise<RetroState>;
   retroReveal(gameId: string): Promise<void>;
   retroModelImport(system: string, part: ModelPart): Promise<RetroState | null>;

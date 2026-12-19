@@ -194,12 +194,32 @@ export function museumData(games: RetroGame[], play: Record<string, RetroPlay>) 
           id: g.id, title: g.title, front: () => cover, spine: null, year: null, dev: g.missing ? 'Indisponível agora' : null, pub: null,
           genre: g.tags[0] ?? null, rating: null, hours: hoursText(ms), plays: p?.sessions.length ?? 0, added: g.added,
           manual: false, media: MEDIA[sys.id] ?? 'disc', mediaSize: .889, fav: !!p?.favorite,
+          _fake: !g.cover, _style: st, // usados por retitleBoxes (capa gerada é refeita com o título novo)
         };
       }),
       console: { model: null, own: true },
     };
   }).filter(Boolean);
   return Object.assign(rows, { mail: false, owner: '', hist: {}, favs: [], lib: [], rack: false, tv: false, walkIn: false });
+}
+
+/**
+ * Troca o título de caixas que já estão na estante SEM reabrir o Museu (reabrir voltaria à primeira prateleira
+ * e soltaria a caixa da mão). Usa `Museum.refreshArt` do BoxShelf: a lombada impressa e a capa gerada são refeitas
+ * com o nome novo; capa de imagem real continua igual. `titles`: id do jogo → título novo.
+ */
+export function retitleBoxes(titles: Map<string, string>) {
+  const M = window.Museum;
+  if (!titles.size || !M?.isActive?.()) return;
+  M.refreshArt([...titles.keys()], (g: Any) => {
+    const t = titles.get(String(g.id));
+    if (!t || t === g.title) return null;
+    g.title = t;
+    if (g._fake) { const c = fakeCover(t, g._style, hash(String(g.id)) % 17); g.front = () => c; }
+    // refreshArt só refaz a lombada quando `spine` muda; a lombada impressa sai de g.title, então forçamos a troca.
+    g.spine = '\u0000';
+    return { spine: null, back: g.back ?? null, disc: g.disc ?? null, boxFull: !!g.boxFull };
+  });
 }
 
 /** Nível de desempenho do Museu a partir do perfil de fluidez do launcher. */

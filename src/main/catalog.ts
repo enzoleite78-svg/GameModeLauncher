@@ -10,7 +10,7 @@ import path from 'node:path';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { isUserData } from '../shared/userData';
 import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
-  gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig } from '../shared/retro';
+  gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions } from '../shared/retro';
 import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
 
 const AVATAR_FILE = /^avatar-[a-z0-9]{8}\.(png|jpg|webp|gif)$/;
@@ -199,7 +199,9 @@ export class CatalogStore {
   /** Grava a configuração de um console (pastas, subpastas, emulador padrão e alternativo). */
   async saveRetroSystem(id: string, config: SystemConfig) {
     if (!validSystem(id) || !validSystemConfig(config)) throw new Error('Console inválido.');
-    const clean: SystemConfig = { dirs: [...config.dirs], recursive: config.recursive, emulator: config.emulator, alt: config.alt };
+    const clean: SystemConfig = { dirs: [...config.dirs], recursive: config.recursive, emulator: config.emulator, alt: config.alt,
+      artDir: config.artDir, saves: config.saves, states: config.states, bios: config.bios,
+      textures: config.textures, shader: config.shader };
     await this.retroUpdate(r => ({ ...r, systems: { ...r.systems, [id]: clean } }));
   }
 
@@ -230,6 +232,33 @@ export class CatalogStore {
   /** Usado pelo scanner: substitui a lista inteira de jogos (já mesclada com a anterior em retroScan.ts). */
   async saveRetroGames(games: RetroGame[]) {
     await this.retroUpdate(r => ({ ...r, games }));
+  }
+
+  // As alterações entram na mesma fila do scanner. Remover a ROM mantém os mapas por id.
+  saveRetroMeta(id: string, value: RetroMeta | ((previous: RetroMeta | undefined) => RetroMeta)) {
+    if (!gameKey(id)) throw new Error('Jogo inválido.');
+    return this.retroUpdate(r => {
+      const previous = r.meta?.[id];
+      const meta = typeof value === 'function' ? value(previous) : value;
+      return { ...r, meta: { ...r.meta, [id]: meta } };
+    });
+  }
+
+  saveRetroArt(id: string, art: RetroArt) {
+    if (!gameKey(id)) throw new Error('Jogo inválido.');
+    return this.retroUpdate(r => ({ ...r, art: { ...r.art, [id]: art } }));
+  }
+
+  saveRetroProfile(id: string, profile: RetroProfile | ((previous: RetroProfile | undefined) => RetroProfile)) {
+    if (!gameKey(id)) throw new Error('Jogo inválido.');
+    return this.retroUpdate(r => {
+      const next = typeof profile === 'function' ? profile(r.profiles?.[id]) : profile;
+      return { ...r, profiles: { ...r.profiles, [id]: next } };
+    });
+  }
+
+  saveRetroVersions(versions: RetroVersions) {
+    return this.retroUpdate(r => ({ ...r, versions }));
   }
 
   /** Ports/recomps ignorados na revisão (retroPorts.ts). */

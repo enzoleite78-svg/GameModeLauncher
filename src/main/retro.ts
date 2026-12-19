@@ -18,7 +18,7 @@ import type { RetroModels } from './retroModels';
 import { imageKind } from './avatar';
 import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
-  type Emulator, type SystemConfig,
+  META_FIELDS, validMetaValue, type MetaField, type Emulator, type SystemConfig,
 } from '../shared/retro';
 import type { RetroState, SystemStatus, DetectCandidate } from '../shared/types';
 
@@ -318,6 +318,45 @@ export class RetroService {
     if (emulator !== null && !this.catalog.retro.emulators.some(e => e.id === emulator && e.systems.includes(g.system)))
       throw new Error('Esse emulador não atende este console.');
     await this.catalog.patchRetroGame(g.id, { emulator: emulator as string | null });
+    return this.done();
+  }
+
+  // O IPC aceita só um campo conhecido. O main define a origem e registra a trava.
+  async gameMeta(id: unknown, field: unknown, raw: unknown) {
+    const g = this.game(id);
+    if (typeof field !== 'string' || !Object.hasOwn(META_FIELDS, field) ||
+        typeof raw !== 'string' || raw.length > 4000) throw new Error('Metadado inválido.');
+    const key = field as MetaField;
+    const text = raw.trim();
+    const numeric = key === 'year' || key === 'rating';
+    const value = numeric ? Number(text.replace(',', '.')) : text;
+    if (text && ((numeric && !/^\d+(?:[.,]\d+)?$/.test(text)) || !validMetaValue(key, value))) {
+      throw new Error('Valor inválido para ' + META_FIELDS[key].toLowerCase() + '.');
+    }
+    await this.catalog.saveRetroMeta(g.id, previous => {
+      const meta = { ...previous, source: 'manual' as const, locked: [...new Set([...(previous?.locked ?? []), key])] };
+      // Apagar o valor também é uma escolha manual. No título, volta a valer o nome do arquivo.
+      if (text) Object.assign(meta, { [key]: value });
+      else delete meta[key];
+      return meta;
+    });
+    return this.done();
+  }
+
+  // Argumentos vêm como texto do editor e viram uma lista validada, sem shell.
+  async gameArgs(id: unknown, text: unknown) {
+    const g = this.game(id);
+    if (g.kind !== 'rom' || (text !== null && (typeof text !== 'string' || text.length > 4000))) {
+      throw new Error('Argumentos inválidos.');
+    }
+    const config = this.catalog.retroSystem(g.system);
+    const emu = [g.emulator, config.emulator, config.alt].map(id =>
+      this.catalog.retro.emulators.find(e => e.id === id && e.systems.includes(g.system))).find(Boolean);
+    const args = typeof text === 'string' ? splitArgs(text) : undefined;
+    if (args && !validArgs(args, emu?.preset ?? null)) {
+      throw new Error('Use {rom} uma vez. {core} só funciona com RetroArch.');
+    }
+    await this.catalog.saveRetroProfile(g.id, previous => ({ ...previous, args }));
     return this.done();
   }
 

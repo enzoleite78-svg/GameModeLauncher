@@ -424,6 +424,9 @@ async function start() {
   handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
   handle('retro:hide', (_, id, on) => retro.hide(id, on));
   handle('retro:gameEmulator', (_, id, emulator) => retro.gameEmulator(id, emulator));
+  // A interface envia o id do jogo, o campo e o texto. Caminhos ficam no catálogo.
+  handle('retro:gameMeta', (_, id, field, value) => retro.gameMeta(id, field, value));
+  handle('retro:gameArgs', (_, id, value) => retro.gameArgs(id, value));
   handle('retro:reveal', (_, id) => retro.reveal(id));
   // Ports e Recomps (etapa 7): revisão obrigatória antes de entrar na estante
   const ports = new RetroPorts(catalog, () => win?.webContents.send('retro:changed'));
