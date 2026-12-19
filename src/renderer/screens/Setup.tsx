@@ -6,9 +6,9 @@ import { AvatarPicker } from '../components/AvatarPicker';
 import { hoverFocus, type ToastMsg } from '../components/ui';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
-import { sfx } from '../lib/sound';
-import { updateSettings, useSettings } from '../lib/settings';
-import { detailsURL, options } from '../../shared/settings';
+import { forgetPack, sfx } from '../lib/sound';
+import { initSettings, updateSettings, useSettings } from '../lib/settings';
+import { builtinPacks, detailsURL, options, type SoundPack } from '../../shared/settings';
 import { Cycle, Toggle } from '../components/SettingRows';
 import { Modal, TextPad } from '../components/Modal';
 
@@ -261,6 +261,58 @@ function ScreenCare({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
+function Audio({ toast }: Pick<Props, 'toast'>) {
+  const { soundPack } = useSettings();
+  const [packs, setPacks] = useState<SoundPack[]>([]);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { void window.api.getCatalog().then(s => setPacks(s.soundPacks)).catch(() => {}); }, []);
+  const names: Record<string, string> = { ...builtinPacks, ...Object.fromEntries(packs.map(p => [p.id, p.name])) };
+  const user = packs.find(p => p.id === soundPack);
+  async function add() {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const pack = await window.api.importSoundPack();
+      if (pack) {
+        setPacks(list => [...list, pack]);
+        await updateSettings({ soundPack: pack.id });
+        sfx.accept();
+        toast(`Pack "${pack.name}" importado com ${pack.sounds.length} de 7 sons.`, 'ok');
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '';
+      toast(message || 'Não foi possível importar o pack.', 'warn');
+    } finally { setBusy(false); }
+  }
+  async function remove() {
+    if (busy || !user) return;
+    setBusy(true);
+    try {
+      initSettings(await window.api.removeSoundPack(user.id));
+      forgetPack(user.id);
+      setPacks(list => list.filter(p => p.id !== user.id));
+      toast('Pack removido.', 'ok');
+    } catch { toast('Não foi possível remover o pack.', 'warn'); }
+    finally { setBusy(false); }
+  }
+  return (
+    <div className="preferences">
+      <h2>Áudio e vibração</h2>
+      <Cycle k="volume" label="Volume dos efeitos" values={options.volume}
+        names={Object.fromEntries(options.volume.map(v => [v, v ? v + '%' : 'Mudo']))} toast={toast} />
+      <Cycle k="soundPack" label="Sound pack" values={Object.keys(names)} names={names} toast={toast} />
+      <div className="setting-actions">
+        <button data-nav data-nav-key="pack-test" onMouseEnter={hoverFocus} onClick={() => { sfx.tab(); setTimeout(() => sfx.accept(), 180); }}>Testar</button>
+        <button data-nav disabled={catalogReadOnly} data-nav-key="pack-import" onMouseEnter={hoverFocus} onClick={add}>{busy ? 'Abrindo…' : 'Importar pasta'}</button>
+        {user && <button data-nav disabled={catalogReadOnly} data-nav-key="pack-remove" onMouseEnter={hoverFocus} onClick={remove}>Remover pack</button>}
+      </div>
+      <p className="setting-note">Pasta com move, select, back, open, launch, capture e mode em .wav ou .ogg (até 1 MB cada). Som que faltar usa o pack Padrão.</p>
+      <Toggle k="haptics" label="Vibração do controle" toast={toast} />
+      <Cycle k="hapticStrength" label="Intensidade da vibração" values={options.hapticStrength} names={{ low: 'Baixa', normal: 'Normal', high: 'Alta' }} toast={toast} />
+    </div>
+  );
+}
+
 function CaptureFolder({ toast }: Pick<Props, 'toast'>) {
   const [base, setBase] = useState<string>();
   const [custom, setCustom] = useState(false);
@@ -362,6 +414,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
           </div>
           <Accessibility toast={toast} />
           <ScreenCare toast={toast} />
+          <Audio toast={toast} />
           <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
           <div className="settings-avatar">
             <h2>Avatar</h2>

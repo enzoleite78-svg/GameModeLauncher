@@ -1827,3 +1827,6 @@ html[data-glow='high'] [data-nav]:focus { filter: drop-shadow(0 0 1.2rem color-m
 html[data-glass='low'] { --glass: rgba(20, 24, 32, .88); --glass-strong: rgba(255, 255, 255, .16); }
 html[data-glass='high'] { --glass: rgba(255, 255, 255, .03); --glass-strong: rgba(255, 255, 255, .07); }
 .topbar, .hints { translate: var(--shift-x, 0) var(--shift-y, 0); }
+.setting-actions { display: flex; gap: .8rem; margin: 0 0 .4rem; }
+.setting-actions button { flex: 1; height: 3.4rem; border-radius: 1rem; background: var(--glass-strong); font-weight: 600; font-size: 1.05rem; }
+.setting-actions button:focus { box-shadow: 0 0 0 .18rem var(--accent), 0 0 1.4rem #5ce4ff4d; }

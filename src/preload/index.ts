@@ -15,6 +15,13 @@ const api: LauncherApi = {
     ipcRenderer.on('details:exit', h);
     return () => ipcRenderer.removeListener('details:exit', h);
   },
+  importSoundPack: () => ipcRenderer.invoke('sounds:import'),
+  removeSoundPack: id => ipcRenderer.invoke('sounds:remove', id),
+  onCapture(cb) {
+    const h = () => cb();
+    ipcRenderer.on('capture:done', h);
+    return () => ipcRenderer.removeListener('capture:done', h);
+  },
   importAvatar: () => ipcRenderer.invoke('avatar:import'),
   saveAvatar: avatar => ipcRenderer.invoke('avatar:save', avatar),
   recentGames: () => ipcRenderer.invoke('profile:recent'),

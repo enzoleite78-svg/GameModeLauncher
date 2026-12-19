@@ -12,7 +12,7 @@ export class Captures {
   private toastTimer: NodeJS.Timeout | undefined;
   private busy = false;
 
-  constructor(private catalog: CatalogStore, private thumbs: string, private nameOf: (appId: number) => string | undefined, private sound: () => { on: boolean; volume: number }) {}
+  constructor(private catalog: CatalogStore, private thumbs: string, private nameOf: (appId: number) => string | undefined, private sound: () => Promise<{ on: boolean; volume: number; file: string | null }>) {}
 
   base() {
     return this.catalog.capturesDir ?? path.join(app.getPath('pictures'), app.getName() === 'launcher' ? 'Launcher' : app.getName());
@@ -136,8 +136,8 @@ export class Captures {
       this.toastWin.webContents.on('will-navigate', e => e.preventDefault());
     }
     this.toastWin.setBounds({ x: area.x + area.width - w - 24, y: area.y + 24, width: w, height: h });
-    const { on, volume } = this.sound();
-    void this.toastWin.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(toastHTML(text, ok, on ? volume / 100 : 0)))
+    void this.sound().then(({ on, volume, file }) => this.toastWin?.loadURL('data:text/html;charset=utf-8,' +
+      encodeURIComponent(toastHTML(text, ok, on ? volume / 100 : 0, file))))
       .then(() => this.toastWin?.showInactive()).catch(() => {});
     clearTimeout(this.toastTimer);
     this.toastTimer = setTimeout(() => this.toastWin?.hide(), ok ? 2200 : 4200);
@@ -158,14 +158,15 @@ function isBlack(image: Electron.NativeImage) {
   return true;
 }
 
-function toastHTML(text: string, ok: boolean, volume: number) {
+function toastHTML(text: string, ok: boolean, volume: number, file: string | null) {
   const safe = text.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+  return `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; media-src data:">
 <style>html,body{margin:0;background:transparent;overflow:hidden;font:600 15px 'Segoe UI',sans-serif;color:#f2f5fb}
 div{margin:6px;height:52px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 16px;border-radius:14px;background:rgba(12,15,24,.92);border:1px solid rgba(255,255,255,.14)}
 i{width:10px;height:10px;border-radius:50%;background:${ok ? '#4ade80' : '#fbbf24'};flex:none}</style>
 <div><i></i><span>${safe}</span></div>
-<script>(()=>{const v=${volume};if(!v)return;const a=new AudioContext(),g=a.createGain();g.gain.value=.22*v;g.connect(a.destination);
+<script>(()=>{const v=${volume};if(!v)return;const f=${JSON.stringify(file)};
+if(f){const a=new Audio(f);a.volume=Math.min(1,v);a.play().catch(()=>{});return}const a=new AudioContext(),g=a.createGain();g.gain.value=.22*v;g.connect(a.destination);
 const t=a.currentTime;[[1800,.03],[900,.06]].forEach(([f,d],i)=>{const o=a.createOscillator(),e=a.createGain();o.type='triangle';o.frequency.value=f;
 e.gain.setValueAtTime(0,t+i*.05);e.gain.linearRampToValueAtTime(.5,t+i*.05+.004);e.gain.exponentialRampToValueAtTime(.0001,t+i*.05+d);
 o.connect(e).connect(g);o.start(t+i*.05);o.stop(t+i*.05+d+.02)})})()</script>`;

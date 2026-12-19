@@ -103,3 +103,41 @@ test('avatar próprio: bytes mágicos, limite, troca do arquivo e histórico por
   assert.deepEqual(db.recentSessions(b).map(r => [r.appId, r.totalMs]), [[10, 500]]);
   assert.deepEqual(db.recentSessions(null), []);
 });
+
+test('sound packs: nomes fixos, bytes mágicos, limite e remoção volta ao Padrão', async t => {
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'launcher-sounds-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const mod = {};
+  new Function('module', 'require', buildSync({ entryPoints: ['src/main/soundPacks.ts'], bundle: true, platform: 'node', write: false,
+    external: ['electron'] }).outputFiles[0].text)(mod, id => id === 'electron' ? {} : require(id));
+  const { soundKind, SoundPacks } = mod.exports;
+  const { wav } = require('./sound-ui.cjs');
+  assert.equal(soundKind(wav()), 'wav');
+  assert.equal(soundKind(Buffer.from('OggS\0\x02')), 'ogg');
+  assert.equal(soundKind(Buffer.from('ID3\x03')), null);
+  const db = new CatalogStore(dir);
+  await db.load();
+  const packs = new SoundPacks(db, path.join(dir, 'sounds'));
+  const src = path.join(dir, 'src');
+  fs.mkdirSync(src);
+  await assert.rejects(packs.add(src, 'Vazio'), /Nenhum som/);
+  fs.writeFileSync(path.join(src, 'MOVE.wav'), wav());
+  fs.writeFileSync(path.join(src, 'launch.ogg'), Buffer.from('OggS\0\x02 resto'));
+  fs.writeFileSync(path.join(src, 'leia-me.txt'), 'ignorado');
+  const pack = await packs.add(src, 'Meu pack\n');
+  assert.deepEqual([pack.name, pack.sounds], ['Meu pack', ['move', 'launch']]);
+  assert.equal((await packs.file(pack.id, 'move')).type, 'audio/wav');
+  assert.equal(await packs.file(pack.id, 'select'), null);
+  assert.equal(await packs.file(pack.id, '../catalog'), null);
+  fs.writeFileSync(path.join(src, 'back.wav'), 'falso');
+  await assert.rejects(packs.add(src, 'x'), /não é um/);
+  fs.rmSync(path.join(src, 'back.wav'));
+  fs.writeFileSync(path.join(src, 'mode.wav'), Buffer.concat([wav(), Buffer.alloc(1024 ** 2)]));
+  await assert.rejects(packs.add(src, 'x'), /1 MB/);
+  assert.equal(fs.readdirSync(path.join(dir, 'sounds')).length, 1, 'pack recusado não deixa arquivos');
+  await db.saveSettings({ soundPack: pack.id });
+  const after = await packs.remove(pack.id);
+  assert.equal(after.soundPack, 'default');
+  assert.equal(fs.existsSync(path.join(dir, 'sounds', pack.id)), false);
+  await assert.rejects(packs.remove('../x'));
+});

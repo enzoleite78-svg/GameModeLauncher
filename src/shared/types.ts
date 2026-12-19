@@ -104,6 +104,9 @@ export interface LauncherApi {
   detailsCommand(cmd: 'back' | 'forward' | 'reload' | 'scroll', amount?: number): Promise<void>;
   onDetailsState(cb: (s: DetailsState) => void): () => void;
   onDetailsExit(cb: () => void): () => void;
+  importSoundPack(): Promise<SoundPack | null>;
+  removeSoundPack(id: string): Promise<Settings>;
+  onCapture(cb: () => void): () => void;
   importAvatar(): Promise<string | null>;
   saveAvatar(avatar: Avatar): Promise<void>;
   recentGames(): Promise<RecentGame[]>;

@@ -22,6 +22,7 @@ import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
 import { initSettings, updateSettings, useSettings } from './lib/settings';
 import { setPlaying } from './lib/appearance';
+import { pulse } from './lib/haptics';
 import { forceIdle, Rest } from './components/Rest';
 import type { Settings } from '../shared/settings';
 import { Details } from './screens/Details';
@@ -102,6 +103,7 @@ export function App() {
   const runningId = game?.phase === 'running' ? game.appId : 0;
   const runningGame = games.find((g) => g.appId === runningId) ?? null;
   useEffect(() => setPlaying(runningId !== 0), [runningId]);
+  useEffect(() => window.api.onCapture(() => pulse('capture')), []);
 
   // refs para os tratadores registrados uma vez só
   const st = useRef({ mode, stack, launching, games });

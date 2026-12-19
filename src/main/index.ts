@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } 
 import { Captures } from './captures';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
+import { SoundPacks } from './soundPacks';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
@@ -370,11 +371,17 @@ async function start() {
   }
   captures = new Captures(catalog, path.join(app.getPath('userData'), 'capthumbs'),
     id => (simulated?.library ?? catalog.snapshot().library)?.games.find(g => g.appId === id)?.name,
-    () => ({ on: catalog.settings.sound, volume: catalog.settings.volume }));
+    async () => {
+      const s = catalog.settings;
+      const own = s.soundPack.startsWith('user-') ? await sounds.file(s.soundPack, 'capture') : null;
+      win?.webContents.send('capture:done');
+      return { on: s.sound, volume: s.volume, pack: s.soundPack, file: own ? 'data:' + own.type + ';base64,' + own.bytes.toString('base64') : null };
+    });
   if (captureDir && process.env.CAPTURE_REAL !== '1') await seedCaptures(captures);
+  const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   protocol.handle('gameimg', async (req) => {
-    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url));
+    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url));
     if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -420,6 +427,11 @@ async function start() {
   });
   handle('details:hide', () => detailsView.hide());
   handle('details:command', (_, cmd, amount) => detailsView.command(cmd, amount));
+  handle('sounds:import', async () => {
+    if (!win || captureDir) throw new Error('Indisponível.');
+    return sounds.import(win);
+  });
+  handle('sounds:remove', (_, id) => sounds.remove(id));
   handle('avatar:import', async () => {
     if (!win || captureDir) throw new Error('Indisponível.');
     return avatars.import(win);
