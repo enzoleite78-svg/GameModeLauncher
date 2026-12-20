@@ -7,6 +7,8 @@ import { FolderList, Folders } from './components/Folders';
 import { defaultSections, type HomeSection } from '../shared/preferences';
 import type { Avatar, Game, GameState, LibraryPayload, RetroRun } from '../shared/types';
 import { Header, type Mode, type Tab } from './components/Header';
+import { ControllerScreen, type ControlTab } from './screens/Controllers';
+import { QuickPanel } from './components/QuickPanel';
 import { Backdrop, GameLogo, glyphText, Hints, Toasts, type ToastMsg } from './components/ui';
 import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
@@ -21,7 +23,7 @@ import { Retro } from './screens/Retro';
 import { RetroSetup } from './screens/RetroSetup';
 import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
-import { initSettings, updateSettings, useSettings } from './lib/settings';
+import { getSettings, initSettings, updateSettings, useSettings } from './lib/settings';
 import { setPlaying } from './lib/appearance';
 import { pulse } from './lib/haptics';
 import { forceIdle, Rest } from './components/Rest';
@@ -64,6 +66,24 @@ export function App() {
     launchFocus.current = null;
   }, [launching]);
 
+  const [controlTab,setControlTab]=useState<ControlTab>();
+  const restoreControls=useRef(false);
+  const [controlDemo,setControlDemo]=useState(false);
+  useEffect(()=>{
+    const open=()=>{setControlDemo(false);setControlTab('profiles');};
+    window.addEventListener('show-controllers',open);
+    return ()=>window.removeEventListener('show-controllers',open);
+  },[]);
+  function closeControls(){
+    restoreControls.current=true;
+    setControlTab(undefined);
+  }
+  const [quick,setQuick]=useState(false);
+  useEffect(()=>window.api.onQuickToggle(()=>{
+    if (quick) window.dispatchEvent(new Event('quick-close'));
+    else setQuick(true);
+  }),[quick]);
+  useEffect(()=>window.api.onQuickSettings(s=>{initSettings(s);if(s.doNotDisturb)setToasts([]);}),[]);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
 
   const route = stack[stack.length - 1];
@@ -118,6 +138,7 @@ export function App() {
   st.current = { mode, stack, launching, games };
 
   const toast = useCallback((text: string, tone: ToastMsg['tone'] = 'info') => {
+    if(getSettings().doNotDisturb)return;
     const id = Date.now() + Math.random();
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
@@ -227,6 +248,7 @@ export function App() {
     setProfileOpen(false);
     setLaunching(null);
     setTab('home');
+    setControlTab(undefined);
     setPanel(destination === 'settings' ? 'settings' : null);
   }), [setTab]);
 
@@ -293,6 +315,7 @@ export function App() {
         }
         if (panel) {
           if (a === 'back') {
+            if(controlTab){closeControls();return true;}
             sfx.back();
             setPanel(panel === 'settings' ? null : panel === 'play' ? 'accounts' : 'avatar');
             return true;
@@ -327,7 +350,7 @@ export function App() {
             return true;
         }
       }),
-    [goBack, cycle, setMode, panel],
+    [goBack, cycle, setMode, panel, controlTab],
   );
 
   // ---- Gancho de verificação (capturas automáticas) ----
@@ -336,7 +359,21 @@ export function App() {
       settings: (patch: Partial<Settings>) => updateSettings(patch),
       playing: (on: boolean) => setPlaying(on),
       go(step: string) {
+        window.dispatchEvent(new CustomEvent('preview-keys',{detail:['keyboard','keyboard-symbols','keyboard-neon'].includes(step)?step:''}));
+        if(step==='keyboard-symbols')setTimeout(()=>document.querySelector<HTMLElement>('[data-nav-key=symbols]')?.click(),100);
         const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+        if(/^controllers(?:-tester|-remap)?$/.test(step)){
+          setPanel('settings');setControlDemo(true);setControlTab(step==='controllers-tester'?'tester':step==='controllers-remap'?'remap':'profiles');
+        }
+        if(step==='quick-panel')setQuick(true);
+        if(step==='quick-panel-settings'){
+          setQuick(false);
+          // Aguarda o fechamento do dialog antes de abrir as Configurações.
+          setTimeout(()=>{
+            setPanel('settings');
+            setTimeout(()=>focusByKey('set-quickInterval',false),300);
+          },150);
+        }
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
         if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
@@ -430,11 +467,13 @@ export function App() {
   if (panel) return (
     <div className="app mode-pc">
       {warning}
-      <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
+      {controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
         library={lib} update={setLib} toast={toast}
-        retroSetup={panel === 'settings' ? () => { setPanel(null); setMode('retro'); setRetroView('setup'); } : undefined} />
+        restoreControlFocus={()=>{const restore=restoreControls.current;restoreControls.current=false;return restore;}}
+        retroSetup={panel === 'settings' ? () => { setPanel(null); setMode('retro'); setRetroView('setup'); } : undefined} />}
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
-      <Toasts items={toasts} />
+      {quick&&<QuickPanel close={()=>setQuick(false)}/>}
+      <Toasts items={toasts}/>
       <Rest games={all} />
     </div>
   );
@@ -454,7 +493,7 @@ export function App() {
       ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'details') {
-    screen = <Details covered={profileOpen || !!launching} onSettings={() => setPanel('settings')} exit={exitDetails} />;
+    screen = <Details covered={profileOpen || !!launching || quick} onSettings={() => setPanel('settings')} exit={exitDetails} />;
     hints = settings.detailsURL ? [['lb', 'Página anterior'], ['rb', 'Avançar'], ['back', 'Sair']] : [['accept', 'Selecionar'], ['lb', 'Abas']];
   } else if (route.name === 'folders') {
     screen = <FolderList open={openFolder} back={goBack} />;
@@ -537,7 +576,8 @@ export function App() {
           setMode('retro');
         }}>Ver recém-adicionados <small>· {glyphText('start')}</small></button>
       </aside>}
-      <Toasts items={toasts} />
+      {quick&&<QuickPanel close={()=>setQuick(false)}/>}
+      <Toasts items={toasts}/>
       <Rest games={all} />
       {profileOpen && <ProfilePanel avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
         open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}

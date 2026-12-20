@@ -56,7 +56,25 @@ npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,lib
 - `retro3d/` — protótipo: `museu/` (estante de referência), `consoleModels.js` (consoles e controles 3D procedurais) e `gallery.html`. Ao mudar o protótipo, copie de novo para `public/museum/`. `.glb` em `retro3d/modelos/` nunca vão para o Git.
 - `tests/` — `node --test --test-concurrency=1 tests/*.cjs` (tudo, inclusive interface; em paralelo os testes de interface disputam a instância única); após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
 
-## Estado atual (v0.6 — concluída)
+- `src/main/native/` — todas as chamadas nativas ficam atrás desta camada. A única dependência nativa da v0.7 é `koffi` 3.5.1 (MIT), com versão exata, tratada como externa no build. DLL ou símbolo ausente desativa o recurso correspondente. XInput, SendInput e APIs públicas do Windows. Sem driver, hook global de teclado ou acesso à memória do jogo.
+- `src/main/overlay.ts`, `mouseMode.ts` e `quickPanel.ts` — pause e janelas do launcher, modo mouse, telemetria em fila, HUD e devolução de foco. A coleta completa depende do painel aberto.
+- `src/shared/controllers.ts`, `src/main/native/input.ts` e `src/renderer/lib/input.ts` — perfis por família no campo opcional `controllers` do catálogo, remapeamento comum de ações e glyphs, prioridade de entrada, repetição e combinações Guide.
+- `src/renderer/screens/Pause.tsx`, `screens/Controllers.tsx`, `components/Keyboard.tsx` e `components/QuickPanel.tsx` — pause, testador, perfis, teclado interno/externo e painel personalizável.
+
+## Estado atual (v0.7 — concluída, validação física pendente)
+
+O launcher tem menu de pause e painel lateral sobre jogos em janela ou sem borda, HUD compacto, modo mouse, teclado virtual e perfis de controle. Os perfis aplicam zona morta, repetição, troca Xbox/Nintendo, remapeamento e vibração nas ações do launcher. O jogo continua recebendo o controle segundo suas próprias configurações.
+
+**Testes físicos pendentes da v0.7**
+
+- Guide com e sem Steam aberta, incluindo possíveis capturas pelo Steam Input. Conferir atalhos customizados e restauração de foco em vários monitores.
+- Overlay em jogo em janela, sem borda e tela cheia exclusiva. Tela cheia exclusiva pode ocultar as janelas do launcher.
+- Fechar um jogo travado pelo fluxo de confirmação e conferir o retorno de foco. Validar também suspender e desligar.
+- Modo mouse no EA App e Ubisoft Connect. Teclado externo num campo de login de launcher e retorno da entrada ao jogo.
+- DualSense e controle de Switch. Sem XInput, esses controles dependem da janela focada e da Gamepad API. Validar Steam Input ou DS4Windows para uso externo.
+- Conferir P1 a P4, bateria de controle e PC, vibração real, HUD em partida, rede e discos removíveis.
+
+## Estado anterior (v0.6 — concluída)
 
 O modo Retrô tem página por jogo, artes locais e ScreenScraper, manuais, capturas, agrupamento regional, ajustes por emulador e jogo, verificação de BIOS, backups de saves e progresso do RetroAchievements para cartuchos identificados por hash. A integração consulta o progresso. Desbloquear conquistas continua a cargo do emulador.
 

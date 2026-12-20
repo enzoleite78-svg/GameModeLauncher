@@ -141,6 +141,7 @@ export class Captures {
 
   /** Janela pequena, sem foco e sempre no topo: não tira o jogo de primeiro plano. */
   private toast(text: string, ok: boolean) {
+    if (this.catalog.settings.doNotDisturb) return;
     const area = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
     const w = 340, h = 64;
     if (!this.toastWin || this.toastWin.isDestroyed()) {

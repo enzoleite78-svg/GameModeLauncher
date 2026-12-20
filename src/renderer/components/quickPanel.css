@@ -1,0 +1,42 @@
+/* O dialog desliza em transform e deixa o jogo visível pelo backdrop. */
+.quick-drawer{color:var(--text);position:fixed;inset:0 0 0 auto;margin:0;border:0;border-left:1px solid #ffffff24;
+  width:min(34rem,92vw);height:100dvh;max-height:100dvh;max-width:none;padding:0 1.35rem 1.3rem;
+  background:color-mix(in srgb,#111c2b var(--panel-opacity),transparent);overflow:auto;animation:quick-in .18s ease-out both}
+.quick-drawer[data-leaving=true]{animation:quick-out .16s ease-in both}
+@keyframes quick-in{from{transform:translateX(100%)}to{transform:translateX(0)}}
+@keyframes quick-out{to{transform:translateX(100%)}}
+main.pause[hidden]{display:none}
+.quick-drawer::backdrop{background:transparent}
+.quick-drawer[data-dim=true]::backdrop{background:#03081477}
+.quick-drawer header{position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:1rem;
+  padding:1.1rem .1rem;background:#111c2b;border-bottom:1px solid #ffffff20}
+.quick-drawer h1{font-size:1.55rem;margin:0}
+.quick-drawer section{margin-top:.7rem;border:1px solid #ffffff1f;border-radius:.8rem;background:#ffffff08;padding:.65rem .85rem}
+.quick-drawer section[data-nav]{scroll-margin:5rem 0 1rem}
+.quick-drawer section[data-nav]:focus{outline:2px solid var(--accent);outline-offset:-2px}
+.quick-drawer h2{font-size:1rem;margin:0 0 .4rem;color:#88e7ff}
+.quick-drawer dl{margin:0;font-size:.9rem}
+.quick-drawer dl div{display:flex;justify-content:space-between;gap:.6rem;padding:.18rem 0}
+.quick-drawer dt{color:#bbcee2}
+.quick-drawer dd{margin:0;text-align:right;overflow-wrap:anywhere}
+.quick-buttons{display:grid;grid-template-columns:1fr 1fr;gap:.35rem}
+.quick-drawer button,.quick-order button{border:1px solid #ffffff26;background:#ffffff0d;border-radius:.45rem;padding:.45rem .65rem;scroll-margin:5rem 0 1rem}
+.quick-drawer button:focus,.quick-order button:focus{background:var(--accent);color:#07121c}
+.quick-buttons small,.quick-order small{display:block;opacity:.8}
+.quick-error{color:#ffaca4}
+.quick-settings p{color:var(--muted);margin:.3rem 0 .7rem}
+.quick-settings > .setup-line{display:flex;width:100%;margin-bottom:.35rem}
+.quick-settings button[aria-disabled=true]{opacity:.55}
+.quick-order{display:grid;grid-template-columns:1fr auto auto;gap:.35rem;margin:.3rem 0}
+.quick-order button:first-child{text-align:left}
+.quick-hud{position:absolute;inset:0 0 auto auto;min-height:3.3rem;padding:.55rem .7rem;color:#e9f7ff;background:#101b2bed;border:1px solid #80dbff66;
+  border-radius:.75rem;display:flex;align-items:center;gap:.65rem;font-size:.9rem;font-variant-numeric:tabular-nums}
+.quick-hud strong,.quick-hud b{color:#7ceaff}
+@media (prefers-reduced-motion:reduce){.quick-drawer[data-leaving]{animation:none}}
+@media (orientation:portrait){
+  .quick-drawer{width:76vw;padding-inline:2vw}
+  .quick-drawer h1{font-size:4vw}
+  .quick-drawer h2{font-size:2.9vw}
+  .quick-drawer dl,.quick-drawer button{font-size:2.5vw}
+  .quick-drawer section{margin-top:1.4vw;padding:1.4vw}
+}

@@ -9,6 +9,19 @@ function subscribe<T>(channel: string, cb: (value: T) => void) {
 }
 const api: LauncherApi = {
   pause: (action, token) => ipcRenderer.invoke('pause:command', action, token),
+  quick: command => ipcRenderer.invoke('quick:command',command),
+  controllers:()=>ipcRenderer.invoke('controllers:get'),
+  saveControllers:value=>ipcRenderer.invoke('controllers:save',value),
+  onControllers:cb=>subscribe('controllers:changed',cb),
+  controllerStatus:()=>ipcRenderer.invoke('controllers:status'),
+  vibrate:kind=>ipcRenderer.invoke('controllers:vibrate',kind),
+  onQuickToggle: cb => subscribe('quick:toggle',cb),
+  onQuickSettings: cb => subscribe('quick:settings',cb),
+  hudState: () => ipcRenderer.invoke('quick:hudState'),
+  onHud: cb => subscribe('quick:hud',cb),
+  onInputMode: cb => subscribe('pause:mode',cb),
+  onInputBlock: cb => subscribe('pause:block',cb),
+  onGuide: cb => subscribe('input:guide',cb),
   onPauseAction: cb => subscribe('pause:action', cb),
   onPauseRoute: cb => subscribe('pause:route', cb),
   // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.

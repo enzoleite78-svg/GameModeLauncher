@@ -1,4 +1,5 @@
 import { BrowserWindow, screen } from 'electron';
+import { inputAvailable, typeKey } from './native/sendInput';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { closeRetro, closeSteam, previousWindow, shutdown, steamTargets, suspend, volume } from './native/windows';
@@ -16,6 +17,10 @@ const unavailable = { error: 'Ação indisponível neste PC.' };
 // o documento e qualquer confirmação pendente da sessão anterior.
 export class Overlay {
   window?: BrowserWindow;
+  hasController = () => false;
+  mode?: 'keyboard' | 'mouse';
+  // O alvo é escolhido antes de o menu receber o foco.
+  private targetWindow?: ReturnType<typeof previousWindow>;
   private pending?: Pending;
   private busy = false;
   private previous?: ReturnType<typeof previousWindow>;
@@ -23,20 +28,25 @@ export class Overlay {
   constructor(private main: BrowserWindow, readonly url: string,
     private current: () => RunningGame | undefined,
     private capture: (target: RunningGame['target'], display: Electron.Display) => void,
-    private demo = false) {}
+    private demo = false, private theme = () => "Vidro escuro") {}
 
-  toggle() {
+  quick = false;
+  toggle(initial?: 'mouse' | 'quick') {
     if (this.window) { this.dismiss(); return; }
     this.game = this.current();
-    this.previous = this.game && !this.main.isFocused() ? previousWindow() : undefined;
+    this.targetWindow = previousWindow();
+    this.quick = initial === 'quick';
+    this.mode = initial === 'mouse' ? initial : undefined;
+    this.previous = (this.game || initial === 'quick') && !this.main.isFocused() ? this.targetWindow : undefined;
     const display = this.previous ? screen.getDisplayNearestPoint(screen.screenToDipPoint(
       { x: this.previous.x, y: this.previous.y })) : screen.getDisplayMatching(this.main.getBounds());
     const win = this.window = new BrowserWindow({
-      ...display.bounds, show: false, frame: false, transparent: true, resizable: false,
+      ...display.bounds, focusable: initial !== 'mouse', show: false, frame: false, transparent: true, resizable: false,
       skipTaskbar: true, alwaysOnTop: true, hasShadow: false, backgroundColor: '#00000000',
       webPreferences: { preload: path.join(__dirname, '../preload/index.cjs'),
         sandbox: true, contextIsolation: true, offscreen: this.demo },
     });
+    if(initial === 'mouse')this.configureMode(initial);
     win.setAlwaysOnTop(true, 'screen-saver');
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
@@ -45,19 +55,47 @@ export class Overlay {
     win.once('ready-to-show', () => {
       if (this.window !== win || this.demo) return;
       win.showInactive();
-      win.focus();
+      if (!this.mode) win.focus();
     });
     void win.loadURL(this.url).catch(() => { if (this.window === win) this.dismiss(); });
   }
 
+  // O atalho físico também pode ser usado enquanto o menu já está aberto.
+  async mouseFromGuide() {
+    if (!inputAvailable) return;
+    if (!this.window) { this.toggle('mouse'); return; }
+    if (this.mode) return;
+    const window = this.window;
+    const reply = await this.command('mouse');
+    if (this.window === window) window.webContents.send('pause:mode', reply);
+  }
+
+  private configureMode(mode:'keyboard'|'mouse'){
+    const win=this.window!;
+    const area=screen.getDisplayMatching(win.getBounds()).workArea;
+    this.mode=mode;
+    win.setFocusable(false);
+    const width=mode==='mouse'?Math.min(area.width,330):Math.min(area.width,1100);
+    const height=mode==='mouse'?60:Math.min(area.height,410);
+    win.setBounds({x:area.x+(mode==='mouse'?area.width-width:Math.floor((area.width-width)/2)),y:area.y+area.height-height,width,height});
+    win.setIgnoreMouseEvents(mode==='mouse');
+    this.main.webContents.send('pause:block',true);
+  }
   dismiss(destination?: 'home' | 'settings' | 'quit') {
     const win = this.window;
     if (!win) return;
+    const external = !!this.mode;
+    const restoreQuick = this.quick && !this.game;
+    if(this.mode && !this.main.isDestroyed())this.main.webContents.send('pause:block',false);
+    this.quick = false;
+    this.mode=undefined;
     this.window = undefined;
     this.pending = undefined;
     this.busy = false;
     win.destroy();
     if (this.demo || destination === 'quit' || this.main.isDestroyed()) return;
+    if (!destination && external && this.targetWindow?.restore()) return;
+    if (!destination && restoreQuick && this.previous?.restore()) return;
     if (!destination && this.sameGame() && this.previous?.restore()) return;
     if (this.main.isMinimized()) this.main.restore();
     this.main.show();
@@ -119,13 +157,30 @@ export class Overlay {
     try {
       const pending = this.pending;
       this.pending = undefined;
+      if (action === 'resume') { this.dismiss(); return {}; }
+      if(action==='type'){
+        if(this.mode==='keyboard' && !this.demo && !this.targetWindow?.active())return {error:'Volte à janela indicada para digitar.'};
+        if(this.demo || this.mode!=='keyboard' || !this.targetWindow?.active() || typeof token!=='string')return unavailable;
+        return typeKey(token)?{}:unavailable;
+      }
+      if(action==='mouse'||action==='keyboard'){
+        if (!this.demo && (!inputAvailable || !this.targetWindow)) return unavailable;
+        if (!this.demo && !this.hasController()) return { error: 'Conecte um controle compatível com XInput.' };
+        this.configureMode(action);
+        if(!this.demo && !this.targetWindow?.active() && !this.targetWindow?.restore()){this.dismiss();return unavailable;}
+      }
+      if(this.mode)return {mode:this.mode,title:this.demo?'Janela de exemplo':this.targetWindow?.title,theme:this.theme()};
+      if (action === 'panel') {
+        this.quick = true;
+        return { panel: true };
+      }
       if (action === 'state') {
+        if (this.quick) return { panel:true };
         if (!this.game) return {};
         const { title, cover, start, source } = this.game;
         return { game: { title, cover, start, source } };
       }
       if (action === 'cancel') return {};
-      if (action === 'resume') { this.dismiss(); return {}; }
       if (action === 'close' && this.game && this.sameGame()) return await this.prepareClose(win, this.game);
       if (this.demo) return unavailable;
       if (action === 'home' || action === 'settings') { this.dismiss(action); return {}; }

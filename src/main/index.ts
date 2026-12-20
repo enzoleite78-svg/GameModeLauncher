@@ -2,8 +2,12 @@ import { mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { validCaptureStep, captureLibrary, captureGridSource } from './captureLibrary';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, screen, shell } from 'electron';
+import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, type Haptic } from '../shared/controllers';
+import { QuickPanelService } from './quickPanel';
+import { pcBattery, volume } from './native/windows';
 import { Overlay, type RunningGame } from './overlay';
+import { MouseMode } from './mouseMode';
 import { NativeInput, shortcut } from './native/input';
 import { xinput } from './native/xinput';
 import { Captures } from './captures';
@@ -48,14 +52,19 @@ const rendererURL = devUrl ? new URL(devUrl).href : pathToFileURL(rendererFile).
 
 let overlay: Overlay | undefined;
 let input: NativeInput | undefined;
+let toggleHud: (()=>void) | undefined;
+let hudWindow: BrowserWindow | undefined;
+let closeHud: (()=>void) | undefined;
 // Cada janela só pode usar seus próprios canais, inclusive no servidor de desenvolvimento.
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
   ipcMain.handle(channel, (event, ...args) => {
     const frame = event.senderFrame;
-    const pause = channel === 'pause:command';
-    const owner = pause ? overlay?.window : win;
+    const pause = channel === 'pause:command' ||
+      (['quick:command','controllers:get'].includes(channel) && event.sender === overlay?.window?.webContents);
+    const hud = channel === 'quick:hudState';
+    const owner = hud ? hudWindow : pause ? overlay?.window : win;
     if (!owner || !frame || event.sender !== owner.webContents ||
-        frame !== owner.webContents.mainFrame || frame.url !== (pause ? overlay?.url : rendererURL)) {
+        frame !== owner.webContents.mainFrame || frame.url !== (hud ? rendererURL+'#hud' : pause ? overlay?.url : rendererURL)) {
       throw new Error('Origem IPC inválida.');
     }
     return listener(event, ...args);
@@ -100,6 +109,7 @@ function disarmCapture() {
 }
 
 // Para encerrar um jogo, só confiamos no diretório da varredura atual.
+let steamLibraries: string[] = [];
 let installed = new Map<number, string>();
 
 function refreshLibrary() {
@@ -150,6 +160,7 @@ async function scanLibrary(): Promise<LibraryPayload> {
     }
 
     const scan = await scanSteam(steamPath);
+    steamLibraries = scan.libraries;
     installed = new Map(scan.games.flatMap(g => g.installed && g.installDir ? [[g.appId, g.installDir]] : []));
     setPlayer(scan.steamId64);
     const saved = forPlayer(cached);
@@ -217,7 +228,7 @@ async function finishSession(partial = false) {
 }
 
 function sendState(s: GameState) {
-  if (s.phase === 'stopped') overlay?.dismiss('quit');
+  if (s.phase === 'stopped') { overlay?.dismiss('quit'); closeHud?.(); }
   if (s.phase === 'running') armCapture(s.appId);
   else if (s.phase === 'stopped' && s.appId === shortcutApp) disarmCapture();
   win?.webContents.send('game:state', s);
@@ -366,7 +377,24 @@ function runCapture(dir: string) {
         return;
       }
       // Exercita a própria janela de pause, isolada das ações do sistema.
-      if (step === 'pause' || step === 'pause-confirm-close') {
+      if (step === 'hud') {
+        toggleHud?.();
+        const contents = hudWindow!.webContents;
+        const loaded = new Promise<void>(resolve=>contents.once('did-finish-load',()=>resolve()));
+        const debug = contents.debugger;
+        debug.attach('1.3');
+        await debug.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
+        await loaded;
+        await wait(450);
+        const shot = await debug.sendCommand('Page.captureScreenshot',{
+          format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1},
+        });
+        await fs.writeFile(path.join(dir,'hud.png'),Buffer.from(shot.data,'base64'));
+        console.log('[capture] hud');
+        closeHud?.();
+        continue;
+      }
+      if (['pause','pause-confirm-close','keyboard-external','mouse-indicator'].includes(step)) {
         const menu = overlay!;
         menu.toggle();
         const contents = menu.window!.webContents;
@@ -381,8 +409,14 @@ function runCapture(dir: string) {
           await contents.executeJavaScript('document.querySelector("[data-nav-key=pause-close]").click()');
           await wait(350);
         }
+        if(step==='keyboard-external'||step==='mouse-indicator'){
+          const id=step==='keyboard-external'?'keyboard':'mouse';
+          await contents.executeJavaScript('document.querySelector("[data-nav-key=pause-'+id+']").click()');
+          await wait(350);
+          if(!await contents.executeJavaScript('!!document.querySelector(".external-input")'))throw Error('Modo externo ausente');
+        }
         const key = await contents.executeJavaScript('document.activeElement.dataset.navKey');
-        if (key !== (step === 'pause' ? 'pause-resume' : 'pause-cancel')) {
+        if (step.startsWith('pause') && key !== (step === 'pause' ? 'pause-resume' : 'pause-cancel')) {
           console.error('Foco incorreto no pause.', key);
           app.exit(1);
           return;
@@ -401,6 +435,12 @@ function runCapture(dir: string) {
       const before = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
       await win!.webContents.executeJavaScript(`window.__debug?.go(${JSON.stringify(step)})`);
       await wait(2200);
+      if (step === 'quick-panel-settings' &&
+          !await win!.webContents.executeJavaScript("!!document.querySelector('.quick-settings')")) {
+        console.error('As configurações do painel não abriram.');
+        app.exit(1);
+        return;
+      }
       const after = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
       if (checkGrid && (!before || before !== after || top === undefined || top !== await scroll())) {
         console.error('A atualização alterou o foco ou a rolagem da Biblioteca.');
@@ -636,6 +676,7 @@ async function start() {
     afterGame: game => saves.end(game),
     saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
+      closeHud?.();
       overlay?.dismiss('quit');
       if (typeof shortcutApp === 'string') disarmCapture();
       win?.webContents.send('retro:changed');
@@ -735,6 +776,7 @@ async function start() {
   handle('settings:save', async (_, patch, migrate) => {
     const before = catalog.settings.detailsURL;
     const saved = await catalog.saveSettings(patch, migrate === true);
+    overlay?.window?.webContents.send('quick:settings',saved);
     if (saved.detailsURL !== before) detailsView.reset();
     return saved;
   });
@@ -799,22 +841,192 @@ async function start() {
       cover: 'gameimg://steam/' + appId + '/capsule' + (art ? '?art=' + art : '') };
   }
   const menu = overlay = new Overlay(main, rendererURL + '#overlay', currentGame,
-    (target, display) => void captures.capture(target, display), !!captureDir);
+    (target, display) => void captures.capture(target, display), !!captureDir, () => catalog.settings.keyboardTheme);
   handle('pause:command', (_, action, token) => menu.command(action, token));
+  const pads = captureDir ? undefined : xinput();
+  let vibrating: number | undefined;
+  let stopVibration: NodeJS.Timeout | undefined;
+  function resetVibration(){
+    clearTimeout(stopVibration);
+    if(vibrating!==undefined)pads?.vibrate(vibrating,0,0);
+    vibrating=undefined;
+  }
+  function vibrate(kind:Haptic) {
+    if(!pads || !catalog.settings.haptics)return;
+    const connected=pads.read();
+    const player=connected.find(p=>p.player===input?.activePlayer)?.player ?? connected[0]?.player;
+    if(player===undefined)return;
+    resetVibration();
+    const power=hapticPower[catalog.settings.hapticStrength];
+    if(pads.vibrate(player,power,power*.7)){
+      vibrating=player;
+      stopVibration=setTimeout(resetVibration,hapticDuration[kind]);
+    }
+  }
+  handle('controllers:get',()=>catalog.controllers);
+  handle('controllers:status',()=>pads?.read().map(p=>{
+    // A representação padrão permite testar o XInput mesmo antes da Gamepad API descobrir o controle.
+    const buttons=Array<number>(17).fill(0);
+    standard.forEach((index,i)=>{buttons[index]=Number(!!(p.buttons&nativeButtons[i]));});
+    [p.lt,p.rt].forEach((v,i)=>{buttons[6+i]=v;});
+    [64,128,1,2,4,8].forEach((mask,i)=>{buttons[10+i]=Number(!!(p.buttons&mask));});
+    buttons[16]=Number(p.guide);
+    return {player:p.player,active:p.player===input?.activePlayer,axes:[p.x,p.y,p.rx,p.ry],buttons,...pads.battery(p.player)};
+  }) ?? []);
+  handle('controllers:save',async(_,value)=>{
+    const saved=await catalog.saveControllers(value);
+    overlay?.window?.webContents.send('controllers:changed',saved);
+    return saved;
+  });
+  handle('controllers:vibrate',(_,kind)=>{
+    if(!main.isFocused() && typeof kind==='string' && Object.hasOwn(hapticDuration,kind))vibrate(kind as Haptic);
+  });
+  const sensors = new QuickPanelService({
+    game:currentGame, battery:pcBattery,
+    pads:()=>pads?.read().map(p=>({player:p.player,...pads.battery(p.player)})) ?? [],
+    storage:()=>({ roots:[...steamLibraries,...Object.values(catalog.retro.systems).flatMap(s=>s.dirs)],
+      captures:captures.base(), saves:path.join(app.getPath('userData'),'retro-saves') }),
+  });
+  // Capturas usam métricas rotuladas de demonstração e nunca consultam rede ou discos.
+  const demoMetrics = () => ({game:currentGame(),cpu:24,ram:58,battery:{percent:76,charging:false},
+    pads:[{player:1,type:2,level:3}],network:{kind:'Wi-Fi',online:true,ms:22},
+    disks:[{label:'D:',total:1000000000000,free:181000000000}],
+    folders:{captures:21000000,saves:8700000}});
+  const subscribers = new Set<Electron.WebContents>();
+  const watched = new WeakSet<Electron.WebContents>();
+  const unwatch = (owner: Electron.WebContents) => {
+    subscribers.delete(owner);
+    if (!subscribers.size) {
+      sensors.close();
+      if (!hudWindow) sensors.stopBasic();
+    }
+  };
+  let hudTimer: NodeJS.Timeout | undefined;
+  closeHud = () => hudWindow?.destroy();
+  toggleHud = () => {
+    if (hudWindow) { closeHud?.(); return; }
+    if (!currentGame()) return;
+    const display = screen.getDisplayMatching(menu.window?.getBounds() ?? main.getBounds());
+    const {x,y,width} = display.workArea;
+    const hud = hudWindow = new BrowserWindow({
+      x:x+width-310,y:y+16,width:294,height:64,show:false,focusable:false,frame:false,
+      transparent:true,skipTaskbar:true,resizable:false,
+      webPreferences:{preload:path.join(__dirname,'../preload/index.cjs'),sandbox:true,contextIsolation:true,offscreen:!!captureDir},
+    });
+    hud.setIgnoreMouseEvents(true);
+    hud.setAlwaysOnTop(true,'screen-saver');
+    hud.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+    hud.webContents.on('will-navigate',e=>e.preventDefault());
+    hud.webContents.on('render-process-gone',()=>hud.destroy());
+    hud.once('closed',()=>{
+      clearInterval(hudTimer);
+      hudWindow=undefined;
+      if (!subscribers.size) sensors.stopBasic();
+    });
+    function refresh() {
+      if (!currentGame()) { hud.destroy(); return; }
+      hud.webContents.send('quick:hud',captureDir ? demoMetrics() : sensors.basic());
+    }
+    hud.webContents.once('did-finish-load',()=>{
+      if (!captureDir) hud.showInactive();
+      refresh();
+      if (!hud.isDestroyed() && !captureDir) hudTimer=setInterval(refresh,2000);
+    });
+    void hud.loadURL(rendererURL+'#hud').catch(()=>{if(!hud.isDestroyed())hud.destroy();});
+  };
+  handle('quick:hudState',()=>captureDir?demoMetrics():currentGame()?sensors.basic():undefined);
+  handle('quick:command', async (event, action) => {
+    const owner = event.sender;
+    const external = owner === menu.window?.webContents;
+    const state = () => ({ settings:catalog.settings, hud:!!hudWindow });
+    if (action === 'open') {
+      if (external && (!menu.quick || menu.mode)) return {};
+      if (!subscribers.has(owner)) {
+        subscribers.add(owner);
+        if (!watched.has(owner)) {
+          watched.add(owner);
+          owner.once('destroyed',()=>unwatch(owner));
+          owner.on('render-process-gone',()=>unwatch(owner));
+        }
+      }
+      if (!captureDir) sensors.open();
+      return {...state(),metrics:captureDir?demoMetrics():sensors.snapshot()};
+    }
+    if (action === 'close') { unwatch(owner); return {}; }
+    if (!subscribers.has(owner)) return {};
+    if (action === 'read') return {...state(),metrics:captureDir?demoMetrics():sensors.snapshot()};
+    if (action === 'hud') { toggleHud?.(); return state(); }
+    if (action === 'dnd') {
+      await catalog.saveSettings({doNotDisturb:!catalog.settings.doNotDisturb});
+      main.webContents.send('quick:settings',catalog.settings);
+      return state();
+    }
+    if (captureDir) return {};
+    if (action === 'lower' || action === 'raise' || action === 'mute') return volume(action) ? {} : { error:'Volume indisponível.' };
+    if (action === 'home' || action === 'settings') {
+      if (external) menu.dismiss(action);
+      else main.webContents.send('pause:route',action);
+      return {};
+    }
+    if (action === 'capture') {
+      if (external) return menu.command('capture');
+      const game=currentGame();
+      if (game) setTimeout(()=>{if(currentGame()?.start===game.start)void captures.capture(game.target);},220);
+      return {};
+    }
+    if (action === 'keyboard' || action === 'mouse') {
+      if (!external) menu.toggle();
+      const reply = await menu.command(action);
+      if (reply.error && !external) menu.dismiss();
+      return reply;
+    }
+    return {};
+  });
+  const quickToggle = () => {
+    if (main.isDestroyed() || menu.mode) return;
+    if (menu.window) menu.window.webContents.send('quick:toggle');
+    else if (main.isFocused()) main.webContents.send('quick:toggle');
+    else menu.toggle('quick');
+  };
   if (!captureDir) {
     const toggle = () => { if (!main.isDestroyed()) menu.toggle(); };
-    try { globalShortcut.register(shortcut, toggle); } catch { /* atalho ocupado */ }
-    const pads = xinput();
+    try { globalShortcut.register(shortcut, toggle); globalShortcut.register('Control+Shift+End',quickToggle); } catch { /* atalho ocupado */ }
     if (pads) {
-      input = new NativeInput(pads.read, () => !!menu.window, () => main.isFocused(), toggle,
-        action => menu.window?.webContents.send('pause:action', action));
+      menu.hasController = () => pads.read().length > 0;
+      const mouse = new MouseMode();
+      let mousePlayer: number | undefined;
+      main.once("closed",()=>mouse.stop());
+      input = new NativeInput(pads.read, () => !!menu.window, () => !menu.mode && main.isFocused(), toggle,
+        action => {
+          menu.window?.webContents.send('pause:action',action);
+          if(action==='accept')vibrate('select');
+        },
+        player => {
+          if (!menu.mode) mousePlayer = player;
+          void menu.mouseFromGuide();
+        },
+        (pads,now)=>{
+          if (menu.mode !== 'mouse') { mouse.stop(); mousePlayer = undefined; return false; }
+          // Só emitir eventos depois que o indicador já estiver visível.
+          if(!menu.window?.isVisible())return true;
+          mousePlayer ??= pads[0]?.player;
+          const pad = pads.find(candidate => candidate.player === mousePlayer);
+          const config=catalog.controllers;
+          const tuning=profileFor(config,'xbox');
+          if (!pad || !mouse.tick(pad, now, config.profiles.xbox?.speed ?? catalog.settings.mouseSpeed,tuning)) { mouse.stop(); menu.dismiss(); }
+          return true;
+        }, quickToggle, ()=>catalog.controllers, ()=>!!menu.mode,
+        held => { if (!main.isDestroyed()) main.webContents.send('input:guide', held); });
       input.start();
     }
   }
   main.once('closed', () => {
     input?.stop();
+    resetVibration();
     menu.dismiss('quit');
-    if (!captureDir) globalShortcut.unregister(shortcut);
+    closeHud?.();
+    sensors.close();
+    if (!captureDir) { globalShortcut.unregister(shortcut); globalShortcut.unregister('Control+Shift+End'); }
   });
 }
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type 
 import type { Game } from '../../shared/types';
 import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
 import { cleanName, img } from '../lib/format';
-import { getDevice, glyphFamily, onDeviceChange, type Action, type Device } from '../lib/input';
+import { controllerGlyph, getDevice, glyphFamily, onDeviceChange, type Action, type Device } from '../lib/input';
 
 /** Com o mouse, passar por cima foca o item (sem rolar a tela). */
 export function hoverFocus(e: MouseEvent<HTMLElement>) {
@@ -12,9 +12,9 @@ export function hoverFocus(e: MouseEvent<HTMLElement>) {
 }
 
 export function useDevice() {
-  const [d, setD] = useState<Device>(glyphFamily());
-  useEffect(() => onDeviceChange(() => setD(glyphFamily())), []);
-  return d;
+  const [, refresh] = useState(0);
+  useEffect(() => onDeviceChange(() => refresh(value=>value+1)), []);
+  return glyphFamily();
 }
 
 // ---------------- Glyphs dinâmicos ----------------
@@ -28,13 +28,13 @@ const GLYPHS: Record<string, Partial<Record<Action, string>>> = {
 /** Texto do botão no controle atual (fora do React; usado pelo Museu em hooks.okWord). */
 export function glyphText(action: Action) {
   const fam = glyphFamily();
-  return GLYPHS[fam === 'mouse' ? 'keyboard' : fam]?.[action] ?? action;
+  return controllerGlyph(action) ?? GLYPHS[fam === 'mouse' ? 'keyboard' : fam]?.[action] ?? action;
 }
 
 export function Glyph({ action }: { action: Action }) {
   const fam = useDevice();
   const family = fam === 'mouse' ? 'keyboard' : fam;
-  const label = GLYPHS[family]?.[action] ?? action;
+  const label = controllerGlyph(action) ?? GLYPHS[family]?.[action] ?? action;
   return (
     <span className={`glyph glyph-${family} glyph-${action}`} data-wide={label.length > 1 ? '' : undefined}>
       {label}

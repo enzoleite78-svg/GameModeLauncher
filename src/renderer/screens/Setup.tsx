@@ -9,6 +9,7 @@ import { catalogReadOnly } from '../lib/store';
 import { forgetPack, sfx } from '../lib/sound';
 import { initSettings, updateSettings, useSettings } from '../lib/settings';
 import { builtinPacks, detailsURL, options, type SoundPack } from '../../shared/settings';
+import { QuickPanelSettings } from '../components/QuickPanel';
 import { Cycle, Toggle } from '../components/SettingRows';
 import { Modal, TextPad } from '../components/Modal';
 
@@ -17,6 +18,7 @@ const titles = { avatar: 'Avatar', accounts: 'Contas', play: 'Jogar', settings: 
 export type Panel = keyof typeof titles;
 
 interface Props {
+  restoreControlFocus?:()=>boolean;
   motion: boolean;
   changeMotion: (enabled: boolean) => void;
   sections: HomeSection[];
@@ -378,12 +380,14 @@ function CacheSettings({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
-export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast, retroSetup }: Props) {
+export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast, retroSetup, restoreControlFocus }: Props) {
   const settings = panel === 'settings';
   const [finishing, setFinishing] = useState(false);
   const step = settings ? -1 : steps.indexOf(panel);
   useLayoutEffect(() => {
     enterScreen(panel, settings ? 'set-sound' : panel === 'avatar' ? `pick-${avatar}` : 'continue');
+    // Ao voltar de Controles, a memória do restante da configuração fica preservada.
+    if (settings && restoreControlFocus?.()) focusByKey('set-controllers',false);
   }, [panel]);
 
   async function finish() {
@@ -412,11 +416,15 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
             <h2>Geral</h2>
             <Preferences library={library} update={update} toast={toast} />
             <CacheSettings toast={toast} />
+            <button className="setup-line" data-nav data-nav-key="set-controllers" onClick={()=>window.dispatchEvent(new Event('show-controllers'))}>Controles <span>›</span></button>
+            <h2>Aparência</h2>
+            <Cycle k="keyboardTheme" label="Cor do teclado" values={options.keyboardTheme} names={Object.fromEntries(options.keyboardTheme.map(t=>[t,t]))} toast={toast}/>
             <CaptureFolder toast={toast} />
             <p className="guide-tip">Se o botão Guide abrir a Steam, use Ctrl+Shift+Home ou desative o Guide no Steam Input.</p>
             {retroSetup && <button data-nav data-nav-key="set-retro" className="setup-line" onMouseEnter={hoverFocus} onClick={retroSetup}>
               Consoles, Emuladores e Jogos <span>Retrô ›</span></button>}
           </div>
+          <QuickPanelSettings toast={toast}/>
           <Accessibility toast={toast} />
           <ScreenCare toast={toast} />
           <Audio toast={toast} />

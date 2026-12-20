@@ -1,0 +1,57 @@
+const assert=require('node:assert/strict');
+let quickShortcut;
+let pauseShortcut;
+
+// O mesmo callback registrado no Windows dispara o fluxo real do launcher.
+require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalog})=>{
+  const { BrowserWindow }=require('electron');
+  const main=BrowserWindow.getAllWindows()[0];
+  async function until(check,label) {
+    for(let i=0;i<60;i++){if(await check())return;await wait(100);}
+    assert.fail(label);
+  }
+  const shown=()=>js("!!document.querySelector('.quick-drawer[open]')");
+  const sections=()=>js("Array.from(document.querySelectorAll('[data-quick-module]'),e=>e.dataset.quickModule)");
+  await js("window.__debug.go('home')");await wait(250);
+  const previous=await key();
+  main.focus();quickShortcut();
+  await until(shown,'Painel no launcher');
+  assert.equal(await key(),'quick-back');
+  // Os cartões só de leitura também podem ser alcançados com o direcional.
+  await pad(13);
+  assert.match(await key(),/^quick-read-/);
+  await pad(1);
+  await until(async()=>!await shown(),'Voltar no controle');
+  assert.equal(await key(),previous);
+
+  await js("window.__debug.go('quick-panel-settings')");await until(()=>js("!!document.querySelector('.quick-settings')"),'Configurações do painel');
+  await click('quick-module-network');
+  await click('quick-up-system');
+  const saved=(await catalog()).settings.quickLayout;
+  assert.deepEqual(saved.hidden,['network']);
+  assert.equal(saved.order[0],'system');
+  await js("window.__debug.go('quick-panel')");
+  await until(async()=>(await sections())[0]==='system','Ordem persistida');
+  assert.ok(!(await sections()).includes('network'));
+  await click('quick-dnd');
+  assert.ok((await catalog()).settings.doNotDisturb);
+  await click('quick-back'); await until(async()=>!await shown(),'Painel fechado');
+
+  pauseShortcut();
+  let overlay;
+  await until(()=>{overlay=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#overlay'));return !!overlay&&!overlay.webContents.isLoading();},'Overlay do pause');
+  const run=code=>overlay.webContents.executeJavaScript(code);
+  await until(()=>run("document.querySelector('[data-nav-key=pause-panel]')?.disabled===false"),'Botão do pause');
+  await run("document.querySelector('[data-nav-key=pause-panel]').click()");
+  await until(()=>run("document.querySelector('.quick-drawer[open]')!==null"),'Painel no overlay');
+  overlay.webContents.send('pause:action','back');
+  await until(()=>run("!document.querySelector('.quick-drawer')"),'Voltar no overlay');
+  assert.equal(await run('document.activeElement.dataset.navKey'),'pause-panel');
+},()=>{
+  const {globalShortcut}=require('electron');
+  globalShortcut.register=(key,fn)=>{
+    if(key==='Control+Shift+End')quickShortcut=fn;
+    if(key==='Control+Shift+Home')pauseShortcut=fn;
+    return true;
+  };
+});

@@ -55,11 +55,12 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Metadados por fontes autorizadas (ScreenScraper com chave do usuário) e agrupamento de regiões, discos e duplicatas (4.17).
 - RetroAchievements para cartuchos com hash compatível, backups de saves/save states, referência a pastas de texturas, shaders do RetroArch, manuais e verificação local de BIOS (4.17).
 
-## v0.7 — Experiência console (Fase 3)
+## v0.7 — Experiência console (Fase 3) — concluída, validação física pendente
 - Menu de pause e overlay pelo botão Home/Guide (4.11).
 - Painel lateral de acesso rápido: sensores, bateria, FPS, rede, armazenamento e ajustes (4.15).
 - Teclado virtual widescreen com presets de cores e modo mouse de resgate (4.12, 4.13).
-- Controles avançados: remapeamento, perfis, calibração, deadzone, P1–P4 e vibração (4.19).
+- Controles avançados: remapeamento, perfis, testador, zona morta, P1–P4 e vibração (4.19).
+- Validação física registrada em [CLAUDE.md](../CLAUDE.md#estado-atual-v07--concluída-validação-física-pendente).
 
 ## v0.8 — Sistema e armazenamento (Fase 3)
 - Modo console: iniciar com o Windows e central de Wi-Fi, Bluetooth, resolução, HDR, áudio e energia (4.18).

@@ -74,6 +74,7 @@ export interface CatalogSnapshot {
   userData: UserData;
   migrated: boolean;
   readOnly: boolean;
+  controllers: import('./controllers').Controllers;
   settings: Settings;
   /** pasta-base das capturas escolhida pelo usuário (só exibição) */
   capturesDir: string | null;
@@ -122,6 +123,21 @@ export interface DetailsState { loading: boolean; error: boolean; canBack: boole
 
 export interface LauncherApi {
   pause(action: import('./pause').PauseCommand, token?: string): Promise<import('./pause').PauseReply>;
+  quick(command: 'open'|'read'|'close'|import('./quickPanel').QuickAction): Promise<{
+    metrics?: import('./quickPanel').QuickMetrics; settings?: Settings; hud?: boolean; error?: string;
+  }>;
+  controllers():Promise<import('./controllers').Controllers>;
+  saveControllers(value:import('./controllers').Controllers):Promise<import('./controllers').Controllers>;
+  onControllers(cb:(value:import('./controllers').Controllers)=>void):()=>void;
+  controllerStatus():Promise<import('./controllers').ControllerStatus[]>;
+  vibrate(kind:import('./controllers').Haptic):Promise<void>;
+  onQuickToggle(cb:()=>void):()=>void;
+  onQuickSettings(cb:(settings:Settings)=>void):()=>void;
+  hudState():Promise<import('./quickPanel').QuickMetrics|undefined>;
+  onHud(cb:(metrics:import('./quickPanel').QuickMetrics)=>void):()=>void;
+  onInputMode(cb:(reply:import("./pause").PauseReply)=>void):()=>void;
+  onInputBlock(cb:(on:boolean)=>void):()=>void;
+  onGuide(cb:(held:boolean)=>void):()=>void;
   onPauseAction(cb: (action: import('../renderer/lib/input').Action) => void): () => void;
   onPauseRoute(cb: (route: 'home' | 'settings') => void): () => void;
   raUsername(): Promise<string | null>;

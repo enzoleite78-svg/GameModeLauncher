@@ -1,0 +1,29 @@
+/* Controles usa os mesmos estados de foco das Configurações e rola em telas estreitas. */
+.controller-screen{padding:2rem max(2rem,8vw) 6rem;background:radial-gradient(ellipse at 0 0,#173444 0,transparent 55%),#080c14}
+.controller-screen header,.control-tabs,.control-devices{display:flex;gap:.7rem}
+.controller-screen header{justify-content:space-between;align-items:center}
+.controller-screen h1{margin:0;font-size:2.7rem}
+.controller-screen p,.control-devices small{color:#aabbd2}
+.controller-screen button{border:1px solid #ffffff24;background:#172232;border-radius:.65rem;padding:.6rem .8rem;text-align:left;scroll-margin:1rem 0 5rem}
+.controller-screen button:focus{outline:2px solid var(--accent);background:#264457}
+.controller-screen b,.controller-screen [aria-current=true],.control-devices strong small{color:#83e6ff}
+.control-tabs{margin:.8rem 0}
+.control-devices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.control-devices button{display:grid;gap:.2rem;min-width:0}
+.control-devices span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.control-devices [aria-pressed=true]{border-color:#6ae5ff88}
+.control-family{margin:.9rem 0}
+.control-columns{display:grid;grid-template-columns:1.05fr 1fr;gap:.85rem}
+.control-card{border:1px solid #ffffff25;border-radius:.8rem;padding:.8rem;background:#101927}
+.control-card h2{font-size:1.25rem;margin:.25rem 0 .6rem}
+.control-card button{width:100%;display:flex;justify-content:space-between;gap:.6rem;margin:.3rem 0}
+.control-tester{margin-top:.9rem}
+.control-sticks,.control-test-buttons{display:flex;flex-wrap:wrap;gap:.55rem}
+.control-stick{margin:.25rem 1rem;text-align:center}
+.stick-disc{position:relative;width:9rem;aspect-ratio:1;border-radius:50%;border:1px solid #6285a5;background:#091322;display:grid;place-items:center}
+.stick-zone{border-radius:50%;border:1px dashed #acd5ef;background:#8fdeff22}
+.stick-disc i{position:absolute;width:.7rem;aspect-ratio:1;border-radius:50%;background:#67e6ff;transform:translate(-50%,-50%)}
+.control-test-buttons span{padding:.35rem .55rem;border-radius:.35rem;background:#23364d}
+.control-test-buttons [data-pressed=true]{background:#65e4ff;color:#062130}
+.controller-screen .control-error{color:#ffb3a5}
+@media (orientation:portrait){.controller-screen{padding-inline:4vw;font-size:clamp(14px,1.8vw,24px)}.control-columns,.control-devices{grid-template-columns:repeat(2,minmax(0,1fr))}}

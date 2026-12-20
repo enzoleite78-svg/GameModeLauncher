@@ -9,7 +9,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, catalog, click, press
   await pad(0);
   assert.equal(await key(), 'key-0');
   await pad(0);
-  await pad(15);
+  // No ABNT2 a tecla B fica na fileira inferior, quatro posições à direita de Z.
+  await pad(13);
+  for(let i=0;i<4;i++)await pad(15);
+  assert.equal(await key(),'key-1');
   await pad(0);
   await click('done');
   await click('color-2');

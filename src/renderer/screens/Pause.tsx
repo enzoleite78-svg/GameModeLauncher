@@ -1,3 +1,6 @@
+import { Glyph } from '../components/ui';
+import { QuickPanel } from '../components/QuickPanel';
+import { Keyboard } from '../components/Keyboard';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PauseCommand, PauseInfo, PauseReply } from '../../shared/pause';
 import { onAction, type Action } from '../lib/input';
@@ -38,6 +41,10 @@ function Session({ game }: { game?: PauseInfo }) {
 }
 
 export function Pause() {
+  const [ready,setReady]=useState(false);
+  const [quick,setQuick]=useState(false);
+  const standalone=useRef(false);
+  const [special,setSpecial]=useState<PauseReply>();
   const [game, setGame] = useState<PauseInfo>();
   const [prompt, setPrompt] = useState<PauseReply['prompt']>();
   const [message, setMessage] = useState('');
@@ -52,13 +59,30 @@ export function Pause() {
     if (!prompt && action !== 'state') origin.current = 'pause-' + action;
     try {
       const reply = await window.api.pause(action, prompt?.token);
+      if(reply.mode){setQuick(false);setSpecial(reply);}
+      if(reply.panel){standalone.current=action==='state';setQuick(true);}
       if (action === 'state') setGame(reply.game);
       setPrompt(reply.prompt);
       setMessage(reply.error ?? '');
+      return reply;
     } catch { setMessage('Não foi possível concluir a ação.'); }
     finally { busy.current = false; }
   }
-  useEffect(() => { void command('state'); }, []);
+  useEffect(()=>window.api.onInputMode(reply=>{
+    if(reply.mode)setSpecial(reply);
+    setMessage(reply.error??'');
+  }),[]);
+  // Espera o estado inicial antes de aceitar ações que usam a mesma ponte IPC.
+  useEffect(() => { void command('state').finally(()=>setReady(true)); }, []);
+  useEffect(()=>window.api.onQuickToggle(()=>{
+    if(!ready || special || prompt)return;
+    if(quick)window.dispatchEvent(new Event('quick-close'));
+    else void command('panel');
+  }),[quick,special,prompt,ready]);
+  function closeQuick(){
+    if(standalone.current)void command('resume');
+    else setQuick(false);
+  }
   useLayoutEffect(() => {
     const focus = () => focusByKey(prompt ? 'pause-cancel' : origin.current, false);
     // showInactive pode ocorrer depois da montagem, quando o documento ainda
@@ -66,7 +90,7 @@ export function Pause() {
     focus();
     window.addEventListener('focus', focus);
     return () => window.removeEventListener('focus', focus);
-  }, [prompt]);
+  }, [prompt,quick]);
   useEffect(() => {
     function act(action: Action) {
       if (action === 'back') void command(prompt ? 'cancel' : 'resume');
@@ -74,34 +98,38 @@ export function Pause() {
       else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') move(action);
       return true;
     }
+    if(quick)return;
     const off = onAction(act);
-    const native = window.api.onPauseAction(act);
+    const native = special ? ()=>{} : window.api.onPauseAction(act);
     return () => { off(); native(); };
-  }, [prompt]);
+  }, [prompt,special,quick]);
 
   function item(id: keyof typeof icons, label: string, hint?: string) {
-    const disabled = !!hint || (!game && (id === 'capture' || id === 'close'));
+    const disabled = (!ready && id!=='resume') || !!hint || (!game && (id === 'capture' || id === 'close'));
     // O Chromium gera movimento ao mostrar a janela sob o cursor parado.
     // O mouse destaca pelo CSS e só transfere o foco quando há clique.
     return <button data-nav data-nav-key={'pause-' + id} disabled={disabled}
-      onClick={() => { if (id !== 'keyboard' && id !== 'mouse' && id !== 'panel') void command(id); }}>
+      onClick={() => { void command(id); }}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icons[id]} /></svg>
       <span>{label}{hint && <small>{hint}</small>}</span>
     </button>;
   }
 
-  return <main className="pause">
+  if(special?.mode==='mouse')return <aside className="external-input mouse-indicator">Modo mouse · Guide para sair</aside>;
+  if(special?.mode==='keyboard')return <section className="external-input">Digitando em: {special.title || 'Janela atual'}
+    <Keyboard theme={special.theme} external={key=>void window.api.pause('type',key).then(r=>setMessage(r.error??''))} value="" change={()=>{}} cancel={()=>void command('resume')}/>{message}</section>;
+  return <><main className="pause" hidden={quick && standalone.current}>
     <section className="pause-card">
       <Session game={game} />
       <div className="pause-grid" inert={!!prompt}>
         {item('resume', 'Continuar')}{item('capture', 'Captura de tela')}
         <div className="pause-volume"><span>Volume</span>{item('lower', 'Diminuir')}{item('raise', 'Aumentar')}{item('mute', 'Mudo')}</div>
-        {item('keyboard', 'Teclado virtual', 'na próxima etapa')}{item('mouse', 'Modo mouse', 'na próxima etapa')}
-        {item('panel', 'Painel rápido', 'na etapa 3')}{item('home', 'Ir para a Home')}
+        {item('keyboard', 'Teclado virtual')}{item('mouse', 'Modo mouse')}
+        {item('panel', 'Painel rápido')}{item('home', 'Ir para a Home')}
         {item('settings', 'Configurações')}{item('close', 'Fechar jogo')}
         {item('suspend', 'Suspender')}{item('shutdown', 'Desligar')}
       </div>
-      <footer role="status">{message || 'A / Enter  ·  Selecionar　　　　 B / Esc  ·  Voltar'}</footer>
+      <footer role="status">{message || <><Glyph action="accept"/> Selecionar　　<Glyph action="back"/> Voltar</>}</footer>
     </section>
     {prompt && <div className="pause-shade" data-nav-layer>
       <section role="alertdialog" aria-modal="true" aria-labelledby="pause-title" key={prompt.token}>
@@ -113,5 +141,5 @@ export function Pause() {
         </div>
       </section>
     </div>}
-  </main>;
+  </main>{quick&&<QuickPanel external close={closeQuick} deviceMode={command}/>}</>;
 }

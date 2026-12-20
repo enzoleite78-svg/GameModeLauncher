@@ -16,7 +16,14 @@ export function previousWindow() {
   const bounds = Buffer.alloc(16);
   const pid = Buffer.alloc(4);
   if (!hwnd || !rect?.(hwnd, bounds) || !owner?.(hwnd, pid)) return;
+  const buffer = Buffer.alloc(1024);
+  const length = user?.('GetWindowTextW','int','uintptr_t','void *','int')?.(hwnd,buffer,512) ?? 0;
   return {
+    title: buffer.toString('utf16le',0,length*2),
+    active: () => {
+      const current=Buffer.alloc(4);
+      return foreground?.()===hwnd && !!owner?.(hwnd,current) && current.equals(pid);
+    },
     x: Math.round((bounds.readInt32LE() + bounds.readInt32LE(8)) / 2),
     y: Math.round((bounds.readInt32LE(4) + bounds.readInt32LE(12)) / 2),
     restore() {
@@ -25,6 +32,14 @@ export function previousWindow() {
       return !!owner?.(hwnd, current) && current.equals(pid) && !!activate?.(hwnd);
     },
   };
+}
+
+// SYSTEM_POWER_STATUS tem 12 bytes. 128 indica ausência de bateria e 255, estado desconhecido.
+const power = kernel?.('GetSystemPowerStatus','int','void *');
+export function pcBattery() {
+  const status = Buffer.alloc(12);
+  if (!power?.(status) || status[1] >= 128) return;
+  return { percent: status[2] <= 100 ? status[2] : undefined, charging: !!(status[1] & 8) };
 }
 
 const send = user?.('SendInput', 'uint32', 'uint32', 'void *', 'int');

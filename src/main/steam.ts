@@ -61,6 +61,7 @@ export async function getRunningAppId(): Promise<number | null> {
 }
 
 export interface SteamScan {
+  libraries: string[];
   steamId64: string | null;
   partial: boolean;
   hasHistory: boolean;
@@ -195,5 +196,5 @@ export async function scanSteam(steamPath: string): Promise<SteamScan> {
     if (await exists(av)) avatarPath = av;
   }
 
-  return { steamId64: user?.steamId64 ?? null, partial, hasHistory, games: [...byId.values()], profileName: user?.name ?? null, avatarPath };
+  return { libraries: libs, steamId64: user?.steamId64 ?? null, partial, hasHistory, games: [...byId.values()], profileName: user?.name ?? null, avatarPath };
 }

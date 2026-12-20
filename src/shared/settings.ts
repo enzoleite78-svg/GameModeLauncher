@@ -1,7 +1,13 @@
 // Preferências da v0.4 (acessibilidade, fluidez, OLED, áudio, haptics, aba Detalhes).
 // Validadas aqui e no processo principal; a interface só aplica após a gravação confirmada.
 
+import { quickLayout, validQuickLayout, type QuickLayout } from './quickPanel';
+
 export const options = {
+  quickInterval: [1,2,5],
+  quickOpacity: [70,85,100],
+  keyboardTheme: ['Vidro escuro','Neon','Retrô clássico','Pastel translúcido','Azul console','Roxo vapor'],
+  mouseSpeed: [8,16,24,32],
   textScale: [100, 115, 130],
   repeat: ['slow', 'normal', 'fast'],
   fluidity: ['eco', 'balanced', 'performance'],
@@ -16,6 +22,13 @@ export const options = {
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
 
 export interface Settings {
+  quickLayout: QuickLayout;
+  quickInterval: Choice<'quickInterval'>;
+  quickOpacity: Choice<'quickOpacity'>;
+  quickDim: boolean;
+  doNotDisturb: boolean;
+  keyboardTheme: Choice<'keyboardTheme'>;
+  mouseSpeed: Choice<'mouseSpeed'>;
   textScale: Choice<'textScale'>;
   contrast: boolean;
   reduceMotion: boolean;
@@ -38,7 +51,8 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
+  quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
+  keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
   sound: true, volume: 70, soundPack: 'default', haptics: false, hapticStrength: 'normal',
@@ -50,7 +64,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
+const booleans = ['quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {
@@ -69,6 +83,7 @@ export function packId(value: unknown): value is string {
 }
 
 function validValue(key: string, value: unknown) {
+  if (key === 'quickLayout') return validQuickLayout(value);
   if ((booleans as readonly string[]).includes(key)) return typeof value === 'boolean';
   if (Object.hasOwn(options, key)) return (options[key as keyof typeof options] as readonly unknown[]).includes(value);
   if (key === 'soundPack') return packId(value);

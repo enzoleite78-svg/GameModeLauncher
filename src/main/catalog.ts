@@ -11,6 +11,7 @@ import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../s
 import { isUserData } from '../shared/userData';
 import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
   gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions, type ArtKind, type ArtRef } from '../shared/retro';
+import { defaultControllers, validControllers, type Controllers } from '../shared/controllers';
 import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
 
 const AVATAR_FILE = /^avatar-[a-z0-9]{8}\.(png|jpg|webp|gif)$/;
@@ -31,6 +32,7 @@ interface Catalog {
   fullscreen?: boolean;
   onboardingDone?: boolean;
   avatar?: Avatar;
+  controllers?: Controllers;
   settings?: Partial<Settings>;
   prefsMigrated?: boolean;
   capturesDir?: string;
@@ -72,6 +74,7 @@ async function read(file: string): Promise<Catalog | null> {
         (data.encryptedScreenCredentials !== undefined && typeof data.encryptedScreenCredentials !== 'string') ||
         (data.encryptedGridKey !== undefined && typeof data.encryptedGridKey !== 'string') || (data.organization !== undefined && !validOrganization(data.organization)) ||
         (data.collections !== undefined && !validCollections(data.collections)) ||
+        (data.controllers !== undefined && !validControllers(data.controllers)) ||
         (data.settings !== undefined && !validSettingsPatch(data.settings)) ||
         (data.prefsMigrated !== undefined && typeof data.prefsMigrated !== 'boolean') ||
         (data.capturesDir !== undefined && (typeof data.capturesDir !== 'string' || !path.isAbsolute(data.capturesDir))) ||
@@ -123,11 +126,20 @@ export class CatalogStore {
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
       avatar: avatar === 'planet' || avatar === 'bolt' || (avatar === 'custom' && this.data.customAvatar) ? avatar : 'steam',
+      controllers: this.controllers,
       settings: this.settings,
       capturesDir: this.data.capturesDir ?? null,
       soundPacks: this.data.soundPacks ?? [],
       customAvatar: this.data.customAvatar ?? null,
     };
+  }
+
+  get controllers() { return this.data.controllers ?? defaultControllers; }
+
+  async saveControllers(value:unknown) {
+    if (!validControllers(value)) throw new Error('Perfil ou atalho inválido. Os atalhos precisam ser diferentes.');
+    await this.update(current=>({...current,controllers:value}));
+    return this.controllers;
   }
 
   get settings(): Settings {

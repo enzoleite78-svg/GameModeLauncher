@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { hoverFocus } from './ui';
@@ -21,24 +21,4 @@ export function Modal({ children, close, initial }: { children: ReactNode; close
     onCancel={e => { e.preventDefault(); close(); }}>{children}</dialog>;
 }
 
-export function TextPad({ value, change, cancel, pad = 'name', masked = false }: {
-  value: string; change: (value: string) => void; cancel: () => void; pad?: 'name' | 'hex' | 'note' | 'url' | 'args' | 'secret'; masked?: boolean;
-}) {
-  const [upper, setUpper] = useState(pad !== 'url' && pad !== 'args' && pad !== 'secret');
-  const extra = pad === 'secret' ? '!@#$%^&*()+=[]{};:\"\'\\|,<>/?~`' : pad === 'args' ? '{}"-=:/\\.,' : pad === 'url' ? ':/?#&=%+@!~$,;()*' : pad === 'note' ? ',:;!?/()@#%+&' : '';
-  const letters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZÁÀÂÃÉÊÍÓÔÕÚÜÇ';
-  return <>
-      <p className="pad-display" ref={el => { if (el) el.scrollTop = el.scrollHeight; }}>{pad === 'hex' ? '#' : ''}{(masked ? '•'.repeat(value.length) : value) || (pad === 'name' ? 'Digite o nome' : 'Digite o texto')}</p>
-      <div className="folder-keys">
-        {[...(pad === 'hex' ? '0123456789ABCDEF' : (upper ? letters : letters.toLowerCase()) + '0123456789-_.' + extra)].map((c, i) =>
-          <button key={i} {...nav('key-' + i)} onClick={() => change(value + c)}>{c}</button>)}
-      </div>
-      <footer>
-        {pad !== 'hex' && <><button {...nav('shift')} onClick={() => setUpper(!upper)}>Aa</button>
-          {pad !== 'url' && <button {...nav('space')} onClick={() => change(value + ' ')}>Espaço</button>}</>}
-        <button {...nav('erase')} onClick={() => change([...value].slice(0, -1).join(''))}>Apagar</button>
-        <button {...nav('clear')} onClick={() => change('')}>Limpar</button>
-        <button {...nav('done')} className="folder-primary" onClick={cancel}>Pronto</button>
-      </footer>
-  </>;
-}
+export { Keyboard as TextPad } from './Keyboard';
