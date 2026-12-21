@@ -127,6 +127,8 @@ const api: LauncherApi = {
   },
   showDetails: rect => ipcRenderer.invoke('details:show', rect),
   hideDetails: () => ipcRenderer.invoke('details:hide'),
+  achievementShelf: () => ipcRenderer.invoke('achievements:shelf'),
+  achievementShelfGame: (source, key) => ipcRenderer.invoke('achievements:shelfGame', source, key),
   discordShow: rect => ipcRenderer.invoke('discord:show', rect),
   discordHide: () => ipcRenderer.invoke('discord:hide'),
   discordCover: () => ipcRenderer.invoke('discord:cover'),

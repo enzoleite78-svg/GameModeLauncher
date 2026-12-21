@@ -93,11 +93,11 @@ test('RetroAchievements com servidor local: identificação só pelo hash, cache
       return;
     }
     const secret = url.searchParams.get('y');
-    res.end(JSON.stringify({ ID: 77, ConsoleID: 3, NumAwardedToUserHardcore: url.searchParams.get('u') === 'PerfilA' ? 1 : 0,
+    res.end(JSON.stringify({ ID: 77, ConsoleID: 3, Title: 'Jogo RA ' + secret, NumAwardedToUserHardcore: url.searchParams.get('u') === 'PerfilA' ? 1 : 0,
       Achievements: {
         1: { Title: 'Bloqueada', BadgeName: '123', Description: 'Eco ' + secret, DisplayOrder: 1 },
-        2: { Title: 'Conquista', BadgeName: '124', Description: 'Objetivo', DisplayOrder: 2,
-          DateEarnedHardcore: url.searchParams.get('u') === 'PerfilA' ? '2025-04-09' : undefined },
+        2: { Title: 'Conquista', BadgeName: '124', Description: 'Objetivo', DisplayOrder: 2, Points: 10,
+          DateEarnedHardcore: url.searchParams.get('u') === 'PerfilA' ? '2025-04-09 10:00:00' : undefined },
       } }));
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -135,6 +135,12 @@ test('RetroAchievements com servidor local: identificação só pelo hash, cache
   assert.equal((await ra.serve(new URL(data.items[0].icon))).status, 200);
   assert.equal(seen.length, 3);
   const reopened = new RetroAchievements(opts);
+  // v1.2: a estante lê título, jogo do launcher, data e pontos do cache, sem rede e sem a chave.
+  const shelf = await reopened.cachedShelf();
+  assert.deepEqual(shelf.map(g => [g.system, g.id, g.title, g.game]), [[3, 77, 'Jogo RA ••••', game.id]]);
+  assert.deepEqual([shelf[0].items[0].date, shelf[0].items[0].points], [Date.UTC(2025, 3, 9, 10), 10]);
+  assert.equal(shelf[0].items[1].date, undefined);
+  assert.equal(seen.length, 3);
   assert.equal((await reopened.forGame(game.id)).hardcore, 1);
   assert.equal(seen.length, 3);
   for (const file of await fs.readdir(cache)) assert.ok(!(await fs.readFile(path.join(cache, file), 'utf8')).includes(credentials.key));

@@ -20,7 +20,16 @@ const badgeFile = /^[0-9]{1,12}(?:_lock)?\.png$/;
 const localBadge = /^gameimg:\/\/ra-badge\/[0-9]{1,12}(?:_lock)?\.png$/;
 type Json = Record<string, unknown>;
 type Index = Record<string, number>;
-type Progress = { items: Achievement[]; hardcore?: number };
+// v1.2: título e jogo do launcher entram no cache para a estante de conquistas.
+type Progress = { items: Achievement[]; hardcore?: number; title?: string; game?: string };
+const gameRef = /^[^\x00-\x1f\x7f]{1,200}$/;
+// A API devolve "AAAA-MM-DD HH:MM:SS" em UTC.
+function earned(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}$/.test(value)) return undefined;
+  const ms = Date.parse(value.replace(' ', 'T') + 'Z');
+  return Number.isFinite(ms) ? ms : undefined;
+}
+const validDate = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v > 946_684_800_000 && v < 4_102_444_800_000;
 interface Cache<T> { version: 1; at: number; data: T }
 interface Options {
   root: string;
@@ -72,13 +81,16 @@ function readProgress(raw: unknown, id: number, system: number, key: string): Pr
     const unlocked = hardcore || typeof a.DateEarned === 'string' && !!a.DateEarned;
     const badge = typeof a.BadgeName === 'string' && /^[0-9]{1,12}$/.test(a.BadgeName) ?
       a.BadgeName + (unlocked ? '' : '_lock') + '.png' : null;
+    const date = unlocked ? earned(a.DateEarnedHardcore) ?? earned(a.DateEarned) : undefined;
+    const points = typeof a.Points === 'number' && Number.isInteger(a.Points) && a.Points >= 0 && a.Points <= 1000 ? a.Points : undefined;
     return [{ name, description: cleanText(a.Description, key, 1800), unlocked, hardcore,
-      icon: badge ? 'gameimg://ra-badge/' + badge : null,
+      icon: badge ? 'gameimg://ra-badge/' + badge : null, ...(date ? { date } : {}), ...(points !== undefined ? { points } : {}),
       order: typeof a.DisplayOrder === 'number' ? a.DisplayOrder : 0 }];
   });
   parsed.sort((a, b) => Number(b.unlocked) - Number(a.unlocked) || a.order - b.order);
   const hardcoreCount = parsed.filter(a => a.hardcore).length;
-  return { items: parsed.map(({ order: _order, ...item }) => item),
+  const title = cleanText(row.Title, key, 160);
+  return { items: parsed.map(({ order: _order, ...item }) => item), ...(title ? { title } : {}),
     hardcore: typeof row.NumAwardedToUserHardcore === 'number' || hardcoreCount ? hardcoreCount : undefined };
 }
 
@@ -92,9 +104,12 @@ function cachedProgress(value: unknown, key: string): Progress | null {
     const name = cleanText(item.name, key, 300);
     if (!name || typeof item.unlocked !== 'boolean') return null;
     items.push({ name, description: cleanText(item.description, key, 1800), unlocked: item.unlocked,
-      hardcore: item.hardcore === true, icon: typeof item.icon === 'string' && localBadge.test(item.icon) ? item.icon : null });
+      hardcore: item.hardcore === true, icon: typeof item.icon === 'string' && localBadge.test(item.icon) ? item.icon : null,
+      ...(item.unlocked && validDate(item.date) ? { date: item.date as number } : {}),
+      ...(typeof item.points === 'number' && Number.isInteger(item.points) && item.points >= 0 && item.points <= 1000 ? { points: item.points } : {}) });
   }
-  return { items, hardcore: typeof row.hardcore === 'number' && Number.isInteger(row.hardcore) &&
+  const title = cleanText(row.title, key, 160);
+  return { items, ...(title ? { title } : {}), ...(typeof row.game === 'string' && gameRef.test(row.game) ? { game: row.game } : {}), hardcore: typeof row.hardcore === 'number' && Number.isInteger(row.hardcore) &&
     row.hardcore >= 0 && row.hardcore <= items.length ? row.hardcore : undefined };
 }
 
@@ -182,7 +197,7 @@ export class RetroAchievements {
     }
   }
 
-  private async progress(system: number, id: number, credentials: RaCredentials, revision: number, refresh: boolean) {
+  private async progress(system: number, id: number, credentials: RaCredentials, revision: number, refresh: boolean, game?: string) {
     const file = 'progress-' + system + '-' + id + '-' + accountId(credentials.username) + '.json';
     const saved = await this.load<Progress>(file, PROGRESS_LIMIT);
     const cached = saved && cachedProgress(saved.data, credentials.key);
@@ -193,7 +208,7 @@ export class RetroAchievements {
     try {
       const data = await this.request(file + ':' + revision, async () => {
         const raw = await this.api('API_GetGameInfoAndUserProgress', { g: String(id), u: credentials.username }, credentials.key, PROGRESS_LIMIT);
-        const result = readProgress(raw, id, system, credentials.key);
+        const result = { ...readProgress(raw, id, system, credentials.key), ...(game && gameRef.test(game) ? { game } : {}) };
         if (revision === this.revision) await this.save(file, result).catch(() => {});
         return result;
       });
@@ -224,6 +239,28 @@ export class RetroAchievements {
     return revision===this.revision?totals:{unlocked:0,total:0,games:0};
   }
 
+  /** v1.2: progresso salvo da conta atual para a estante de conquistas. Sem rede. */
+  async cachedShelf() {
+    const out: { system: number; id: number; title?: string; game?: string; items: Achievement[] }[] = [];
+    const revision = this.revision;
+    const credentials = await this.options.credentials().catch(() => null);
+    if (!credentials) return null;
+    const pattern = new RegExp('^progress-([1-9]\\d*)-([1-9]\\d*)-' + accountId(credentials.username) + '\\.json$');
+    for (const name of await fs.readdir(this.options.root).catch(() => [] as string[])) {
+      const match = name.match(pattern);
+      if (!match || out.length >= 5000) continue;
+      const saved = await this.load<Progress>(name, PROGRESS_LIMIT);
+      const progress = saved && cachedProgress(saved.data, credentials.key);
+      if (!progress?.items.length) continue;
+      for (const item of progress.items) {
+        const badge = item.icon?.slice('gameimg://ra-badge/'.length);
+        if (badge && badgeFile.test(badge)) this.knownBadges.add(badge);
+      }
+      out.push({ system: Number(match[1]), id: Number(match[2]), title: progress.title, game: progress.game, items: progress.items });
+    }
+    return revision === this.revision ? out : null;
+  }
+
   async forGame(id: unknown, refresh = false): Promise<RaResult> {
     const revision = this.revision;
     try {
@@ -241,7 +278,7 @@ export class RetroAchievements {
       const gameId = (await this.list(console.id, credentials.key, revision))[md5];
       if (!positiveId(gameId)) return { status: 'no-match' };
       if (revision !== this.revision) return { status: 'error' };
-      const data = await this.progress(console.id, gameId, credentials, revision, refresh);
+      const data = await this.progress(console.id, gameId, credentials, revision, refresh, game.id);
       // Se a ROM mudou enquanto aguardava a rede, descarta o progresso do arquivo anterior.
       if (await this.hashes.get(game) !== md5) return { status: 'no-match' };
       if (revision !== this.revision) return { status: 'error' };

@@ -59,7 +59,9 @@ import { SteamFriends, SteamNews, newsGames } from './social';
 import type { FriendsResult, NewsResult } from '../shared/social';
 import { readSteamKey } from './steamKey';
 import { GameDetails, iconPath, stats } from './details';
-import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget } from './achievements';
+import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget, type Unlock } from './achievements';
+import { Rpcs3Trophies } from './rpcs3Trophies';
+import { AchievementShelfService } from './achievementShelf';
 import { AchievementPopup } from './achievementPopup';
 import { download as raDownload } from './retroAchievements';
 import { CatalogStore } from './catalog';
@@ -145,6 +147,8 @@ const friends = new SteamFriends();
 let steamId64: string | null = simulated ? '76561197960265729' : null;
 // v1.1: definido em start(); o monitor da partida informa o jogo atual (ou null).
 let watchAchievements: ((target: AchievementTarget | null) => void) | undefined;
+// v1.2: leitor de troféus do RPCS3 (o pop-up do PS3 usa os arquivos locais em vez do RetroAchievements).
+let trophyReader: Rpcs3Trophies | undefined;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
 let captures: Captures;
@@ -961,8 +965,16 @@ async function start() {
     return raUsernameMask(catalog);
   });
   handle('ra:progress', (_, id, refresh) => ra.forGame(id, refresh === true));
+  // Troféus do RPCS3 (v1.2): lidos do emulador configurado no Retrô, só leitura.
+  const trophies = new Rpcs3Trophies(() => {
+    const emulators = catalog.retro.emulators;
+    return (emulators.find(e => e.preset === 'rpcs3') ?? emulators.find(e => path.basename(e.exe).toLowerCase() === 'rpcs3.exe'))?.exe;
+  }, message => void logs.write(message));
+  trophyReader = trophies;
   // Pop-up de conquistas (v1.1). Só consulta durante a partida, com as chaves do usuário.
   const steamSchemas = new Map<number, unknown>();
+  let trophySignature = '';
+  let trophyList: { key: string; unlock: Unlock }[] | null = null;
   const popup = new AchievementPopup({
     corner: () => catalog.settings.achievementCorner,
     // "Não perturbe" tira só o som; o pop-up continua aparecendo.
@@ -993,6 +1005,17 @@ async function start() {
       const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
       return parseRecent(JSON.parse((await raDownload(response, 256 * 1024)).toString()));
     },
+    rpcs3: async () => {
+      // Relê os XML só quando algum TROPUSR.DAT mudou de tamanho ou data.
+      const signature = await trophies.signature();
+      if (trophyList && signature === trophySignature) return trophyList;
+      const list: { key: string; unlock: Unlock }[] = [];
+      for (const set of await trophies.all()) for (const t of set.trophies) if (t.unlocked)
+        list.push({ key: set.id + ':' + t.id, unlock: { source: 'rpcs3', game: set.title, title: t.name, description: t.description,
+          grade: t.grade, icon: `gameimg://trophy/${set.id}/${t.id}` } });
+      trophySignature = signature;
+      return trophyList = list;
+    },
     show: unlock => {
       const badge = unlock.icon?.match(/^gameimg:\/\/ra-badge\/(\d{1,12}\.png)$/)?.[1];
       if (badge) ra.allowBadge(badge);
@@ -1001,12 +1024,16 @@ async function start() {
   });
   watchAchievements = target => {
     if (!target || captureDir || safeMode || !catalog.settings.achievementPopup) watcher.stop();
-    else watcher.start(target);
+    else {
+      // Nova partida de PS3: a base vem de uma leitura nova dos arquivos.
+      if (target.kind === 'rpcs3' && watcher.watching?.kind !== 'rpcs3') { trophyList = null; trophySignature = ''; }
+      watcher.start(target);
+    }
   };
   app.once('will-quit', () => { watcher.stop(); popup.dispose(); });
   protocol.handle('gameimg', async (req) => {
     if (pcFixture) return capturePerformanceImage(new URL(req.url));
-    const localArt = await ra.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
+    const localArt = await ra.serve(new URL(req.url)) ?? await trophies.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
     if (localArt) return localArt;
     const url = new URL(req.url);
     if (safeMode && (url.hostname === 'sound' || url.hostname === 'model')) return new Response(null, { status: 404 });
@@ -1310,6 +1337,23 @@ async function start() {
     if(player!==steamId64)throw new Error('A conta Steam mudou. Abra as estatísticas novamente.');
     return {...calculateStatistics(games),achievements:{steam,retro:recentRetro}};
   });
+  // Estante de conquistas (v1.2, C3): só caches locais e arquivos do RPCS3, nunca a rede.
+  const shelf = new AchievementShelfService({
+    steamKey: () => !!catalog.encryptedSteamKey,
+    steam: async () => {
+      const hidden = new Set(catalog.snapshot().organization.hidden);
+      return (await details.cachedShelf(steamId64)).filter(s => !hidden.has('steam:' + s.appId));
+    },
+    steamGame: appId => {
+      const game = catalog.snapshot().library?.games.find(g => g.source === 'steam' && g.appId === appId);
+      return game && { id: game.id, name: catalog.snapshot().organization.titles[game.id] ?? game.name };
+    },
+    ra: () => ra.cachedShelf(),
+    retroGames: () => catalog.retro.games,
+    trophies,
+  });
+  handle('achievements:shelf', () => shelf.shelf());
+  handle('achievements:shelfGame', (_, source, key) => shelf.game(source, key));
   const backupDemo=!!simulated&&process.env.CAPTURE_BACKUP==='1';
   const backupSummary={created:Date.now(),games:86,manuals:3,captures:8,files:49,bytes:18245210};
   const backup=new BackupService({
@@ -1797,7 +1841,7 @@ async function start() {
   const presenceTimer = setInterval(() => {
     // Conquistas: só com a partida confirmada (Steam) ou o emulador aberto (Retrô).
     const retroGame = retroLauncher.pauseSession;
-    watchAchievements?.(retroGame ? { kind: 'retro', game: displayTitle(catalog.retro, retroGame.game) }
+    watchAchievements?.(retroGame ? { kind: retroGame.game.system === 'ps3' && trophyReader?.configured ? 'rpcs3' : 'retro', game: displayTitle(catalog.retro, retroGame.game) }
       : playing && !playing.awaitingConfirmation ? { kind: 'steam', appId: playing.appId, game: currentGame()?.title ?? '' } : null);
     const next = presence();
     const key = next ? JSON.stringify(next) : '';

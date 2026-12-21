@@ -134,6 +134,25 @@ export class GameDetails {
     return totals;
   }
 
+  /** v1.2: conquistas já em cache da conta atual, para a estante. Sem rede. */
+  async cachedShelf(player: string | null) {
+    const out: { appId: number; items: Achievement[] }[] = [];
+    if (!player || !/^\d{17}$/.test(player)) return out;
+    const pattern = new RegExp('^achievements-' + player + '-([1-9]\\d{0,9})\\.json$');
+    for (const name of await fs.readdir(this.dir).catch(() => [] as string[])) {
+      const match = name.match(pattern);
+      if (!match || out.length >= 10000) continue;
+      const file = path.join(this.dir, name);
+      try {
+        if (!await noLinks(file)) continue;
+        const entry = JSON.parse((await readLimited(file, 4 * 1024 ** 2)).toString()) as Cache<AchievementResult>;
+        if (!Number.isFinite(entry?.time) || entry.data?.status !== 'ok' || !validResult(entry.data)) continue;
+        out.push({ appId: Number(match[1]), items: entry.data.items.map(({ name, description, unlocked, icon }) => ({ name, description, unlocked, icon })) });
+      } catch { /* Cache inválido fica de fora. */ }
+    }
+    return out;
+  }
+
   async achievements(id: number, player: string | null, refresh: boolean): Promise<AchievementResult> {
     if (!this.catalog.encryptedSteamKey) return { status: 'no-key' };
     if (!validId(id)) return { status: 'error' };

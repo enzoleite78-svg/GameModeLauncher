@@ -95,6 +95,9 @@ export interface Achievement {
   unlocked: boolean;
   hardcore?: boolean;
   icon: string | null;
+  /** v1.2: data do desbloqueio (ms) e pontos, quando a fonte informa. */
+  date?: number;
+  points?: number;
 }
 
 export type AchievementResult =
@@ -236,6 +239,9 @@ export interface LauncherApi {
   discordState(): Promise<DiscordState>;
   discordCommand(cmd: 'reload' | 'scroll', amount?: number): Promise<void>;
   onDiscordState(cb: (s: DiscordState) => void): () => void;
+  /** v1.2: estante de conquistas (Steam, RetroAchievements e RPCS3), só de caches locais. */
+  achievementShelf(): Promise<import('./achievementShelf').AchievementShelf>;
+  achievementShelfGame(source: import('./achievementShelf').ShelfSource, key: string): Promise<import('./achievementShelf').ShelfEntry[] | null>;
   onDetailsExit(cb: () => void): () => void;
   importSoundPack(): Promise<SoundPack | null>;
   importConsoleSound(id: string): Promise<RetroState | null>;

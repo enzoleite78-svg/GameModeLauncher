@@ -1,15 +1,18 @@
 // Pop-up de conquistas (v1.1). Durante a partida, compara o progresso com o estado do início
 // e anuncia só o que foi desbloqueado depois. Usa as chaves do próprio usuário, já guardadas
-// com o safeStorage: Steam a cada 30 s e RetroAchievements a cada 15 s.
+// com o safeStorage: Steam a cada 30 s e RetroAchievements a cada 15 s. Troféus do RPCS3 (v1.2):
+// arquivos locais relidos a cada 15 s, sem rede.
 
 export interface Unlock {
-  source: 'steam' | 'retro';
+  source: 'steam' | 'retro' | 'rpcs3';
   title: string;
   description: string;
   game: string;
   /** URL gameimg:// do ícone, resolvida depois para data: pelo processo principal. */
   icon?: string;
   points?: number;
+  /** Troféu do PS3: bronze, prata, ouro ou platina. */
+  grade?: 'bronze' | 'silver' | 'gold' | 'platinum';
 }
 
 /** Estado atual de um jogo da Steam: conquistas desbloqueadas pelo nome interno. */
@@ -19,10 +22,12 @@ export interface RecentUnlock { id: number; title: string; description: string; 
 export interface WatcherIO {
   steam(appId: number): Promise<SteamProgress | null>;
   retro(): Promise<RecentUnlock[] | null>;
+  /** Todos os troféus desbloqueados agora, com chave estável "<conjunto>:<troféu>". */
+  rpcs3?(): Promise<{ key: string; unlock: Unlock }[] | null>;
   show(unlock: Unlock): void;
 }
 
-export type Target = { kind: 'steam'; appId: number; game: string } | { kind: 'retro'; game: string };
+export type Target = { kind: 'steam'; appId: number; game: string } | { kind: 'retro'; game: string } | { kind: 'rpcs3'; game: string };
 
 export class AchievementWatcher {
   private timer?: NodeJS.Timeout;
@@ -60,7 +65,8 @@ export class AchievementWatcher {
     if (!target || this.busy) return;
     this.busy = true;
     try {
-      const found = target.kind === 'steam' ? await this.steam(target.appId, target.game) : await this.retro();
+      const found = target.kind === 'steam' ? await this.steam(target.appId, target.game)
+        : target.kind === 'rpcs3' ? await this.trophies() : await this.retro();
       // A partida pode ter terminado durante a consulta.
       if (generation !== this.generation || !found) return;
       const [keys, unlocks] = found;
@@ -82,6 +88,13 @@ export class AchievementWatcher {
       const info = progress.info.get(key);
       return { key, unlock: { source: 'steam', game, title: info?.title || key, description: info?.description ?? '', icon: info?.icon } };
     })];
+  }
+
+  private async trophies(): Promise<[string[], { key: string; unlock: Unlock }[]] | null> {
+    const list = await this.io.rpcs3?.();
+    if (!list) return null;
+    // Mesma data: a ordem do arquivo. A chave de cada troféu nunca se repete.
+    return [list.map(i => i.key), list];
   }
 
   private async retro(): Promise<[string[], { key: string; unlock: Unlock }[]] | null> {

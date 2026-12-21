@@ -1,0 +1,99 @@
+// Monta a estante de conquistas (v1.2, C3) só com o que já está no disco: caches da Steam e do
+// RetroAchievements e os arquivos de troféus do RPCS3. Nunca consulta a rede.
+import type { Achievement } from '../shared/types';
+import type { RetroGame } from '../shared/retro';
+import { SHELF_KEY, summarize, totals, type AchievementShelf, type ShelfEntry, type ShelfGame, type ShelfSource } from '../shared/achievementShelf';
+import { gameTrophyIds, normalTitle, type Rpcs3Trophies, type TrophySet } from './rpcs3Trophies';
+
+export interface ShelfDeps {
+  steamKey(): boolean;
+  steam(): Promise<{ appId: number; items: Achievement[] }[]>;
+  steamGame(appId: number): { id: string; name: string } | undefined;
+  ra(): Promise<{ system: number; id: number; title?: string; game?: string; items: Achievement[] }[] | null>;
+  retroGames(): RetroGame[];
+  trophies: Rpcs3Trophies;
+}
+
+const entry = (a: Achievement): ShelfEntry => ({ name: a.name, description: a.description, unlocked: a.unlocked, icon: a.icon,
+  ...(a.date !== undefined ? { date: a.date } : {}), ...(a.points !== undefined ? { points: a.points } : {}), ...(a.hardcore ? { hardcore: true } : {}) });
+
+export function trophyEntries(set: TrophySet): ShelfEntry[] {
+  return set.trophies.map(t => {
+    const secret = t.hidden && !t.unlocked;
+    return { name: secret ? 'Troféu oculto' : t.name, description: secret ? '' : t.description, unlocked: t.unlocked,
+      icon: secret ? null : `gameimg://trophy/${set.id}/${t.id}`, grade: t.grade, ...(secret ? { hidden: true } : {}),
+      ...(t.date !== undefined ? { date: t.date } : {}) };
+  });
+}
+
+export class AchievementShelfService {
+  private links = new Map<string, Promise<string[]>>();
+  constructor(private readonly deps: ShelfDeps) {}
+
+  /** Liga conjuntos de troféus a jogos de PS3 do Retrô: TROPDIR do jogo, depois o título igual. */
+  private async link(sets: TrophySet[]) {
+    const games = this.deps.retroGames().filter(g => g.system === 'ps3' && !g.missing && !g.hidden);
+    const byId = new Map<string, RetroGame>();
+    for (const g of games) {
+      if (!this.links.has(g.path)) this.links.set(g.path, gameTrophyIds(g.path).catch(() => []));
+      for (const id of await this.links.get(g.path)!) if (!byId.has(id)) byId.set(id, g);
+    }
+    const byTitle = new Map(games.map(g => [normalTitle(g.title), g] as const));
+    return (set: TrophySet) => byId.get(set.npcommid) ?? byTitle.get(normalTitle(set.title));
+  }
+
+  private async lists(only?: ShelfSource) {
+    const out: { game: Omit<ShelfGame, 'total' | 'unlocked' | 'complete' | 'lastUnlock' | 'recent'>; entries: ShelfEntry[] }[] = [];
+    const sources: AchievementShelf['sources'] = { steam: 'not-configured', ra: 'not-configured', rpcs3: 'not-configured' };
+    if (only && only !== 'steam') { /* só outra fonte */ } else if (this.deps.steamKey()) {
+      sources.steam = 'ok';
+      for (const { appId, items } of await this.deps.steam()) {
+        const game = this.deps.steamGame(appId);
+        out.push({ game: { source: 'steam', key: String(appId), title: game?.name ?? 'Jogo ' + appId,
+          cover: `gameimg://steam/${appId}/capsule`, ...(game ? { gameId: game.id } : {}) }, entries: items.map(entry) });
+      }
+    } else sources.steam = 'no-key';
+    const ra = !only || only === 'ra' ? await this.deps.ra() : null;
+    if (ra) {
+      sources.ra = 'ok';
+      const retro = new Map(this.deps.retroGames().map(g => [g.id, g] as const));
+      for (const r of ra) {
+        const game = r.game ? retro.get(r.game) : undefined;
+        out.push({ game: { source: 'ra', key: r.system + '-' + r.id, title: game?.title ?? r.title ?? 'RetroAchievements ' + r.id,
+          cover: game?.cover ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : null, ...(game ? { gameId: game.id } : {}) },
+        entries: r.items.map(entry) });
+      }
+    } else sources.ra = 'no-key';
+    if ((!only || only === 'rpcs3') && this.deps.trophies.configured) {
+      sources.rpcs3 = 'ok';
+      const sets = await this.deps.trophies.all();
+      const find = await this.link(sets);
+      for (const set of sets) {
+        const game = find(set);
+        out.push({ game: { source: 'rpcs3', key: set.id, title: game?.title ?? set.title,
+          cover: game?.cover ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : `gameimg://trophy/${set.id}/icon`,
+          ...(game ? { gameId: game.id } : {}) }, entries: trophyEntries(set) });
+      }
+    }
+    return { out, sources };
+  }
+
+  async shelf(): Promise<AchievementShelf> {
+    const { out, sources } = await this.lists();
+    const games = out.filter(o => o.entries.length).map(o => summarize(o.game, o.entries));
+    games.sort((a, b) => (b.lastUnlock ?? 0) - (a.lastUnlock ?? 0) || b.unlocked - a.unlocked || a.title.localeCompare(b.title, 'pt-BR'));
+    return { games, totals: totals(games), sources };
+  }
+
+  /** Lista completa de um jogo da estante (ao abrir o cartão). */
+  async game(source: unknown, key: unknown): Promise<ShelfEntry[] | null> {
+    if (typeof source !== 'string' || !(source in SHELF_KEY) || typeof key !== 'string' || !SHELF_KEY[source as ShelfSource].test(key)) return null;
+    if (source === 'rpcs3') {
+      const found = (await this.deps.trophies.locate()).find(s => s.id === key);
+      const set = found && await this.deps.trophies.read(found.id, found.dir);
+      return set ? trophyEntries(set) : null;
+    }
+    const { out } = await this.lists(source as ShelfSource);
+    return out.find(o => o.game.source === source && o.game.key === key)?.entries ?? null;
+  }
+}
