@@ -65,6 +65,15 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.1.0
+
+- Pop-up de conquistas durante a partida, para Steam e RetroAchievements, num canto à escolha e com som próprio.
+- Status no Discord mostrando o jogo atual, desligado por padrão. Jogos ocultos nunca aparecem.
+- Steam silenciosa: ao jogar com a Steam fechada, ela abre em segundo plano e as janelas dela não roubam a tela.
+- Som ao entrar em cada console do Retrô, com a opção de importar um som próprio.
+- Botão para configurar o controle do jogo no Steam Input e teste do botão Guide.
+- Atalhos globais só durante a partida, atualização automática opcional e ajuda para desligar o pop-up da Steam.
+
 ### 1.0.0
 
 - Instalador por usuário, edição portátil e atualização via GitHub Releases, com opção de voltar à versão anterior.

@@ -1,8 +1,10 @@
 {
   "name": "launcher",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "repository": "https://github.com/enzoleite78-svg/GameModeLauncher",
-  "build": { "productName": "GameModeLauncher" },
+  "build": {
+    "productName": "GameModeLauncher"
+  },
   "description": "Launcher de jogos Big Picture para PC e Retro",
   "main": "dist/main/index.cjs",
   "scripts": {
@@ -36,6 +38,10 @@
     "esbuild@0.28.2": true,
     "koffi@3.5.1": true
   },
-  "overrides": { "electron-updater": { "semver": "7.8.6" } },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6"
+    }
+  },
   "private": true
 }
