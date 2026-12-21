@@ -82,7 +82,7 @@ npm run dist       # NSIS por usuário e portátil em release/
 
 ## Estado atual (v1.1 — em andamento)
 
-C1–C7, X1 e X2 prontas: Steam silenciosa, pop-up de conquistas, Discord, atalhos só na partida, escolhas do GameModeHub, nomes GameModeSync/GameModeOn, controle na Steam e teste do Guide, som ao entrar em cada console (`consoleSounds.ts`, `renderer/lib/consoleSound.ts`) e ajuda para desligar o pop-up da Steam (`SteamPopupHelp.tsx`). Falta só o ID do app do Discord (`DISCORD_CLIENT_ID`). Detalhes em PLAN.md.
+C1–C7, X1 e X2 prontas: Steam silenciosa, pop-up de conquistas, Discord, atalhos só na partida, escolhas do GameModeHub, nomes GameModeSync/GameModeOn, controle na Steam e teste do Guide, som ao entrar em cada console (`consoleSounds.ts`, `renderer/lib/consoleSound.ts`) e ajuda para desligar o pop-up da Steam (`SteamPopupHelp.tsx`). Discord ligado ao app GameModeLauncher; falta só subir a arte `logo` (Rich Presence → Art Assets) para o Retrô ter imagem. Detalhes em PLAN.md.
 
 ## Estado anterior (v1.0 — implementação concluída)
 

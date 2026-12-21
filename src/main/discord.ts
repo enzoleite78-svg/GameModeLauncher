@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 // quem publica o status é o próprio aplicativo do Discord do usuário.
 
 /** ID público do aplicativo "GameModeLauncher" no portal do Discord. Não é segredo. */
-export const DISCORD_CLIENT_ID = '';
+export const DISCORD_CLIENT_ID = '1584706198345748572';
 
 export interface Presence {
   /** Título do jogo (linha principal). */
