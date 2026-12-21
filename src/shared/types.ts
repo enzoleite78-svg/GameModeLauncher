@@ -226,6 +226,8 @@ export interface LauncherApi {
   onDetailsState(cb: (s: DetailsState) => void): () => void;
   onDetailsExit(cb: () => void): () => void;
   importSoundPack(): Promise<SoundPack | null>;
+  importConsoleSound(id: string): Promise<RetroState | null>;
+  removeConsoleSound(id: string): Promise<RetroState>;
   removeSoundPack(id: string): Promise<Settings>;
   onCapture(cb: () => void): () => void;
   importAvatar(): Promise<string | null>;

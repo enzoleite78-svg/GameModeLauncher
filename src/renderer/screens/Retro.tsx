@@ -22,8 +22,9 @@ import { groupVersions } from '../../shared/retroVersions';
 import { loadMuseum, museumData, museumHost, perfLevel, preloadModels, refreshBoxes } from '../lib/museum';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
-import { useSettings } from '../lib/settings';
+import { onSettings, useSettings } from '../lib/settings';
 import { sfx } from '../lib/sound';
+import { ConsoleSound } from '../lib/consoleSound';
 import { catalogReadOnly } from '../lib/store';
 
 type Toast = (t: string, tone?: 'info' | 'ok' | 'warn') => void;
@@ -80,11 +81,16 @@ function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => vo
 }
 
 /** O que o Museu diz que está selecionado (hooks.onSelect → current()). */
-type Selection = { game?: { id: string }; row?: { name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
+type Selection = { game?: { id: string }; row?: { id: string; name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
 
 function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (on: boolean) => void }) {
   const { fluidity, reduceMotion } = useSettings();
   const [mode, setMode] = useState<'loading' | 'museum' | 'grid'>(window.api.safeMode ? 'grid' : 'loading');
+  const [consoleSound] = useState(() => new ConsoleSound());
+  useLayoutEffect(() => {
+    const unsubscribe = onSettings(() => consoleSound.syncVolume());
+    return () => { unsubscribe(); consoleSound.enter(null); };
+  }, [consoleSound]);
   const [sel, setSel] = useState<Selection>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
@@ -147,7 +153,13 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
       museumHost().hidden = false;
       document.documentElement.dataset.shelf = '';
       const hooks = {
-        onSelect: (c: Selection) => setSel(c),
+        onSelect: (c: Selection) => {
+          setSel(c);
+          // A visão geral apenas destaca prateleiras. O toque pertence à entrada efetiva.
+          const id = c?.row?.id;
+          if (!id || c.wide || M.isWide() || M.isFilling()) consoleSound.enter(null);
+          else consoleSound.enter(id, !!latest.current.data.consoleSounds?.[id]);
+        },
         // As páginas entram na caixa por URLs, sem carregar o manual inteiro no renderer.
         booklet: async (box: { id: string; manual?: boolean }) => {
           const info = await window.api.retroManualInfo(box.id);
@@ -173,6 +185,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
     return () => {
       alive = false;
       clearInterval(introTimer);
+      consoleSound.enter(null);
       window.Museum?.close();
       museumHost().hidden = true;
       delete document.documentElement.dataset.shelf;
@@ -271,7 +284,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
         </div>
       </>}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
-      {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} />}
+      {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} consoleSound={consoleSound} />}
       {sheet && byId.get(sheet) && <Modal initial="sheet-play" close={closeSheet}>
         <Summary game={byId.get(sheet)!} state={state} toast={toast} close={closeSheet}
           details={() => { setPage(sheet); setSheet(null); }} />
@@ -286,14 +299,15 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
 }
 
 /** Sem WebGL: capas em grade, por console. */
-function CoverGrid({ games, data, open }: { games: RetroGame[]; data: RetroData; open: (id: string) => void }) {
+function CoverGrid({ games, data, open, consoleSound }: { games: RetroGame[]; data: RetroData; open: (id: string) => void; consoleSound: ConsoleSound }) {
   return (
     <div className="retro-grid scroll">
       {!window.api.safeMode && <p className="rs-note">A estante 3D precisa de aceleração gráfica (WebGL). Mostrando a lista simples.</p>}
       {SYSTEMS.map(s => {
         const list = games.filter(g => g.system === s.id && !g.hidden);
         if (!list.length) return null;
-        return <section key={s.id}>
+        // Na grade simples o foco em uma capa representa a entrada na seção.
+        return <section key={s.id} onFocus={() => consoleSound.enter(s.id, !!data.consoleSounds?.[s.id])}>
           <h2>{s.name} <small>{list.length}</small></h2>
           <div className="rgrid">
             {list.map(g => <button key={g.id} {...nav('rgrid-' + g.id)} data-nav-group="rgrid" onClick={() => open(g.id)}

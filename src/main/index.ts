@@ -34,6 +34,7 @@ import { RetroArtStore } from './retroArt';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { SoundPacks } from './soundPacks';
+import { ConsoleSounds } from './consoleSounds';
 import { RetroModels } from './retroModels';
 import { RetroPorts } from './retroPorts';
 import { RetroService } from './retro';
@@ -880,6 +881,7 @@ async function start() {
   if (retroFixture) await catalog.saveRetroGames(captureRetroLibrary(path.join(app.getPath('userData'), 'roms-ficticias')));
   else if ((!pcFixture || process.env.CAPTURE_CYCLES === '1') && captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
+  const consoleSounds = new ConsoleSounds(catalog, path.join(app.getPath('userData'), 'sounds', 'consoles'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   // O hash usa leitura em blocos e cede a fila enquanto há uma partida.
   let runningRetro: RetroLauncher | undefined;
@@ -1005,6 +1007,9 @@ async function start() {
     if (localArt) return localArt;
     const url = new URL(req.url);
     if (safeMode && (url.hostname === 'sound' || url.hostname === 'model')) return new Response(null, { status: 404 });
+    if (url.hostname === 'sound' && url.pathname.startsWith('/console/')) {
+      return safeMode ? new Response(null, { status: 404 }) : consoleSounds.serve(url);
+    }
     const shot = await captures.serve(url) ?? await avatars.serve(url) ?? await sounds.serve(url) ?? await retro.serve(url) ?? await models.serve(url);
     if (shot) return shot;
     await discovery;
@@ -1180,6 +1185,15 @@ async function start() {
   handle('sounds:remove', (_, id) => {
     if (safeMode) throw new Error('Indisponível no modo seguro.');
     return sounds.remove(id);
+  });
+  handle('consoleSound:import', async (_, id) => {
+    if (safeMode || !win || captureDir) throw new Error('Importação indisponível.');
+    return await consoleSounds.import(win, id) ? retro.state() : null;
+  });
+  handle('consoleSound:remove', async (_, id) => {
+    if (safeMode) throw new Error('Indisponível no modo seguro.');
+    await consoleSounds.remove(id);
+    return retro.state();
   });
   handle('avatar:import', async () => {
     if (!win || captureDir) throw new Error('Indisponível.');

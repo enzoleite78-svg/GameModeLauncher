@@ -36,6 +36,27 @@ function blip(freq: number, dur: number, type: OscillatorType, gain: number, del
   osc.connect(g).connect(master!);
   osc.start(t);
   osc.stop(t + dur + 0.02);
+  let ended = false;
+  osc.onended = () => {
+    ended = true;
+    osc.disconnect();
+    g.disconnect();
+  };
+  return () => {
+    if (!ended) osc.stop();
+  };
+}
+
+// Toque original e curto, com o mesmo controle de volume dos efeitos da interface.
+export function consolePlim() {
+  return blip(1047, 0.18, 'sine', 0.45, 0, 1319);
+}
+
+// O elemento decodifica em fluxo e o Web Audio aplica o ganho comum do launcher.
+export function connectConsoleMedia(media: HTMLAudioElement) {
+  const source = audio().createMediaElementSource(media);
+  source.connect(master!);
+  return () => source.disconnect();
 }
 
 type Synth = Record<PackSound | 'error', () => void>;

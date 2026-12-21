@@ -16,6 +16,7 @@ import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
 import { Modal, TextPad, nav } from '../components/Modal';
+import { updateSettings, useSettings } from '../lib/settings';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
@@ -179,6 +180,27 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
         <span className={`rs-chip ${st?.state ?? 'none'}`}>{STATE_LABEL[st?.state ?? 'none']}</span>
       </div>
       {!!st?.missing.length && <p className="rs-warn" role="alert">Não encontrado agora: {st.missing.join(' · ')}</p>}
+
+      <h3>Som ao entrar</h3>
+      <p className="rs-note">{state.data.consoleSounds?.[id]
+        ? 'Personalizado · ' + state.data.consoleSounds[id]?.toUpperCase()
+        : 'Padrão'}</p>
+      {window.api.safeMode ? <p className="rs-note">Sons indisponíveis no modo seguro.</p> : <>
+        <div className="rs-actions">
+          <ConsoleSoundSwitch toast={toast} />
+          <button {...nav('rs-console-sound-import')} disabled={ro}
+            onClick={async () => {
+              await call(() => window.api.importConsoleSound(id), 'Som importado.');
+              focusByKey('rs-console-sound-import', false);
+            }}>Importar</button>
+          {state.data.consoleSounds?.[id] && <button {...nav('rs-console-sound-remove')} disabled={ro}
+            onClick={async () => {
+              await call(() => window.api.removeConsoleSound(id), 'Som padrão restaurado.');
+              requestAnimationFrame(() => focusByKey('rs-console-sound-import', false));
+            }}>Remover</button>}
+        </div>
+        <p className="rs-note">MP3, WAV ou OGG de até 3 MB. Toca por até 15 segundos.</p>
+      </>}
 
       <h3>Pastas de jogos</h3>
       {!cfg.dirs.length && <p className="rs-note">Nenhuma pasta. Aceita: {sys.exts.join(' ')}</p>}
@@ -457,4 +479,13 @@ function DetectList({ list, call, close }: { list: DetectCandidate[]; call: Call
         onClick={async () => { if (await call(() => window.api.retroAddDetected(chosen), `${chosen.length} emulador(es) cadastrado(s).`)) close(); }}>Cadastrar</button>
     </footer>
   </Modal>;
+}
+
+/** Chave geral (vale para todos os consoles), no mesmo estilo dos interruptores do Retrô. */
+function ConsoleSoundSwitch({ toast }: { toast: (text: string, tone?: 'info' | 'ok' | 'warn') => void }) {
+  const on = useSettings().consoleSound;
+  return <button {...nav('set-consoleSound')} disabled={catalogReadOnly} role="switch" aria-checked={on} className="rs-switch"
+    onClick={() => void updateSettings({ consoleSound: !on }).catch(() => toast('Não foi possível salvar a preferência.', 'warn'))}>
+    Som ao trocar de console <i />
+  </button>;
 }

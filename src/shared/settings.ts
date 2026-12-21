@@ -57,6 +57,7 @@ export interface Settings {
   glass: Choice<'glass'>;
   pixelShift: boolean;
   sound: boolean;
+  consoleSound: boolean;
   volume: Choice<'volume'>;
   soundPack: string;
   haptics: boolean;
@@ -72,7 +73,7 @@ export const defaultSettings: Settings = {
   keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
-  sound: true, volume: 70, soundPack: 'default', haptics: false, hapticStrength: 'normal',
+  sound: true, consoleSound: true, volume: 70, soundPack: 'default', haptics: false, hapticStrength: 'normal',
   detailsURL: null,
 };
 
@@ -101,7 +102,7 @@ export function packId(value: unknown): value is string {
 
 function validValue(key: string, value: unknown) {
   if (key === 'quickLayout') return validQuickLayout(value);
-  if ((booleans as readonly string[]).includes(key)) return typeof value === 'boolean';
+  if (key === 'consoleSound' || (booleans as readonly string[]).includes(key)) return typeof value === 'boolean';
   if (Object.hasOwn(options, key)) return (options[key as keyof typeof options] as readonly unknown[]).includes(value);
   if (key === 'soundPack') return packId(value);
   if (key === 'detailsURL') return value === null || detailsURL(value) === value;

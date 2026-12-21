@@ -139,6 +139,8 @@ const api: LauncherApi = {
     return () => ipcRenderer.removeListener('details:exit', h);
   },
   importSoundPack: () => ipcRenderer.invoke('sounds:import'),
+  importConsoleSound: id => ipcRenderer.invoke('consoleSound:import', id),
+  removeConsoleSound: id => ipcRenderer.invoke('consoleSound:remove', id),
   removeSoundPack: id => ipcRenderer.invoke('sounds:remove', id),
   onCapture(cb) {
     const h = () => cb();

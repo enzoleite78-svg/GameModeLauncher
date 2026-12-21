@@ -166,7 +166,7 @@ export class CatalogStore {
       const local=current.retro??emptyRetro();
       const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
         // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
-        games:local.games,ignored:local.ignored,profiles:local.profiles,manuals:{...local.manuals,...manuals}} : current.retro;
+        games:local.games,ignored:local.ignored,profiles:local.profiles,consoleSounds:local.consoleSounds,manuals:{...local.manuals,...manuals}} : current.retro;
       return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,
         encryptedSteamKey:current.encryptedSteamKey,encryptedGridKey:current.encryptedGridKey,
         encryptedScreenCredentials:current.encryptedScreenCredentials,encryptedRaCredentials:current.encryptedRaCredentials,
@@ -271,6 +271,17 @@ export class CatalogStore {
       if (next === previous) return current;
       if (!validRetro(next)) throw new Error('Configuração retrô inválida.');
       return { ...current, retro: next };
+    });
+  }
+
+  // As cópias de áudio são locais. O catálogo guarda a extensão validada ou volta ao padrão.
+  saveConsoleSound(id: string, ext?: import('../shared/retro').ConsoleSoundExt) {
+    if (!validSystem(id)) throw new Error('Console inválido.');
+    return this.retroUpdate(r => {
+      const consoleSounds = { ...r.consoleSounds };
+      if (ext === undefined) delete consoleSounds[id];
+      else consoleSounds[id] = ext;
+      return { ...r, consoleSounds };
     });
   }
 

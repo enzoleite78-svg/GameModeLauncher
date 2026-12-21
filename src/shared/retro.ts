@@ -219,7 +219,13 @@ export function displayTitle(d: Pick<RetroData, 'meta'>, g: RetroGame) {
   return d.meta?.[g.id]?.title ?? g.title;
 }
 
+export type ConsoleSoundExt = 'mp3' | 'wav' | 'ogg';
+export const validConsoleSoundExt = (ext: unknown): ext is ConsoleSoundExt =>
+  ext === 'mp3' || ext === 'wav' || ext === 'ogg';
+
 export interface RetroData {
+  // A referência guarda só o formato. O processo principal deriva o caminho do console.
+  consoleSounds?: Partial<Record<string, ConsoleSoundExt>>;
   meta?: Record<string, RetroMeta>;
   art?: Record<string, RetroArt>;
   // Slots que o usuário deixou vazios de propósito.
@@ -348,6 +354,8 @@ function optionalGameMap(value: unknown, validate: (entry: unknown) => boolean) 
 export function validRetro(d: RetroData): boolean {
   if (!d || typeof d !== 'object' || !d.systems || typeof d.systems !== 'object' || Array.isArray(d.systems)) return false;
   if (!Object.entries(d.systems).every(([id, c]) => validSystem(id) && validSystemConfig(c))) return false;
+  if (d.consoleSounds !== undefined && (!record(d.consoleSounds) ||
+      !Object.entries(d.consoleSounds).every(([id, ext]) => validSystem(id) && validConsoleSoundExt(ext)))) return false;
   if (!Array.isArray(d.emulators) || d.emulators.length > LIMITS.emulators || !d.emulators.every(validEmulator) ||
       new Set(d.emulators.map(e => e.id)).size !== d.emulators.length) return false;
   const emus = new Set(d.emulators.map(e => e.id));
