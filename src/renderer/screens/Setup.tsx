@@ -13,7 +13,9 @@ import { initSettings, updateSettings, useSettings } from '../lib/settings';
 import { builtinPacks, detailsURL, options, type SoundPack } from '../../shared/settings';
 import { QuickPanelSettings } from '../components/QuickPanel';
 import { Cycle, Toggle } from '../components/SettingRows';
-import { Modal, TextPad } from '../components/Modal';
+import { Modal, nav, TextPad } from '../components/Modal';
+import { onAction } from '../lib/input';
+import { SteamPopupHelp } from './SteamPopupHelp';
 
 const steps = ['avatar', 'accounts', 'play'] as const;
 const titles = { avatar: 'Avatar', accounts: 'Contas', play: 'Jogar', settings: 'Configurações' };
@@ -376,16 +378,37 @@ function CacheSettings({ toast,openStorage }: Pick<Props, 'toast'|'openStorage'>
 export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast, retroSetup, restoreControlFocus, restoreSystemFocus, restoreWirelessFocus, openStorage, restoreStorageFocus, openMaintenance, restoreMaintenanceFocus }: Props) {
   const settings = panel === 'settings';
   const [finishing, setFinishing] = useState(false);
+  const [steamPopupHelp, setSteamPopupHelp] = useState(false);
+  const helpOpened = useRef(false);
   const step = settings ? -1 : steps.indexOf(panel);
   useLayoutEffect(() => {
+    if (steamPopupHelp) return;
     enterScreen(panel, settings ? 'set-sound' : panel === 'avatar' ? `pick-${avatar}` : 'continue');
+    // O controle volta ao atalho que abriu a ajuda, junto da preferência do launcher.
+    if (helpOpened.current) {
+      helpOpened.current = false;
+      focusByKey('set-steam-popup-help', false);
+    }
     // Ao voltar de Controles, a memória do restante da configuração fica preservada.
     if (settings && restoreControlFocus?.()) focusByKey('set-controllers',false);
     if (settings && restoreSystemFocus?.()) focusByKey('set-system',false);
     if (settings && restoreStorageFocus?.()) focusByKey('set-storage',false);
     if (settings && restoreWirelessFocus?.()) focusByKey('set-wireless',false);
     if (settings && restoreMaintenanceFocus?.()) focusByKey('set-maintenance', false);
-  }, [panel]);
+  }, [panel, steamPopupHelp]);
+
+  const closeSteamPopupHelp = () => {
+    sfx.back();
+    setSteamPopupHelp(false);
+  };
+  useLayoutEffect(() => {
+    if (!steamPopupHelp) return;
+    return onAction(action => {
+      if (action !== 'back') return false;
+      closeSteamPopupHelp();
+      return true;
+    });
+  }, [steamPopupHelp]);
 
   async function finish() {
     if (finishing) return;
@@ -398,6 +421,8 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
     }
     go(null);
   }
+
+  if (steamPopupHelp) return <SteamPopupHelp back={closeSteamPopupHelp} />;
 
   return (
     <main className="screen scroll setup" data-nav-layer>
@@ -422,6 +447,10 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
           <Toggle k="achievementPopup" label="Pop-up de conquistas" toast={toast}/>
           <Cycle k="achievementCorner" label="Canto do pop-up" values={options.achievementCorner} toast={toast}
             names={{'bottom-right':'Inferior direito','bottom-left':'Inferior esquerdo','top-right':'Superior direito','top-left':'Superior esquerdo'}}/>
+          <button className="setup-line" {...nav('set-steam-popup-help')} onClick={() => {
+            helpOpened.current = true;
+            setSteamPopupHelp(true);
+          }}>Desligar o pop-up da Steam <span aria-hidden="true">›</span></button>
           <Toggle k="autoUpdate" label="Procurar atualizações ao abrir" toast={toast}/>
         </section>}
         {settings&&<div className="backup-layout"><BackupControls/><ModSettings/></div>}

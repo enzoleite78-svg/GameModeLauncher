@@ -1508,6 +1508,16 @@ async function start() {
     if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
     await shell.openExternal(`steam://nav/games/details/${appId}`);
   });
+  handle('steam:openSettings', async (_event, ...args) => {
+    // Só abre o destino fixo, a pedido da janela validada por handle().
+    if (captureDir || args.length !== 0) return false;
+    try {
+      await shell.openExternal('steam://open/settings');
+      return true;
+    } catch {
+      return false;
+    }
+  });
   // v1.1: mostra o diálogo da Steam que pediu atenção durante a abertura.
   handle('steam:showAttention', () => {
     const hwnd = steamQuiet.attentionWindow;

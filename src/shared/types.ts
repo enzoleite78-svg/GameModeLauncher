@@ -219,6 +219,7 @@ export interface LauncherApi {
   showSteamAttention(): Promise<boolean>;
   guideTest(): Promise<'ok' | 'no-pad' | 'captured' | 'missed' | 'unavailable'>;
   steamControllerConfig(appId: number): Promise<void>;
+  openSteamSettings(): Promise<boolean>;
   onSteamAttention(cb: (title: string) => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;

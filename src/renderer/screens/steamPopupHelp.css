@@ -1,0 +1,8 @@
+/* O texto pode quebrar em retrato sem encolher os alvos do controle. */
+.steam-popup-help .setup-body { max-width: 49rem; text-align: start; }
+.steam-popup-help h1 { margin-block-end: 1.25rem; }
+.steam-popup-help p, .steam-popup-help ol { font-size: 1.35rem; line-height: 1.55; }
+.steam-popup-help ol { padding-inline-start: 1.6em; }
+.steam-popup-help li + li { margin-block-start: .7em; }
+.steam-popup-actions { display: flex; flex-wrap: wrap; gap: .8rem; margin-block-start: 1.6rem; }
+.steam-popup-actions .setup-line { width: auto; max-width: 100%; white-space: normal; }

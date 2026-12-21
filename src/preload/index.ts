@@ -182,6 +182,7 @@ const api: LauncherApi = {
   refreshLibrary: () => ipcRenderer.invoke('library:refresh'),
   launch: (appId) => ipcRenderer.invoke('game:launch', appId),
   openInSteam: (appId) => ipcRenderer.invoke('steam:open', appId),
+  openSteamSettings: () => ipcRenderer.invoke('steam:openSettings'),
   quit: () => ipcRenderer.invoke('app:quit'),
   completeOnboarding: (avatar) => ipcRenderer.invoke('catalog:completeOnboarding', avatar),
   gridKeySuffix: () => ipcRenderer.invoke('grid:keySuffix'),

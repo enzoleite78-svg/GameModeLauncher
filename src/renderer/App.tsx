@@ -458,6 +458,7 @@ export function App() {
           },150);
         }
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
+        if (step === 'steam-popup-help') document.querySelector<HTMLElement>('[data-nav-key="set-steam-popup-help"]')?.click();
         if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid', 'safe-retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
         if (['home-wheel', 'wheel-installed', 'wheel-never', 'wheel-draw', 'wheel-open', 'wheel-close'].includes(step)) {
