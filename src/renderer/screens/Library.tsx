@@ -1,3 +1,4 @@
+import { storeNames, type Store } from '../../shared/stores';
 import { overscan } from '../lib/appearance';
 import { catalogReadOnly } from '../lib/store';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -25,7 +26,7 @@ const SORTS: [Sort, string][] = [
 ];
 
 // Filtros e busca sobrevivem à troca de tela
-const preferences = new Map<string, { filter: Filter; sort: Sort; query: string }>();
+const preferences = new Map<string, { filter: Filter; sort: Sort; query: string; store: Store|'all' }>();
 
 
 function useVirtualGrid(list: Game[], criteria: string, screen: string) {
@@ -182,7 +183,7 @@ function useVirtualGrid(list: Game[], criteria: string, screen: string) {
 
 export function Library({ games, runningId, onOpen, folder, back, showFolders, series, openSeries }: {
   series?: Franchise; openSeries: (id: string) => void;
-  games: Game[]; runningId: number; onOpen: (g: Game) => void;
+  games: Game[]; runningId: number | string; onOpen: (g: Game) => void;
   folder?: Folder; back: () => void; showFolders: () => void;
 }) {
   const screen = series?.id ?? folder?.id ?? 'library';
@@ -203,18 +204,21 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
   const searchRef = useRef<HTMLInputElement>(null);
   const user = useUserData();
 
+  const [store,setStore]=useState<Store|'all'>(saved?.store??'all');
   useEffect(() => {
-    preferences.set(screen, { filter, sort, query });
-  }, [screen, filter, sort, query]);
+    preferences.set(screen, { filter, sort, query,store });
+  }, [screen, filter, sort, query,store]);
 
   const source = filter === 'hidden' ? hidden : games;
+  const stores=[...new Set(source.map(g=>g.source))].sort();
+  const storeFilter=store==='all'||stores.includes(store)?store:'all';
   const scope = filter === 'hidden' ? 'hidden' : screen;
   const filters = data.filters[scope] ?? noFilters;
   const active = Object.values(filters).filter(v => v !== 'all').length;
   const favorites = useMemo(() => new Set(user.favorites), [user.favorites]);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const out = source.filter(g =>
+    const out = source.filter(g => (storeFilter==='all'||g.source===storeFilter) &&
       (!q || g.name.toLowerCase().includes(q) || g.originalName?.toLowerCase().includes(q)) &&
       matches(g, filters, user, favorites.has(g.id)));
     if (sort === 'sequence') return out;
@@ -226,9 +230,9 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
           : (a, b) => cleanName(a.name).localeCompare(cleanName(b.name), 'pt-BR'),
     );
     return out;
-  }, [source, filters, sort, query, favorites, user]);
+  }, [source, filters, sort, query, favorites, user,storeFilter]);
 
-  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, filters, sort, query, layout]), screen);
+  const { viewport, grid, range } = useVirtualGrid(list, JSON.stringify([filter, filters, sort, query, layout,storeFilter]), screen);
 
   // Y / F: buscar
   useEffect(
@@ -282,6 +286,9 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
           </>}
         </div>
         <div className="toolbar-right">
+          {stores.some(s=>s!=='steam')&&<button className="select glass" {...nav('filter-store')}
+            onClick={()=>{const sequence:('all'|Store)[]=['all',...stores];setStore(sequence[(sequence.indexOf(storeFilter)+1)%sequence.length]);}}>
+            Loja · {storeFilter==='all'?'Todas':storeNames[storeFilter]}</button>}
           <button className="select glass" disabled={catalogReadOnly} {...nav('filters')} onClick={() => setDialog('filters')}>
             Filtros{active > 0 && <b>({active})</b>}
           </button>
@@ -331,7 +338,8 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
               onOpen={() => onOpen(g)}
               badge={
                 <>
-                  {runningId === g.appId && <span className="card-live">● Jogando</span>}
+                  {g.source!=='steam'&&<span className="card-store">{storeNames[g.source]}</span>}
+                  {runningId === (g.source==='steam'?g.appId:g.id) && <span className="card-live">● Jogando</span>}
                   {favorites.has(g.id) && <span className="card-fav">★</span>}
                 </>
               }

@@ -223,7 +223,7 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
       </>}
       {[cfg.emulator, cfg.alt].map(eid => serving.find(e => e.id === eid)).find(Boolean)?.preset === 'retroarch' &&
         <RetroShader key={'shader-' + id} system={id} selected={cfg.shader} />}
-      {!ports && <ModelSection id={id} info={state.models[id]} call={call} busy={busy} />}
+      {!ports && !window.api.safeMode && <ModelSection id={id} info={state.models[id]} call={call} busy={busy} />}
       {ports && <PortsSection state={state} call={call} busy={busy} />}
     </section>
   );

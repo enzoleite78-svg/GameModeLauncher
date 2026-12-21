@@ -88,7 +88,7 @@ export async function zipPage(file: FileHandle, page: ZipPage) {
   return bytes;
 }
 
-async function inspect(file: string, folder: boolean): Promise<ManualIndex> {
+export async function inspectManual(file: string, folder: boolean): Promise<ManualIndex> {
   if (folder) {
     const pages = (await fs.readdir(file, { withFileTypes: true }))
       .filter(e => e.isFile() && IMAGE.test(e.name)).map(e => e.name).sort(order.compare);
@@ -131,7 +131,7 @@ export class RetroManuals {
       : { title: 'Escolher manual', properties: ['openFile'], filters: [{ name: 'Manuais', extensions: ['pdf', 'cbz'] }] });
     if (result.canceled || !result.filePaths[0]) return;
     const file = await fs.realpath(result.filePaths[0]);
-    await inspect(file, folder);
+    await inspectManual(file, folder);
     await this.catalog.saveRetroManual(game.id, file);
   }
 
@@ -157,7 +157,7 @@ export class RetroManuals {
     if (!stat.isDirectory() && !stat.isFile()) return null;
     const stamp = file + ':' + stat.mtimeMs + ':' + stat.size;
     const cached = this.indexes.get(game.id);
-    const index = cached?.stamp === stamp ? cached.index : await inspect(file, stat.isDirectory());
+    const index = cached?.stamp === stamp ? cached.index : await inspectManual(file, stat.isDirectory());
     this.indexes.set(game.id, { stamp, index });
     return { file, index, count: index.kind === 'pdf' ? 0 : index.pages.length, version: stat.mtimeMs, local: !chosen };
   }

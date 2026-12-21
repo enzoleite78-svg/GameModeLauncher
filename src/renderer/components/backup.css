@@ -1,0 +1,22 @@
+/* Mantém os comandos de backup e integração visíveis nas duas orientações. */
+.backup-layout{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:0 0 1.2rem}
+.backup-card{background:#152536;border:1px solid #819fb63b;border-radius:.95rem;padding:1rem;min-width:0}
+.backup-card h2{margin:0 0 .55rem;font-size:1.35rem}
+.backup-card p{margin:.4rem 0 .65rem;color:#bdd0e0}
+.backup-card .backup-help{font-size:.88rem}
+.backup-card .setup-line{width:100%}
+.backup-card [role=switch] i{width:3.3rem;flex:none;border-radius:2rem;background:#657284;padding:.24rem}
+.backup-card [role=switch] i::before{content:'';display:block;width:1.35rem;height:1.35rem;border-radius:50%;background:white}
+.backup-card [role=switch][aria-checked=true] i{background:var(--accent)}
+.backup-card [role=switch][aria-checked=true] i::before{transform:translateX(1.47rem);background:#09212c}
+.setup .backup-review button.folder-primary,.setup .backup-review button.folder-primary:focus{background:var(--accent);color:#051f28}
+.backup-actions,.mod-setting{display:flex;gap:.5rem}
+.backup-actions button{justify-content:center;text-align:center}
+.mod-setting .mod-forget{width:auto}
+.mod-buttons{display:flex;flex-wrap:wrap;gap:.6rem;margin:.75rem 0}
+.mod-buttons p{width:100%;color:#ffcf91}
+.quick-drawer .mod-buttons button{width:100%}
+.backup-review dl{display:grid;gap:.65rem;margin:1rem 0}
+.backup-review dl>div{display:flex;justify-content:space-between;gap:.65rem}
+.backup-review dd{margin:0;font-weight:700}
+@media(orientation:portrait){.backup-layout{grid-template-columns:1fr}}

@@ -41,7 +41,7 @@ export function validModelOptions(v: unknown): v is ModelOptions {
 
 export class RetroModels {
   readonly dir: string;
-  constructor(userData: string, private changed: () => void) {
+  constructor(userData: string, private changed: () => void, private readonly enabled = true) {
     this.dir = path.join(userData, 'modelos');
   }
 
@@ -56,6 +56,7 @@ export class RetroModels {
 
   /** O que existe em userData/modelos (mtime vira ?v= na URL para o renderer recarregar após trocar). */
   async list(): Promise<Record<string, ModelInfo>> {
+    if (!this.enabled) return {};
     const names = await fs.readdir(this.dir).catch(() => [] as string[]);
     const out: Record<string, ModelInfo> = {};
     for (const n of names) {
@@ -78,6 +79,7 @@ export class RetroModels {
   }
 
   async setOptions(system: unknown, options: unknown) {
+    if (!this.enabled) throw new Error('Indisponível no modo seguro.');
     if (!validSystem(system)) throw new Error('Console inválido.');
     if (!validModelOptions(options)) throw new Error('Ajustes inválidos.');
     await fs.mkdir(this.dir, { recursive: true });
@@ -89,6 +91,7 @@ export class RetroModels {
 
   /** Diálogo nativo → valida → copia. Retorna false se o usuário cancelou. */
   async import(win: BrowserWindow, system: unknown, which: unknown) {
+    if (!this.enabled) throw new Error('Indisponível no modo seguro.');
     this.check(system, which);
     const r = await dialog.showOpenDialog(win, {
       title: which === 'controle' ? 'Modelo 3D do controle (.glb)' : 'Modelo 3D do console (.glb)',
@@ -118,6 +121,7 @@ export class RetroModels {
 
   /** Apaga só a nossa cópia (e o .json junto com o console). */
   async remove(system: unknown, which: unknown) {
+    if (!this.enabled) throw new Error('Indisponível no modo seguro.');
     this.check(system, which);
     await fs.rm(this.file(system, which as ModelPart), { force: true });
     if (which === 'console') await fs.rm(path.join(this.dir, system + '.json'), { force: true });
@@ -125,6 +129,7 @@ export class RetroModels {
   }
 
   async serve(url: URL): Promise<Response | null> {
+    if (!this.enabled) return null;
     if (url.hostname !== 'model') return null;
     const [, system, extra] = url.pathname.split('/');
     if (!validSystem(system) || (extra !== undefined && extra !== 'controle')) return new Response(null, { status: 404 });

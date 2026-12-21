@@ -6,7 +6,11 @@ import { emptyCollections, resolveFolders, type Collections } from '../shared/co
 import { FolderList, Folders } from './components/Folders';
 import { defaultSections, type HomeSection } from '../shared/preferences';
 import type { Avatar, Game, GameState, LibraryPayload, RetroRun } from '../shared/types';
+import { NewsPanel } from './components/SocialPanels';
 import { Header, type Mode, type Tab } from './components/Header';
+import { Storage } from './screens/Storage';
+import { WirelessControls } from './components/WirelessControls';
+import { SystemControls } from './components/SystemControls';
 import { ControllerScreen, type ControlTab } from './screens/Controllers';
 import { QuickPanel } from './components/QuickPanel';
 import { Backdrop, GameLogo, glyphText, Hints, Toasts, type ToastMsg } from './components/ui';
@@ -21,6 +25,7 @@ import { Library } from './screens/Library';
 import { Setup, type Panel } from './screens/Setup';
 import { Retro } from './screens/Retro';
 import { RetroSetup } from './screens/RetroSetup';
+import { Statistics } from './components/Statistics';
 import { ProfilePanel } from './components/ProfilePanel';
 import { setAvatarVersion } from './lib/avatar';
 import { getSettings, initSettings, updateSettings, useSettings } from './lib/settings';
@@ -29,6 +34,7 @@ import { pulse } from './lib/haptics';
 import { forceIdle, Rest } from './components/Rest';
 import type { Settings } from '../shared/settings';
 import { Details } from './screens/Details';
+import { Maintenance } from './screens/Maintenance';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'game'; id: string }
   | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
@@ -41,9 +47,19 @@ const api = window.api;
 export function App() {
   const [lib, setLib] = useState<LibraryPayload | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [maintenancePage, setMaintenancePage] = useState(false);
+  const restoreMaintenanceFocus = useRef(false);
+  function closeMaintenance() {
+    restoreMaintenanceFocus.current = true;
+    setMaintenancePage(false);
+  }
   const [motion, setMotion] = useState(true);
   const [sections, setSections] = useState<HomeSection[]>(defaultSections);
   const [avatar, setAvatar] = useState<Avatar>('steam');
+  const [newsOpen,setNewsOpen]=useState(false);
+  const [profileFriends,setProfileFriends]=useState(false);
+  const [statsOpen,setStatsOpen]=useState(false);
+  const [returnFromStats,setReturnFromStats]=useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const settings = useSettings();
   const [mode, setModeState] = useState<Mode>('pc');
@@ -66,6 +82,35 @@ export function App() {
     launchFocus.current = null;
   }, [launching]);
 
+  const [storagePage,setStoragePage]=useState('');
+  const restoreStorage=useRef(false);
+  function closeStorage(){
+    restoreStorage.current=true;
+    setStoragePage('');
+  }
+  const [wirelessPage,setWirelessPage]=useState(false);
+  const [wirelessRoute,setWirelessRoute]=useState('wireless');
+  const restoreWireless=useRef(false);
+  useEffect(()=>{
+    const open=()=>setWirelessPage(true);
+    window.addEventListener('show-wireless',open);
+    return ()=>window.removeEventListener('show-wireless',open);
+  },[]);
+  function closeWireless(){
+    restoreWireless.current=true;
+    setWirelessPage(false);
+  }
+  const [systemPage,setSystemPage]=useState(false);
+  const restoreSystem=useRef(false);
+  useEffect(()=>{
+    const open=()=>setSystemPage(true);
+    window.addEventListener('show-system',open);
+    return ()=>window.removeEventListener('show-system',open);
+  },[]);
+  function closeSystem(){
+    restoreSystem.current=true;
+    setSystemPage(false);
+  }
   const [controlTab,setControlTab]=useState<ControlTab>();
   const restoreControls=useRef(false);
   const [controlDemo,setControlDemo]=useState(false);
@@ -90,7 +135,7 @@ export function App() {
   const [organization, setOrganization] = useState(defaults);
   const [artwork, setArtwork] = useState<Record<string, Artwork>>({});
   const { all, visible: games, hidden } = useMemo(() => {
-    const decorated = (lib?.games ?? []).map(g => artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
+    const decorated = (lib?.games ?? []).map(g => g.source==='steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
     return organize(decorated, organization);
   }, [lib?.games, organization.titles, organization.hidden, artwork]);
   const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
@@ -125,8 +170,8 @@ export function App() {
     }
   }
   const openFolder = (id: string) => setStack(s => [...s, { name: 'folder', id }]);
-  const runningId = game?.phase === 'running' ? game.appId : 0;
-  const runningGame = games.find((g) => g.appId === runningId) ?? null;
+  const runningId = game?.phase === 'running' ? game.gameId ?? game.appId : 0;
+  const runningGame = games.find((g) => (g.source==='steam'?g.appId:g.id) === runningId) ?? null;
   // Jogo retrô aberto pelo emulador (v0.5): mesmo efeito de "jogando" (pausa trailers/animações e a estante).
   const [retroRun, setRetroRun] = useState<RetroRun | null>(null);
   const [shelfOn, setShelfOn] = useState(false); // estante 3D aberta (muda as dicas)
@@ -193,7 +238,7 @@ export function App() {
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
       setMotion(saved.homeMotion ?? true);
-      if (!saved.onboardingDone && !saved.readOnly) setPanel('avatar');
+      if (!saved.consoleStartup && !saved.onboardingDone && !saved.readOnly) setPanel('avatar');
       if (saved.library) showLibrary({ ...saved.library, runningAppId: 0, steamFound: true });
       showLibrary(await api.refreshLibrary());
     }).catch(() => {
@@ -202,18 +247,18 @@ export function App() {
       toast('Não foi possível carregar a biblioteca.', 'warn');
     });
     const offState = api.onGameState((s) => {
-      const g = st.current.games.find((x) => x.appId === s.appId);
+      const g = st.current.games.find((x) => (x.source==='steam'?x.appId:x.id) === (s.gameId??s.appId));
       const name = g ? cleanName(g.name) : 'Jogo';
       setGame(s);
       if (s.phase === 'stopped') {
         if (s.historyFailed) toast('Não foi possível salvar a sessão.', 'warn');
         else if (s.hoursUpdated) toast(`${name} fechou. Tempo jogado atualizado.`, 'ok');
-        else if (s.hoursUpdated === undefined) toast('A Steam não confirmou a abertura do jogo.', 'warn');
+        else if (s.hoursUpdated === undefined) toast(s.gameId?'O jogo não apareceu em execução.':'A Steam não confirmou a abertura do jogo.', 'warn');
       }
       if (s.phase === 'running') {
         setLaunching(null);
       }
-      if (s.phase === 'stopped' && st.current.launching?.appId === s.appId) setLaunching(null);
+      if (s.phase === 'stopped' && st.current.launching && (st.current.launching.source==='steam'?st.current.launching.appId:st.current.launching.id)===(s.gameId??s.appId)) setLaunching(null);
     });
     return () => {
       active = false;
@@ -246,9 +291,14 @@ export function App() {
   // Continuar não toca na pilha. Só os dois destinos explícitos trocam de tela.
   useEffect(() => window.api.onPauseRoute(destination => {
     setProfileOpen(false);
+    setStatsOpen(false);
+    setNewsOpen(false);
     setLaunching(null);
     setTab('home');
     setControlTab(undefined);
+    setSystemPage(false);
+    setWirelessPage(false);
+    setStoragePage('');
     setPanel(destination === 'settings' ? 'settings' : null);
   }), [setTab]);
 
@@ -258,7 +308,7 @@ export function App() {
 
   const play = useCallback(
     (g: Game) => {
-      if (runningId === g.appId) {
+      if (runningId === (g.source==='steam'?g.appId:g.id)) {
         toast(`${cleanName(g.name)} já está aberto`);
         return;
       }
@@ -266,9 +316,9 @@ export function App() {
       launchFocus.current = document.activeElement as HTMLElement;
       sfx.launch();
       setLaunching(g);
-      void api.launch(g.appId).catch(() => {
+      void api.launch(g.source==='steam'?g.appId:g.id).catch(() => {
         setLaunching(null);
-        toast('Não foi possível iniciar. Confira a Steam e tente novamente.', 'warn');
+        toast('Não foi possível iniciar. Confira a instalação e tente novamente.', 'warn');
       });
     },
     [runningId, toast],
@@ -315,6 +365,10 @@ export function App() {
         }
         if (panel) {
           if (a === 'back') {
+            if (maintenancePage) { closeMaintenance(); return true; }
+            if(storagePage){closeStorage();return true;}
+            if(wirelessPage){closeWireless();return true;}
+            if(systemPage){closeSystem();return true;}
             if(controlTab){closeControls();return true;}
             sfx.back();
             setPanel(panel === 'settings' ? null : panel === 'play' ? 'accounts' : 'avatar');
@@ -350,7 +404,7 @@ export function App() {
             return true;
         }
       }),
-    [goBack, cycle, setMode, panel, controlTab],
+    [goBack, cycle, setMode, panel, controlTab, systemPage, wirelessPage, storagePage, maintenancePage],
   );
 
   // ---- Gancho de verificação (capturas automáticas) ----
@@ -359,13 +413,33 @@ export function App() {
       settings: (patch: Partial<Settings>) => updateSettings(patch),
       playing: (on: boolean) => setPlaying(on),
       go(step: string) {
+        if (step.startsWith('move-')) {
+          step.slice(5).split('-').forEach((d) => move(d as 'up'));
+          return;
+        }
+        if (step === 'performance-reset') {
+          // Volta à Home e desmonta a rota anterior entre as amostras de retenção.
+          (window as unknown as { __museumOff?: boolean }).__museumOff = false;
+          setPanel(null); setTab('home'); setRetroView('shelf'); setStoragePage(''); setMaintenancePage(false);
+          setSystemPage(false); setWirelessPage(false); setControlTab(undefined); setQuick(false);
+          setProfileOpen(false); setNewsOpen(false); setStatsOpen(false);
+          return;
+        }
         window.dispatchEvent(new CustomEvent('preview-keys',{detail:['keyboard','keyboard-symbols','keyboard-neon'].includes(step)?step:''}));
         if(step==='keyboard-symbols')setTimeout(()=>document.querySelector<HTMLElement>('[data-nav-key=symbols]')?.click(),100);
         const recent = [...st.current.games].sort((a, b) => b.lastPlayed - a.lastPlayed)[0];
+        setStoragePage(step.startsWith('storage-')?step:'');
+        setMaintenancePage(step.startsWith('maintenance-'));
+        if (step.startsWith('maintenance-')) { setQuick(false); setPanel('settings'); }
+        if(step.startsWith('storage-')){setQuick(false);setPanel('settings');}
+        if(step.startsWith('wireless-')){setQuick(false);setPanel('settings');setWirelessPage(true);setWirelessRoute(step);}
+        if(step.startsWith('system-')){
+          setQuick(false);setPanel('settings');setSystemPage(true);
+        }
         if(/^controllers(?:-tester|-remap)?$/.test(step)){
           setPanel('settings');setControlDemo(true);setControlTab(step==='controllers-tester'?'tester':step==='controllers-remap'?'remap':'profiles');
         }
-        if(step==='quick-panel')setQuick(true);
+        if(step==='quick-panel'||step==='quick-system'||step==='quick-wireless')setQuick(true);
         if(step==='quick-panel-settings'){
           setQuick(false);
           // Aguarda o fechamento do dialog antes de abrir as Configurações.
@@ -375,7 +449,7 @@ export function App() {
           },150);
         }
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
-        if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid'].includes(step)) setPanel(null);
+        if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid', 'safe-retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
         if (['home-wheel', 'wheel-installed', 'wheel-never', 'wheel-draw', 'wheel-open', 'wheel-close'].includes(step)) {
           const button = document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`);
@@ -386,6 +460,18 @@ export function App() {
         if (step === 'home-move') {
           move('right');
           move('right');
+        }
+        if(step==='stores-settings'){
+          setPanel('settings');
+          setTimeout(()=>focusByKey('set-epicLibrary',false),250);
+        }
+        if(step==='stores-library'||step==='stores-game'){
+          setPanel(null);setTab('library');
+          if(step==='stores-game')setStack([{name:'library'},{name:'game',id:'epic:Orbit'}]);
+          else {
+            setStack([{name:'library'}]);
+            setTimeout(()=>document.querySelector<HTMLElement>('[data-nav-key=filter-store]')?.click(),250);
+          }
         }
         if (step === 'library') setTab('library');
         if (step === 'details') setTab('details');
@@ -406,7 +492,10 @@ export function App() {
           setLib(prev => prev && { ...prev, games: prev.games.map(g =>
             g.id === recent.id ? { ...g, playtimeMin: g.playtimeMin + 1 } : g) });
         }
-        if (step === 'game' && recent) {
+        if(step==='backup-main'||step==='backup-review'||step.startsWith('updates-')){setQuick(false);setPanel('settings');}
+        if(step==='mods-quick'){setPanel(null);setTab('home');setQuick(true);}
+        if(step==='mods-game'){setPanel(null);setQuick(false);}
+        if ((step === 'game'||step==='mods-game') && recent) {
           setTab('home');
           setTimeout(() => openGame(recent), 50);
         }
@@ -418,12 +507,16 @@ export function App() {
           if (st.current.games[0]?.id.startsWith('capture:'))
             document.querySelector<HTMLElement>(`[data-nav-key="${key}"]`)?.click();
         }
-        if (step === 'profile') setProfileOpen(true);
+        if (step==='profile'||step==='social-friends') {
+          setNewsOpen(false);setProfileFriends(step==='social-friends');setProfileOpen(true);
+        }
+        if(step==='statistics'||step.startsWith('recap-')){setProfileOpen(false);setStatsOpen(true);}
+        if(step==='social-news'){setProfileOpen(false);setNewsOpen(true);}
         if (step === 'idle-dim' || step === 'idle-rest') forceIdle(step === 'idle-dim' ? 'dim' : 'rest');
         if (step === 'gallery') document.querySelector<HTMLElement>('[data-nav-key="capture-0"]')?.focus();
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
-        if (step === 'retro') { setMode('retro'); setRetroView('shelf'); }
+        if (step === 'retro' || step === 'safe-retro') { setMode('retro'); setRetroView('shelf'); }
         if (step === 'retro-grid') { (window as unknown as { __museumOff?: boolean }).__museumOff = true; setMode('pc'); setTimeout(() => setMode('retro'), 50); }
         // Retrô (v0.5): tela de consoles com um console focado e a visão de emuladores.
         if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
@@ -455,8 +548,6 @@ export function App() {
         // Ports: abre a revisão do primeiro candidato (depois de retro-setup-ports)
         if (step === 'port-review') document.querySelector<HTMLElement>('[data-nav-key="rs-port-review-0"]')?.click();
         if (step === 'retro-emus') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);
-        // ex.: "move-down-right" → baixo, direita
-        if (step.startsWith('move-')) step.slice(5).split('-').forEach((d) => move(d as 'up'));
       },
     };
   }, [setTab, setMode, openGame]);
@@ -464,11 +555,26 @@ export function App() {
   if (!lib) return <div className="boot" />;
 
   const warning = catalogReadOnly && <div className="catalog-warning" role="status">Catálogo somente leitura</div>;
+  const safeBanner = api.safeMode && <div className="safe-banner" role="status">Modo seguro</div>;
   if (panel) return (
     <div className="app mode-pc">
-      {warning}
-      {controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
+      {warning}{safeBanner}
+      {maintenancePage ? <Maintenance back={closeMaintenance} changeMotion={setMotion}/> : storagePage ? <Storage key={storagePage} back={closeStorage} toast={toast}/> : wirelessPage ? <main className="screen scroll system-page" data-nav-layer>
+        <header><h1>Wi-Fi e Bluetooth</h1><button className="system-row" data-nav data-nav-key="wireless-back" onClick={closeWireless}
+          ref={button=>{if(button&&!document.activeElement?.closest('.system-page'))button.focus({preventScroll:true});}}>Voltar</button></header>
+        <WirelessControls key={wirelessRoute}/>
+      </main> : systemPage ? <main className="screen scroll system-page" data-nav-layer>
+        <header><h1>Sistema</h1><button className="system-row" data-nav data-nav-key="system-back" onClick={closeSystem}
+          ref={button=>{if(button&&!document.activeElement?.closest('.system-page'))button.focus({preventScroll:true});}}>Voltar</button></header>
+        <SystemControls groups={['console','display','power','audio']}/>
+      </main> : controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
         library={lib} update={setLib} toast={toast}
+        openStorage={()=>setStoragePage('storage-main')}
+        openMaintenance={() => setMaintenancePage(true)}
+        restoreMaintenanceFocus={() => { const requested = restoreMaintenanceFocus.current; restoreMaintenanceFocus.current = false; return requested; }}
+        restoreStorageFocus={()=>{const restore=restoreStorage.current;restoreStorage.current=false;return restore;}}
+        restoreWirelessFocus={()=>{const restore=restoreWireless.current;restoreWireless.current=false;return restore;}}
+        restoreSystemFocus={()=>{const restore=restoreSystem.current;restoreSystem.current=false;return restore;}}
         restoreControlFocus={()=>{const restore=restoreControls.current;restoreControls.current=false;return restore;}}
         retroSetup={panel === 'settings' ? () => { setPanel(null); setMode('retro'); setRetroView('setup'); } : undefined} />}
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
@@ -493,7 +599,7 @@ export function App() {
       ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'details') {
-    screen = <Details covered={profileOpen || !!launching || quick} onSettings={() => setPanel('settings')} exit={exitDetails} />;
+    screen = <Details covered={profileOpen || statsOpen || newsOpen || !!launching || quick} onSettings={() => setPanel('settings')} exit={exitDetails} />;
     hints = settings.detailsURL ? [['lb', 'Página anterior'], ['rb', 'Avançar'], ['back', 'Sair']] : [['accept', 'Selecionar'], ['lb', 'Abas']];
   } else if (route.name === 'folders') {
     screen = <FolderList open={openFolder} back={goBack} />;
@@ -548,12 +654,13 @@ export function App() {
 
   return (
     <div className={`app mode-${mode}`}>
-      {warning}
+      {warning}{safeBanner}
       {!lib.steamFound && <div className="banner-warn">Steam não encontrada neste computador.</div>}
       <Header
         avatar={avatar}
         onSettings={() => setPanel('settings')}
-        onProfile={() => setProfileOpen(true)}
+        onProfile={() => {setReturnFromStats(false);setProfileFriends(false);setProfileOpen(true);}}
+        onNews={() => setNewsOpen(true)}
         profile={lib.profile}
         mode={mode}
         tab={tab}
@@ -579,7 +686,13 @@ export function App() {
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>
       <Rest games={all} />
-      {profileOpen && <ProfilePanel avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
+      {statsOpen&&<Statistics key={lib.steamId64??''} close={()=>{setReturnFromStats(true);setStatsOpen(false);setProfileOpen(true);}}/>}
+      {newsOpen&&<NewsPanel key={lib.steamId64??''} games={games}
+        close={()=>{setNewsOpen(false);requestAnimationFrame(()=>focusByKey('tab-news',false));}}/>}
+      {profileOpen && <ProfilePanel key={lib.steamId64??''} player={lib.steamId64} initialFriends={profileFriends} returnFromStats={returnFromStats}
+        onStatistics={()=>{setProfileOpen(false);setStatsOpen(true);}}
+        onSettings={()=>{setProfileOpen(false);setPanel('settings');}}
+        avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
         open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}
         close={() => { setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
       {launching && (

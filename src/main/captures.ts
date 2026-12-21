@@ -2,6 +2,7 @@
 import { app, BrowserWindow, desktopCapturer, nativeImage, screen, shell } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { externalId } from '../shared/stores';
 import { gameKey } from '../shared/retro';
 import { captureFile, captureName, folderName } from '../shared/settings';
 import type { CatalogStore } from './catalog';
@@ -27,9 +28,16 @@ export class Captures {
   // Os ids retrô são resolvidos pelo catálogo e usam o título original da captura F11.
   private targetDir(id: number | string) {
     if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) return this.dir(id);
+    // IDs externos ganham pastas próprias, sem dois-pontos nem dependência do título manual.
+    if(externalId(id))return path.join(this.base(),'PC',id.split(':')[0],'jogo-'+id.split(':')[1]);
     const game = gameKey(id) && this.catalog.retro.games.find(g => g.id === id);
     if (!game) throw new Error('Jogo inválido.');
     return this.retroDir(game.title);
+  }
+
+  // Somente pastas associadas aos jogos conhecidos entram no backup opcional.
+  backupDirectories(ids:(number|string)[]) {
+    return ids.flatMap(id=>{try{return [this.targetDir(id)];}catch{return [];}});
   }
 
   private file(appId: number | string, name: unknown) {
@@ -67,18 +75,22 @@ export class Captures {
   }
 
   private thumbPath(appId: number | string, name: string) {
-    return path.join(this.thumbs, String(appId), name + '.jpg');
+    return path.join(this.thumbs, externalId(appId)?appId.replace(':','_'):String(appId), name + '.jpg');
   }
 
   /** gameimg://capture/<appid>/<arquivo>[?thumb=1] */
   async serve(url: URL): Promise<Response | null> {
     if (url.hostname !== 'capture') return null;
     const [, first, second, third, extra] = url.pathname.split('/');
-    if (extra !== undefined || first !== 'retro' && third !== undefined) return new Response(null, { status: 400 });
-    const raw = first === 'retro' ? third : second;
+    if (extra !== undefined || first !== 'retro' && first !== 'pc' && third !== undefined) return new Response(null, { status: 400 });
+    const raw = first === 'retro' || first === 'pc' ? third : second;
     let name: string;
     try { name = decodeURIComponent(raw ?? ''); } catch { return new Response(null, { status: 400 }); }
-    const appId = first === 'retro' ? second : Number(first);
+    let appId: number|string;
+    try {
+      appId = first === 'pc' ? decodeURIComponent(second??'') : first === 'retro' ? second : Number(first);
+      if(first==='pc'&&!externalId(appId))return new Response(null,{status:400});
+    } catch { return new Response(null,{status:400}); }
     let file: string;
     try { file = this.file(appId, name); } catch { return new Response(null, { status: 400 }); }
     try {
@@ -113,7 +125,7 @@ export class Captures {
    * Captura a tela onde está o cursor (onde o jogo roda) e salva em PNG.
    * `target`: appId da Steam ou, no Retrô, o título do jogo ({ retro }).
    */
-  async capture(target: number | { retro: string }, monitor?: Electron.Display) {
+  async capture(target: number | string | { retro: string }, monitor?: Electron.Display) {
     if (this.busy) return;
     this.busy = true;
     try {
@@ -125,7 +137,7 @@ export class Captures {
       const source = sources.find(s => s.display_id === String(display.id)) ?? sources[0];
       const image = source?.thumbnail;
       if (!image || image.isEmpty()) throw new Error('vazia');
-      const dir = typeof target === 'number' ? this.dir(target) : this.retroDir(target.retro);
+      const dir = typeof target !== 'object' ? this.targetDir(target) : this.retroDir(target.retro);
       await fs.mkdir(dir, { recursive: true });
       const stem = captureName(new Date());
       let file = path.join(dir, stem + '.png');

@@ -1,11 +1,25 @@
+// Precisa vir antes dos módulos que inicializam DLLs ao serem importados.
+import { safeMode } from './safeBoot';
 import { mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { tmpdir } from 'node:os';
-import { validCaptureStep, captureLibrary, captureGridSource } from './captureLibrary';
+import { homedir, tmpdir } from 'node:os';
+import { validCaptureStep, captureLibrary, captureGridSource, capturePcCount, captureRetroLibrary, capturePerformanceImage } from './captureLibrary';
+import { measureCapture } from './capturePerformance';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, screen, shell } from 'electron';
 import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, type Haptic } from '../shared/controllers';
 import { QuickPanelService } from './quickPanel';
-import { pcBattery, volume } from './native/windows';
+import { displayList, prepareDisplay } from './native/display';
+import { listPowerPlans, changePowerPlan } from './powerPlans';
+import { StorageService } from './storage';
+import { diskSpace } from './quickPanel';
+import { localDrives } from './native/drives';
+import { WirelessService, wirelessLinks } from './wireless';
+import { Wifi } from './wifi';
+import { listBluetooth } from './bluetooth';
+import { SystemService, systemLinks } from './system';
+import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
+import { externalId, storeNames } from '../shared/stores';
+import { gameTargets, pcBattery, shutdown, volume } from './native/windows';
 import { Overlay, type RunningGame } from './overlay';
 import { MouseMode } from './mouseMode';
 import { NativeInput, shortcut } from './native/input';
@@ -27,20 +41,42 @@ import { RetroLauncher, tasklistAlive } from './retroLaunch';
 import { displayTitle, retroArtUrl, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { GameState, LibraryPayload, SavedLibrary } from '../shared/types';
+import type { Game, GameState, LibraryPayload, SavedLibrary } from '../shared/types';
 import { createHash } from 'node:crypto';
 import { RetroAchievements } from './retroAchievements';
 import { readRaCredentials, raUsernameMask, saveRaCredentials, readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
 import { GridArt } from './gridArt';
+import { BackupService } from './backup';
+import { executable, modStatus, openModApp } from './modApps';
+import { validModApp } from '../shared/backup';
+import { calculateStatistics } from './statistics';
+import type { StatGame, StatisticsReport } from '../shared/statistics';
+import { SteamFriends, SteamNews, newsGames } from './social';
+import type { FriendsResult, NewsResult } from '../shared/social';
+import { readSteamKey } from './steamKey';
 import { GameDetails } from './details';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { currentUser, findSteamPath, getRunningAppId, scanSteam } from './steam';
+import { configurePortableProfile } from './portableProfile';
+import { Releases } from './releases';
+import { createUpdateSource } from './updateRuntime';
+import { DiagnosticLog } from './diagnosticLog';
+import { diagnosticText, gpuLabel, RestoreRequest, saveResetBackup, windowsVersion } from './maintenance';
+import type { DiagnosticSummary } from '../shared/maintenance';
+import { noLinks } from './realPath';
 
 const args = process.argv.slice(1);
+const consoleStartup = args.includes('--console');
 const windowed = args.includes('--windowed');
 const captureDir = args.find((a) => a.startsWith('--capture='))?.slice('--capture='.length);
-const simulated = captureDir && process.env.CAPTURE_LARGE === '1' ? captureLibrary() : null;
+const portableMode = configurePortableProfile(app, !!captureDir);
+// O teste do artefato usa um perfil descartável e abre sem janela, como a captura.
+const portableSmoke = portableMode && args.includes('--portable-smoke');
+const pcFixture = captureDir ? capturePcCount(process.env.CAPTURE_PC_COUNT) : undefined;
+const retroFixture = !!pcFixture && process.env.CAPTURE_RETRO_COUNT === '5000';
+const benchmark = !!pcFixture && process.env.CAPTURE_BENCHMARK === '1';
+const simulated = captureDir && (pcFixture || process.env.CAPTURE_LARGE === '1') ? captureLibrary(pcFixture) : null;
 if (captureDir && (simulated || process.env.CAPTURE_REAL !== '1')) {
   const dir = mkdtempSync(path.join(tmpdir(), 'launcher-capture-'));
   app.setPath('userData', dir);
@@ -49,25 +85,37 @@ if (captureDir && (simulated || process.env.CAPTURE_REAL !== '1')) {
 const devUrl = app.isPackaged ? undefined : process.env.VITE_DEV_URL;
 const rendererFile = path.join(__dirname, '../renderer/index.html');
 const rendererURL = devUrl ? new URL(devUrl).href : pathToFileURL(rendererFile).href;
+const privateHomes = [homedir(), process.env.USERPROFILE ?? ''];
+const logs = new DiagnosticLog(path.join(app.getPath('userData'), 'logs'), privateHomes);
 
 let overlay: Overlay | undefined;
 let input: NativeInput | undefined;
+let systemService: SystemService | undefined;
 let toggleHud: (()=>void) | undefined;
 let hudWindow: BrowserWindow | undefined;
 let closeHud: (()=>void) | undefined;
 // Cada janela só pode usar seus próprios canais, inclusive no servidor de desenvolvimento.
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
+  const failed = (error: unknown) => {
+    // Mensagens e argumentos externos podem conter chaves e caminhos. O canal é definido pelo app.
+    void logs.write(`Falha no IPC (${channel})`);
+    throw error;
+  };
   ipcMain.handle(channel, (event, ...args) => {
     const frame = event.senderFrame;
     const pause = channel === 'pause:command' ||
-      (['quick:command','controllers:get'].includes(channel) && event.sender === overlay?.window?.webContents);
+      (['quick:command','controllers:get','system:command','wireless:command','mods:status','mods:open'].includes(channel) && event.sender === overlay?.window?.webContents);
     const hud = channel === 'quick:hudState';
     const owner = hud ? hudWindow : pause ? overlay?.window : win;
     if (!owner || !frame || event.sender !== owner.webContents ||
         frame !== owner.webContents.mainFrame || frame.url !== (hud ? rendererURL+'#hud' : pause ? overlay?.url : rendererURL)) {
+      void logs.write(`IPC recusado (${channel})`);
       throw new Error('Origem IPC inválida.');
     }
-    return listener(event, ...args);
+    try {
+      const result = listener(event, ...args);
+      return result instanceof Promise ? result.catch(failed) : result;
+    } catch (error) { return failed(error); }
   });
 }
 
@@ -82,6 +130,7 @@ let win: BrowserWindow | null = null;
 let discovery: Promise<string | null> | undefined;
 let avatarPath: string | null = null;
 let catalog: CatalogStore;
+const friends = new SteamFriends();
 let steamId64: string | null = simulated ? '76561197960265729' : null;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
@@ -94,7 +143,7 @@ let shortcutApp: number | string = 0;
 function armCapture(appId: number | string, retroTitle?: string) {
   if (captureDir || shortcutApp === appId) return;
   disarmCapture();
-  const target = typeof appId === 'number' ? appId : { retro: retroTitle ?? 'Jogo' };
+  const target = typeof appId === 'number' || externalId(appId) ? appId : { retro: retroTitle ?? 'Jogo' };
   try {
     if (globalShortcut.register('F11', () => {
       // Se o menu cobre a partida, retirá-lo antes de capturar o monitor.
@@ -112,8 +161,46 @@ function disarmCapture() {
 let steamLibraries: string[] = [];
 let installed = new Map<number, string>();
 
+// O mapa contém caminhos de lançamento e nunca sai do processo principal.
+let externalPending: { id:string;start:number;opening:boolean }|undefined;
+let externalRunning: { id:string;entry:Installation;start:number;missing?:number;partial:boolean }|undefined;
+// Preserva a parte observada se o launcher sair ou a integração for desativada.
+async function finishExternal(partial=false){
+  const current=externalRunning;
+  externalRunning=undefined;
+  if(!current)return true;
+  const end=current.missing??Date.now();
+  return catalog.recordSession(current.id,{start:current.start,end,durationMs:end-current.start,
+    partial:partial||current.partial}).then(()=>true,()=>false);
+}
+let installations = new Map<string,Installation>();
+const storeDemo = !!simulated && process.env.CAPTURE_STORES==='1';
+// As lojas fictícias existem só no perfil descartável de captura.
+const demoStores = (): Game[] => [
+  {id:'epic:Orbit', source:'epic', store:'epic', appId:0, name:'Órbita Perdida', installed:true,sizeBytes:0,playtimeMin:0,lastPlayed:0},
+  {id:'gog:123', source:'gog', store:'gog', appId:0, name:'Jardim de Aço', installed:true,sizeBytes:0,playtimeMin:0,lastPlayed:0},
+];
+const storeVisible = (store:Installation['store']) => store==='epic'?catalog.settings.epicLibrary:catalog.settings.gogLibrary;
+function previewLibrary(){
+  if(!simulated)return;
+  return {...simulated.library,games:[...simulated.library.games,...(storeDemo?demoStores().filter(g=>storeVisible(g.source as Installation['store'])):[])]};
+}
+function externalGames(){
+  return [...installations.values()].filter(entry=>storeVisible(entry.store)).map(entry=>{
+    const game=externalGame(entry);
+    const sessions=catalog.backlog(game.id).sessions;
+    game.playtimeMin=Math.floor(sessions.reduce((n,s)=>n+s.durationMs,0)/60000);
+    game.lastPlayed=Math.floor((sessions[0]?.end??0)/1000);
+    return game;
+  });
+}
 function refreshLibrary() {
-  return refreshing ??= scanLibrary().finally(() => { refreshing = undefined; });
+  return refreshing ??= (async()=>{
+    const [steam,local]=await Promise.all([scanLibrary(),captureDir?new Map<string,Installation>():
+      scanStores(catalog.settings.epicLibrary,catalog.settings.gogLibrary)]);
+    installations=local;
+    return {...steam,games:[...steam.games.map(game=>({...game,store:'steam' as const})),...externalGames()]};
+  })().finally(() => { refreshing = undefined; });
 }
 
 // Mesmo em um scan parcial, só reaproveitar horas e perfil com proprietário confirmado.
@@ -125,6 +212,7 @@ function forPlayer(saved: SavedLibrary): SavedLibrary {
 function setPlayer(id: string | null) {
   if (id === steamId64) return;
   steamId64 = id;
+  friends.clear();
   avatarPath = null;
   if (playing) {
     const appId = playing.appId;
@@ -166,7 +254,7 @@ async function scanLibrary(): Promise<LibraryPayload> {
     const saved = forPlayer(cached);
     avatarPath = scan.avatarPath;
     const runningAppId = await getRunningAppId() ?? 0;
-    if (runningAppId && !session && !captureDir) watchGame(runningAppId, true);
+    if (runningAppId && !session && !captureDir && !externalRunning && !externalPending) watchGame(runningAppId, true);
 
     // Uma unidade offline ou um manifesto ilegível não indica desinstalação.
     const previous = new Map(saved.games.map((g) => [g.id, g]));
@@ -296,7 +384,7 @@ function watchGame(appId: number, seen = false) {
       sendState({ appId, phase: 'stopped', historyFailed: !saved, hoursUpdated: !!updated.hasHistory && !updated.error });
       if (updated.runningAppId) {
         watchGame(updated.runningAppId, true);
-      } else {
+      } else if (catalog.settings.returnAfterGame) {
         if (win?.isMinimized()) win.restore();
         win?.show();
         win?.focus();
@@ -310,7 +398,7 @@ function watchGame(appId: number, seen = false) {
 
 function createWindow() {
   const capture = !!captureDir;
-  const fullscreen = !capture && (catalog.fullscreen ?? !windowed);
+  const fullscreen = !capture && (consoleStartup || (catalog.fullscreen ?? !windowed));
   win = new BrowserWindow({
     // CAPTURE_PORTRAIT=1: capturas em retrato (1080×1920) para conferir o layout estreito
     width: capture ? (process.env.CAPTURE_PORTRAIT ? 1080 : 1920) : 1600,
@@ -324,6 +412,7 @@ function createWindow() {
     title: 'Launcher',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
+      additionalArguments: safeMode ? ['--launcher-safe-session'] : [],
       contextIsolation: true,
       sandbox: true,
       backgroundThrottling: false,
@@ -332,6 +421,7 @@ function createWindow() {
   });
 
   win.on('closed', () => { win = null; });
+  win.webContents.on('render-process-gone', (_, details) => { void logs.write(`Interface encerrada (${details.reason})`); });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => {
     if (url !== rendererURL) e.preventDefault();
@@ -364,6 +454,19 @@ function runCapture(dir: string) {
     const width = process.env.CAPTURE_PORTRAIT ? 1080 : 1920;
     const height = process.env.CAPTURE_PORTRAIT ? 1920 : 1080;
     await cdp.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    if (benchmark) {
+      try {
+        await measureCapture(win!, {
+          pc: pcFixture!, retro: retroFixture, cycles: process.env.CAPTURE_CYCLES === '1',
+          started: Number(process.env.CAPTURE_STARTED),
+          overlay: () => overlay,
+          showHud: () => toggleHud?.(),
+          hideHud: () => closeHud?.(),
+        });
+        app.quit();
+      } catch (error) { console.error(error); app.exit(1); }
+      return;
+    }
     await wait(4000);
     // Carregar a biblioteca pode demorar. Espera a primeira tela antes de despachar o roteiro.
     const hasScreen = () => win!.webContents.executeJavaScript("!!window.__debug?.go && !!document.querySelector('.app')");
@@ -433,15 +536,195 @@ function runCapture(dir: string) {
       const scroll = () => win!.webContents.executeJavaScript("document.querySelector('.library')?.scrollTop");
       const top = checkGrid && await scroll();
       const before = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
+      if(step==='quick-wireless'){
+        await win!.webContents.executeJavaScript("void document.querySelector('.wireless-confirm[open] [data-nav-key=wireless-cancel]')?.click()");
+        await wait(180);
+      }
       await win!.webContents.executeJavaScript(`window.__debug?.go(${JSON.stringify(step)})`);
-      await wait(2200);
+      if(step==='wireless-password'||step==='wireless-forget'||step==='quick-wireless'){
+        const contents=win!.webContents;
+        const click=(key:string)=>contents.executeJavaScript(`(() => {
+          const button=document.querySelector(${JSON.stringify((step==='quick-wireless'?'.quick-drawer ':'')+'[data-nav-key='+key+']')});
+          if(!button||button.disabled)return false;
+          button.click();return true;
+        })()`);
+        const next=step==='wireless-password'?'wireless-join-1':step==='wireless-forget'?'wireless-saved':'wireless-refresh';
+        let ready=await click(next);
+        for(let i=0;i<30&&!ready;i++){await wait(100);ready=await click(next);}
+        await wait(250);
+        if(step==='wireless-password'){
+          ready=await click('wireless-password');
+          await wait(150);
+          // Dados de demonstração só permitem conferir o visor mascarado.
+          if(ready)for(let i=0;i<4;i++)await click('key-0');
+        }
+        if(step==='wireless-forget')ready=await click('wireless-forget-0');
+        if(step==='quick-wireless'){
+          ready=await contents.executeJavaScript(`(() => {
+            const button=document.querySelector('.quick-drawer [data-nav-key=wireless-join-0]');
+            if(!button)return false;
+            button.focus({preventScroll:true});
+            const drawer=button.closest('.quick-drawer');
+            const item=button.closest('.system-layout-item');
+            if(item){
+              item.parentElement.style.display='flex';
+              item.parentElement.style.flexDirection='column';
+              item.style.order='-1';
+            }
+            drawer.scrollTop=0;
+            return true;
+          })()`);
+        }
+        if(!ready){console.error('O roteiro de rede não abriu a tela esperada.');app.exit(1);return;}
+      }
+      // Navega pelos controles reais. Nunca confirma a remoção durante uma captura.
+      if(step==='recap-monthly'||step==='recap-yearly'){
+        // Aguarda o cálculo para abrir o cartão pelo mesmo controle da interface.
+        const key=step==='recap-monthly'?'stats-monthly':'stats-yearly';
+        let ready=false;
+        for(let i=0;i<40&&!ready;i++){
+          ready=await win!.webContents.executeJavaScript(`(()=>{const b=document.querySelector('[data-nav-key=${key}]');if(!b)return false;b.focus();b.click();return true;})()`);
+          if(!ready)await wait(100);
+        }
+        if(!ready)throw new Error('Retrospectiva indisponível para a captura.');
+      }
+      if (step.startsWith('updates-')) {
+        let found = false;
+        for (let attempt = 0; attempt < 20; attempt++) {
+          found = await win!.webContents.executeJavaScript(`(() => {
+            const button = document.querySelector('[data-nav-key="update-install"]');
+            if (!button) return false;
+            button.focus({preventScroll:true}); button.scrollIntoView({block:'center',behavior:'instant'});
+            if (${step === 'updates-confirm'}) button.click();
+            return true;
+          })()`);
+          if (found) break;
+          await wait(100);
+        }
+        if (!found) { console.error('Os controles de atualização não apareceram.'); app.exit(1); return; }
+      }
+      if (step.startsWith('maintenance-') || step === 'safe-retro') {
+        // Aguarda o catálogo Retrô ou a GPU antes de registrar o estado da tela.
+        const marker = step === 'safe-retro' ? '!!document.querySelector(".safe-banner") && !!document.querySelector(".retro-grid") && !window.Museum' :
+          '!!document.querySelector(".maintenance dl")';
+        let ready = false;
+        for (let attempt = 0; attempt < 60 && !ready; attempt++) {
+          ready = await win!.webContents.executeJavaScript(marker);
+          if (!ready) await wait(100);
+        }
+        if (!ready) { console.error('A tela de manutenção ou a lista segura não abriu.'); app.exit(1); return; }
+        if (step === 'maintenance-restore') {
+          await win!.webContents.executeJavaScript('document.querySelector("[data-nav-key=defaults-retro]")?.click()');
+          for (let attempt = 0; attempt < 30; attempt++) {
+            if (await win!.webContents.executeJavaScript('document.activeElement?.dataset.navKey === "defaults-cancel"')) break;
+            await wait(100);
+          }
+        }
+      }
+      if (pcFixture && step === 'retro') {
+        for (let attempt = 0; attempt < 120; attempt++) {
+          if (await win!.webContents.executeJavaScript('!!document.querySelector("#museum canvas.on")')) break;
+          await wait(100);
+        }
+        if (!await win!.webContents.executeJavaScript('!!document.querySelector("#museum canvas.on")')) {
+          console.error('A estante sintética não ficou visível.'); app.exit(1); return;
+        }
+      }
+      if(['backup-main','backup-review','mods-game','mods-quick'].includes(step)){
+        // As capturas usam botões e dados de demonstração. Nenhum diálogo nativo é aberto.
+        const key=step==='backup-main'?'backup-export':step==='backup-review'?'backup-import':
+          step==='mods-game'?'game-mod-sync':'quick-mod-sync';
+        let ready=false;
+        for(let i=0;i<50&&!ready;i++){
+          ready=await win!.webContents.executeJavaScript(`(()=>{const b=document.querySelector('[data-nav-key=${key}]');if(!b)return false;
+            b.focus({preventScroll:true});b.scrollIntoView({block:'center',behavior:'instant'});
+            if(${step==='backup-review'})b.click();return true;})()`);
+          if(!ready)await wait(100);
+        }
+        if(!ready)throw new Error('Controle de backup ou integração indisponível na captura.');
+      }
+      if(step==='stores-settings'){
+        // Centraliza as opções depois que o restante das Configurações se ajusta.
+        await wait(600);
+        await win!.webContents.executeJavaScript("document.querySelector('[aria-label=Contas]')?.scrollIntoView({block:'center',behavior:'instant'})");
+      }
+      if(step.startsWith('storage-')){
+        const click=async(key:string)=>{
+          const query="document.querySelector('[data-nav-key="+key+"]')";
+          for(let i=0;i<50;i++){
+            if(await win!.webContents.executeJavaScript("(()=>{const b="+query+";if(!b||b.disabled)return false;b.focus();b.click();return true;})()")){
+              await wait(200);return;
+            }
+            await wait(100);
+          }
+          throw new Error('Controle de armazenamento indisponível: '+key);
+        };
+        await wait(250);
+        if(step==='storage-steam'||step==='storage-uninstall')await click('storage-steam');
+        if(step==='storage-uninstall')await click('storage-game-0');
+        if(step==='storage-backups')await click('storage-backups');
+        if(step==='storage-captures'||step==='storage-confirm'){
+          await click('storage-captures');await click('storage-shot-0-0');await click('storage-shot-0-1');
+          if(step==='storage-confirm')await click('storage-trash');
+        }
+      }
+      if (step === 'system-confirm-display' || step === 'system-trial') {
+        // O roteiro confirma somente a implementação simulada do modo captura.
+        const contents=win!.webContents;
+        const ready=()=>contents.executeJavaScript("document.querySelector('[data-nav-key=system-rate]')?.disabled===false");
+        for(let i=0;i<30&&!await ready();i++)await wait(100);
+        if(!await ready()){console.error('A tela simulada não ficou disponível.');app.exit(1);return;}
+        await contents.executeJavaScript("document.querySelector('[data-nav-key=system-rate]').click()");
+        await wait(150);
+        await contents.executeJavaScript("document.querySelector('[data-nav-key=system-apply-mode]').click()");
+        await wait(300);
+        if(step==='system-trial')await contents.executeJavaScript("document.querySelector('[data-nav-key=system-confirm]').click()");
+      }
+      await wait(step==='system-trial'?500:2200);
+      if(step==='system-trial'||step==='system-confirm-display') {
+        const expected=step==='system-trial'?'system-revert':'system-cancel';
+        if(await win!.webContents.executeJavaScript('document.activeElement.dataset.navKey')!==expected){
+          console.error('A confirmação de tela não abriu com o foco certo.');
+          app.exit(1);return;
+        }
+      }
       if (step === 'quick-panel-settings' &&
           !await win!.webContents.executeJavaScript("!!document.querySelector('.quick-settings')")) {
         console.error('As configurações do painel não abriram.');
         app.exit(1);
         return;
       }
+      if(step==='system-energy'){
+        const contents=win!.webContents;
+        // Encerra a prévia de demonstração antes de fotografar os planos de energia.
+        await contents.executeJavaScript("void document.querySelector('[data-nav-key=system-revert]')?.click()");
+        await wait(250);
+        const found=await contents.executeJavaScript(`(() => {
+          const row=document.querySelector('[data-nav-key=system-plan]');
+          if(!row || row.disabled || document.querySelector('.system-confirm[open]'))return false;
+          row.click();row.focus({preventScroll:true});row.scrollIntoView({block:'center'});
+          return true;
+        })()`);
+        if(!found){console.error('Os planos de demonstração não abriram.');app.exit(1);return;}
+        await wait(200);
+      }
+      if(step==='quick-system'){
+        const found=await win!.webContents.executeJavaScript(`(() => {
+          const button=document.querySelector('.quick-drawer [data-nav-key=system-mode]');
+          if(!button)return false;
+          button.focus({preventScroll:true});button.scrollIntoView({block:'center'});
+          return true;
+        })()`);
+        if(!found){console.error('Os módulos de Sistema não abriram no painel.');app.exit(1);return;}
+        await wait(200);
+      }
       const after = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
+      if (step === 'updates-confirm' && after !== 'update-cancel') {
+        console.error('A confirmação de atualização não focou Cancelar.'); app.exit(1); return;
+      }
+      if (step === 'maintenance-restore' && after !== 'defaults-cancel') {
+        console.error('A confirmação de restauração não focou Cancelar.'); app.exit(1); return;
+      }
       if (checkGrid && (!before || before !== after || top === undefined || top !== await scroll())) {
         console.error('A atualização alterou o foco ou a rolagem da Biblioteca.');
         app.exit(1);
@@ -461,12 +744,43 @@ function runCapture(dir: string) {
   });
 }
 
+// As capturas usam a mesma agregação com partidas fictícias em dias e meses diferentes.
+function previewStatistics():StatisticsReport {
+  const now=Date.now(),today=new Date(now);
+  const sample=(offset:number,hours:number)=>{
+    const start=+new Date(today.getFullYear(),today.getMonth(),today.getDate()-offset,13);
+    return {start,end:start+hours*3600000};
+  };
+  const games:StatGame[]=[
+    {id:'steam:42',title:'Jardim Estelar',platform:'Steam',retro:false,favorite:true,progress:'beaten',
+      steamMinutes:2870,franchise:'Jardins do Vale',sessions:[sample(1,3),sample(2,2),sample(6,4),sample(12,5),sample(39,2)]},
+    {id:'epic:orbit',title:'Órbita Perdida',platform:'Epic Games',retro:false,progress:'abandoned',sessions:[sample(3,2),sample(9,1),sample(57,3)]},
+    {id:'gog:1',title:'As Torres do Norte',platform:'GOG',retro:false,progress:'none',sessions:[]},
+    {id:'r123456789abc',title:'Cavaleiro de Bronze',platform:'Super Nintendo',retro:true,
+      genre:'Aventura',studio:'Estúdio Vale',sessions:[sample(1,2),sample(4,3),sample(7,4),sample(38,5),sample(51,2),sample(77,1)]},
+  ];
+  // Janeiro ainda pode não ter dois meses observados. Gera duas datas do ano anterior para a captura anual.
+  const priorYear=today.getFullYear()-1;
+  for(const month of [6,8]){
+    const start=+new Date(priorYear,month,4,15);
+    games[0].sessions=[...games[0].sessions,{start,end:start+7200000}];
+  }
+  return {...calculateStatistics(games,now),achievements:{steam:{unlocked:23,total:40,games:2},retro:{unlocked:8,total:15,games:1}}};
+}
+
 async function start() {
   await app.whenReady();
+  void logs.write(safeMode ? 'Launcher iniciado em modo seguro.' : 'Launcher iniciado.');
   catalog = new CatalogStore(app.getPath('userData'));
   await catalog.load();
+  if (portableSmoke) {
+    if (await fs.lstat(path.join(app.getPath('userData'), 'catalog.json')).catch(() => undefined)) { app.exit(1); return; }
+    await catalog.saveSettings({});
+    app.quit();
+    return;
+  }
 
-  if (simulated) {
+  if (simulated && !pcFixture) {
     const id = simulated.library.games[0].appId;
     await catalog.saveJournal(id, { rating: 4, checkpoint: 'Cheguei ao nível 40 das minas.',
       objectives: 'Melhorar a picareta e terminar a estufa.',
@@ -480,7 +794,7 @@ async function start() {
   const preview = captureDir && process.env.CAPTURE_REAL !== '1' && process.env.CAPTURE_GRID === '1';
   const grid = new GridArt(catalog, images.cache, preview ? captureGridSource(images) : undefined);
   // Descobre a Steam já na abertura: as capas do catálogo salvo pedem imagens antes do primeiro scan.
-  discovery = findSteamPath().then((p) => { images.setSteamPath(p); return p; }, () => null);
+  discovery = pcFixture ? Promise.resolve(null) : findSteamPath().then((p) => { images.setSteamPath(p); return p; }, () => null);
   // Confirmar o proprietário antes de mostrar as horas do catálogo na abertura.
   if (!simulated && catalog.snapshot().library?.steamId64) {
     const root = await discovery;
@@ -490,19 +804,26 @@ async function start() {
     id => (simulated?.library ?? catalog.snapshot().library)?.games.find(g => g.appId === id)?.name,
     async () => {
       const s = catalog.settings;
+      if (safeMode) {
+        win?.webContents.send('capture:done');
+        return { on: false, volume: 0, pack: 'default', file: null };
+      }
       const own = s.soundPack.startsWith('user-') ? await sounds.file(s.soundPack, 'capture') : null;
       win?.webContents.send('capture:done');
       return { on: s.sound, volume: s.volume, pack: s.soundPack, file: own ? 'data:' + own.type + ';base64,' + own.bytes.toString('base64') : null };
     });
-  if (captureDir && process.env.CAPTURE_REAL !== '1') await seedCaptures(captures);
-  if (captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
+  if (storeDemo) await catalog.saveSettings({epicLibrary:true,gogLibrary:true});
+  if (!pcFixture && captureDir && process.env.CAPTURE_REAL !== '1') await seedCaptures(captures);
+  if (retroFixture) await catalog.saveRetroGames(captureRetroLibrary(path.join(app.getPath('userData'), 'roms-ficticias')));
+  else if ((!pcFixture || process.env.CAPTURE_CYCLES === '1') && captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   // O hash usa leitura em blocos e cede a fila enquanto há uma partida.
   let runningRetro: RetroLauncher | undefined;
+  let releases = new Releases();
   let hashNotice: ReturnType<typeof setTimeout> | undefined;
   const hashes = new RetroHashes(path.join(app.getPath('userData'), 'retro-hashes.json'),
-    () => !!session || !!runningRetro?.runningId, () => {
+    () => !!session || !!externalRunning || !!runningRetro?.runningId, () => {
       hashNotice ??= setTimeout(() => {
         hashNotice = undefined;
         win?.webContents.send('retro:changed');
@@ -545,7 +866,7 @@ async function start() {
   const raFixture = !!captureDir && process.env.CAPTURE_REAL !== '1' && process.env.CAPTURE_RA === '1';
   const ra = new RetroAchievements({
     root: path.join(app.getPath('userData'), 'retroachievements'), imageCache: images.cache,
-    game: id => catalog.retro.games.find(g => g.id === id), playing: () => !!session || !!runningRetro?.runningId,
+    game: id => catalog.retro.games.find(g => g.id === id), playing: () => !!session || !!externalRunning || !!runningRetro?.runningId,
     credentials: () => raFixture ? Promise.resolve({ username: 'demo', key: '' }) : readRaCredentials(catalog),
     transport: raFixture ? async target => {
       const url = new URL(String(target));
@@ -573,9 +894,12 @@ async function start() {
   });
   handle('ra:progress', (_, id, refresh) => ra.forGame(id, refresh === true));
   protocol.handle('gameimg', async (req) => {
+    if (pcFixture) return capturePerformanceImage(new URL(req.url));
     const localArt = await ra.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
     if (localArt) return localArt;
-    const shot = await captures.serve(new URL(req.url)) ?? await avatars.serve(new URL(req.url)) ?? await sounds.serve(new URL(req.url)) ?? await retro.serve(new URL(req.url)) ?? await models.serve(new URL(req.url));
+    const url = new URL(req.url);
+    if (safeMode && (url.hostname === 'sound' || url.hostname === 'model')) return new Response(null, { status: 404 });
+    const shot = await captures.serve(url) ?? await avatars.serve(url) ?? await sounds.serve(url) ?? await retro.serve(url) ?? await models.serve(url);
     if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -591,7 +915,7 @@ async function start() {
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
   }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000,
     afterScan: async (games, config) => { hashes.scan(games); await art.scan(games, config); } });
-  const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'));
+  const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'), !safeMode);
   const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models, () => hashes.snapshot);
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   // Arquivos partem do diálogo. A fixture só existe em perfis isolados de teste/captura.
@@ -680,6 +1004,7 @@ async function start() {
       overlay?.dismiss('quit');
       if (typeof shortcutApp === 'string') disarmCapture();
       win?.webContents.send('retro:changed');
+      if (!catalog.settings.returnAfterGame || playing) return;
       if (win?.isMinimized()) win.restore();
       win?.show();
       win?.focus();
@@ -687,8 +1012,10 @@ async function start() {
   });
   runningRetro = retroLauncher;
   handle('retro:launch', async (_, id, emulatorId) => {
+    if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
     if (captureDir) throw new Error('Indisponível no modo captura.');
-    if (session) throw new Error('Feche o jogo da Steam antes de abrir um jogo retrô.');
+    if (backup.writing) throw new Error('Aguarde o backup.');
+    if (session || externalPending || externalRunning) throw new Error('Feche o jogo de PC antes de abrir um jogo retrô.');
     if (saves.writing) throw new Error('Aguarde a operação de saves antes de jogar.');
     await retroLauncher.launch(id, emulatorId);
   });
@@ -710,7 +1037,8 @@ async function start() {
     await refreshing;
     return player === steamId64 ? result : { status: 'no-player' };
   });
-  async function readBacklog(id: number) {
+  async function readBacklog(id: number | string) {
+    if (externalId(id)) return catalog.playerBacklog(id, null);
     await checkPlayer();
     await refreshing;
     return catalog.playerBacklog(id, steamId64);
@@ -740,15 +1068,239 @@ async function start() {
   handle('details:hide', () => detailsView.hide());
   handle('details:command', (_, cmd, amount) => detailsView.command(cmd, amount));
   handle('sounds:import', async () => {
-    if (!win || captureDir) throw new Error('Indisponível.');
+    if (safeMode || !win || captureDir) throw new Error('Indisponível.');
     return sounds.import(win);
   });
-  handle('sounds:remove', (_, id) => sounds.remove(id));
+  handle('sounds:remove', (_, id) => {
+    if (safeMode) throw new Error('Indisponível no modo seguro.');
+    return sounds.remove(id);
+  });
   handle('avatar:import', async () => {
     if (!win || captureDir) throw new Error('Indisponível.');
     return avatars.import(win);
   });
   handle('avatar:save', (_, avatar) => catalog.saveAvatar(avatar));
+  const news = new SteamNews();
+  const socialDemo=!!captureDir && process.env.CAPTURE_SOCIAL==='1';
+  const eligibleNews=()=>{
+    const saved=catalog.snapshot();
+    const own=saved.library?.steamId64===steamId64 && !!steamId64;
+    const recent=new Map(catalog.recentSessions(steamId64,Infinity).map(s=>[s.appId,Math.floor(s.lastEnd/1000)]));
+    const games=saved.library?.games??[];
+    return newsGames(own?games:games.map(g=>({...g,lastPlayed:0})),saved.userData.favorites,saved.organization.hidden,Date.now(),recent);
+  };
+  handle('profile:friends', async ():Promise<FriendsResult>=>{
+    if(socialDemo)return {status:'ok',friends:[
+      {id:'76561197960265731',name:'Lia',online:true,playing:'Jardim Estelar'},
+      {id:'76561197960265732',name:'Rafa',online:true},
+      {id:'76561197960265733',name:'Bia',online:false,lastGame:'Órbita Perdida'},
+    ]};
+    if(captureDir)return {status:'no-key'};
+    try {
+      await checkPlayer();
+      await refreshing;
+      const player=steamId64, credential=catalog.encryptedSteamKey;
+      if(!player)return {status:'no-player'};
+      const key=await readSteamKey(catalog);
+      if(!key)return {status:'no-key'};
+      if(player!==steamId64||credential!==catalog.encryptedSteamKey)return {status:'unavailable'};
+      const result=await friends.read(player,key);
+      await checkPlayer();
+      await refreshing;
+      return player===steamId64&&credential===catalog.encryptedSteamKey?result:{status:'unavailable'};
+    }catch{return {status:'unavailable'};}
+  });
+  handle('news:list', async ():Promise<NewsResult>=>{
+    if(socialDemo&&simulated){
+      const appId=simulated.library.games[0].appId, date=Math.floor(Date.now()/1000);
+      return {partial:false,items:[
+        {appId,id:appId+'-1',kind:'patch',title:'Atualização 1.4 · Melhorias de desempenho',date},
+        {appId,id:appId+'-2',kind:'event',title:'Festival de verão começa nesta sexta',date:date-86400},
+        {appId,id:appId+'-3',kind:'dlc',title:'Nova DLC · Caminhos do Vale',date:date-172800},
+      ]};
+    }
+    if(captureDir)return {items:[],partial:false};
+    await checkPlayer();
+    await refreshing;
+    const player=steamId64;
+    const result=await news.read(eligibleNews());
+    await checkPlayer();
+    await refreshing;
+    const allowed=new Set(eligibleNews().map(g=>g.appId));
+    return {...result,items:player===steamId64?result.items.filter(item=>allowed.has(item.appId)):[]};
+  });
+  handle('news:open', async (_,id)=>{
+    if(captureDir)throw new Error('Indisponível na captura.');
+    await checkPlayer();
+    await refreshing;
+    const url=news.link(id,eligibleNews());
+    if(!url)throw new Error('Publicação indisponível.');
+    try{await shell.openExternal(url);}
+    catch{throw new Error('Não foi possível abrir a publicação.');}
+  });
+  handle('statistics:read', async ():Promise<StatisticsReport>=>{
+    if(captureDir && process.env.CAPTURE_STATS==='1' && simulated)return previewStatistics();
+    await checkPlayer();
+    await refreshing;
+    const player=steamId64;
+    const saved=catalog.snapshot();
+    const retro=catalog.retro;
+    const pc=new Map([...(saved.library?.games??[]),...externalGames()].map(g=>[g.id,g]));
+    const sessions=new Map(catalog.statisticsSessions(player));
+    const favorites=new Set(saved.userData.favorites);
+    const franchises=new Map<string,string>();
+    for(const franchise of saved.organization.franchises)for(const id of franchise.gameIds)if(!franchises.has(id))franchises.set(id,franchise.name);
+    // Mantém sessões de jogos removidos, inclusive quando sua loja estiver desativada.
+    const ids=new Set([...pc.keys(),...Object.keys(saved.userData.progress),...[...sessions].filter(([,s])=>s.length).map(([id])=>id)]);
+    const games:StatGame[]=[...ids].map(id=>{
+      const g=pc.get(id);
+      const platform=id.startsWith('epic:')?'Epic Games':id.startsWith('gog:')?'GOG':'Steam';
+      return {id,title:saved.organization.titles[id]??g?.name??'Jogo '+id,platform,retro:false,
+        favorite:favorites.has(id),franchise:franchises.get(id),progress:saved.userData.progress[id],
+        steamMinutes:platform==='Steam'&&player&&saved.library?.steamId64===player?g?.playtimeMin:undefined,
+        sessions:sessions.get(id)??[]};
+    });
+    const retroGames=new Map(retro.games.map(g=>[g.id,g]));
+    for(const [id,played] of Object.entries(retro.play)){
+      if(!played.sessions.length)continue;
+      const game=retroGames.get(id);
+      games.push({id,title:game?displayTitle(retro,game):'Jogo retrô '+id,retro:true,
+        platform:systemById(game?.system)?.name??'Retrô',favorite:played.favorite,
+        genre:retro.meta?.[id]?.genre,studio:retro.meta?.[id]?.dev,sessions:played.sessions});
+    }
+    const [steam,recentRetro]=await Promise.all([details.cachedTotals(player),ra.cachedTotals()]);
+    // Se a Steam mudou durante a leitura do disco, a próxima abertura refaz a consulta.
+    if(player!==steamId64)throw new Error('A conta Steam mudou. Abra as estatísticas novamente.');
+    return {...calculateStatistics(games),achievements:{steam,retro:recentRetro}};
+  });
+  const backupDemo=!!simulated&&process.env.CAPTURE_BACKUP==='1';
+  const backupSummary={created:Date.now(),games:86,manuals:3,captures:8,files:49,bytes:18245210};
+  const backup=new BackupService({
+    root:app.getPath('userData'),catalog,captureBase:()=>captures.base(),
+    captureDirectories:()=>captures.backupDirectories([
+      ...(catalog.snapshot().library?.games??[]).map(game=>game.appId),
+      ...catalog.retro.games.map(game=>game.id),...installations.keys(),
+    ]),
+    busy:()=>!!session||!!externalPending||!!externalRunning||!!runningRetro?.busy||saves.writing,
+  });
+  // Consulta só depois da inicialização. Ações da interface nunca trazem URL ou caminho.
+  const updateFixture = !!captureDir && process.env.CAPTURE_STEPS?.includes('updates-');
+  handle('updates:state', () => updateFixture ? { phase: 'ready', version: '1.0.1', previous: '0.9.9' } : releases.state());
+  handle('updates:command', (_, action) => releases.command(action));
+  if (!captureDir) void createUpdateSource(portableMode, async () => {
+    await catalog.flush();
+    if (session || externalPending || externalRunning || runningRetro?.busy || saves.writing || backup.writing) return true;
+    if (await getRunningAppId()) return true;
+    const targets = installations.size ? await gameTargets(file => !!processGame(installations, file)) : [];
+    return targets.length > 0 || !!session || !!externalPending || !!externalRunning || !!runningRetro?.busy || saves.writing || backup.writing;
+  }).then(source => { releases = new Releases(source); void releases.start(); }).catch(() => {});
+  handle('backup:export',async(_,includeCaptures)=>{
+    if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
+    if(typeof includeCaptures!=='boolean')throw new Error('Opção inválida.');
+    if(backupDemo)return backupSummary;
+    if(captureDir)throw new Error('Indisponível na captura.');
+    const picked=await dialog.showOpenDialog(needWin(),{title:'Pasta de destino do backup',properties:['openDirectory','createDirectory']});
+    if(picked.canceled||!picked.filePaths[0])return null;
+    try{return (await backup.export(picked.filePaths[0],includeCaptures)).summary;}
+    catch{throw new Error('Não foi possível exportar. Confira os arquivos e o destino.');}
+  });
+  handle('backup:review',async()=>{
+    backup.cancel();
+    if(backupDemo)return {...backupSummary,token:'demonstracao'};
+    if(captureDir)throw new Error('Indisponível na captura.');
+    const picked=await dialog.showOpenDialog(needWin(),{title:'Selecione a pasta .launcher-backup',properties:['openDirectory']});
+    if(picked.canceled||!picked.filePaths[0])return null;
+    try{return await backup.review(picked.filePaths[0]);}
+    catch{throw new Error('Backup incompatível, incompleto ou alterado.');}
+  });
+  handle('backup:cancel',()=>backup.cancel());
+  handle('backup:confirm',async(_,token)=>{
+    if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
+    if(captureDir)throw new Error('Indisponível na captura.');
+    try{await backup.confirm(token);}
+    catch{throw new Error('Importação interrompida. Feche os jogos e revise o backup novamente.');}
+    app.relaunch();
+    setImmediate(()=>app.quit());
+  });
+  const restore = new RestoreRequest();
+  let gpu: Promise<string> | undefined;
+  function gpuSummary() {
+    if (captureDir) return Promise.resolve('Adaptador de demonstração');
+    // A consulta é sob demanda e tem prazo para não travar a tela se a GPU estiver indisponível.
+    return gpu ??= new Promise(resolve => {
+      const timer = setTimeout(() => resolve('Indisponível'), 2000);
+      timer.unref();
+      void app.getGPUInfo('basic').then(info => resolve(gpuLabel(info, privateHomes)), () => resolve('Indisponível'))
+        .finally(() => clearTimeout(timer));
+    });
+  }
+  const diagnosticSummary = async (): Promise<DiagnosticSummary> => ({
+    version: app.getVersion(), electron: process.versions.electron ?? 'Indisponível', windows: windowsVersion(), gpu: await gpuSummary(),
+    pc: previewLibrary()?.games.length ?? ((catalog.snapshot().library?.games.length ?? 0) + installations.size),
+    retro: catalog.retro.games.length, safe: safeMode,
+    providers: {
+      'Steam Web API': !!catalog.encryptedSteamKey, SteamGridDB: !!catalog.encryptedGridKey,
+      ScreenScraper: !!catalog.encryptedScreenCredentials, RetroAchievements: !!catalog.encryptedRaCredentials,
+    },
+  });
+  handle('diagnostic:summary', diagnosticSummary);
+  handle('diagnostic:export', async () => {
+    const picked = await dialog.showSaveDialog(needWin(), {
+      title: 'Exportar diagnóstico', defaultPath: `diagnostico-launcher-${new Date().toISOString().slice(0, 10)}.txt`,
+      filters: [{ name: 'Arquivo de texto', extensions: ['txt'] }],
+    });
+    if (picked.canceled || !picked.filePath) return false;
+    try {
+      if (path.extname(picked.filePath).toLowerCase() !== '.txt' || !await noLinks(path.dirname(picked.filePath))) throw new Error('Destino inválido.');
+      const report = diagnosticText(await diagnosticSummary(), await logs.export(), privateHomes);
+      await fs.writeFile(picked.filePath, report, { flag: 'wx' });
+      return true;
+    } catch { throw new Error('Não foi possível exportar. Escolha um novo arquivo.'); }
+  });
+  handle('defaults:prepare', (_, area) => {
+    if (catalog.snapshot().readOnly) throw new Error('Catálogo somente leitura.');
+    return restore.prepare(area);
+  });
+  handle('defaults:cancel', () => restore.cancel());
+  handle('defaults:confirm', async (_, token) => {
+    if (captureDir || releases.applying || backup.writing) throw new Error('Restauração indisponível.');
+    const area = restore.use(token);
+    if (area === 'retro' && runningRetro?.busy) throw new Error('Feche o jogo retrô para restaurar os padrões.');
+    try { await catalog.restoreDefaults(area, previous => saveResetBackup(app.getPath('userData'), area, previous)); }
+    catch { throw new Error('Não foi possível guardar a cópia ou restaurar os padrões.'); }
+    void logs.write(`Padrões restaurados (${area})`);
+    if (area === 'retro') win?.webContents.send('retro:changed');
+    if (area === 'controls') {
+      win?.webContents.send('controllers:changed', catalog.controllers);
+      overlay?.window?.webContents.send('controllers:changed', catalog.controllers);
+    }
+    if (area === 'quick') overlay?.window?.webContents.send('quick:settings', catalog.settings);
+    return { settings: catalog.settings, homeMotion: catalog.snapshot().homeMotion };
+  });
+  handle('mods:status',event=>{
+    if(event.sender===overlay?.window?.webContents&&!overlay.quick)return {sync:'unset',hub:'unset'};
+    return backupDemo?{sync:'ready',hub:'ready'}:modStatus(catalog.modApps);
+  });
+  handle('mods:choose',async(_,id)=>{
+    if(!validModApp(id)||captureDir)throw new Error('Aplicativo inválido.');
+    const picked=await dialog.showOpenDialog(needWin(),{title:'Escolher executável',properties:['openFile'],
+      filters:[{name:'Aplicativo do Windows',extensions:['exe']}]});
+    if(!picked.canceled&&picked.filePaths[0]){
+      const file=picked.filePaths[0];
+      if(!await executable(file))throw new Error('Escolha um executável válido.');
+      await catalog.saveModApp(id,file);
+    }
+    return modStatus(catalog.modApps);
+  });
+  handle('mods:forget',async(_,id)=>{
+    if(!validModApp(id)||captureDir)throw new Error('Aplicativo inválido.');
+    await catalog.saveModApp(id);
+    return modStatus(catalog.modApps);
+  });
+  handle('mods:open',async(event,id)=>{
+    if(captureDir||event.sender===overlay?.window?.webContents&&!overlay.quick)throw new Error('Indisponível neste painel.');
+    return openModApp(catalog.modApps,id);
+  });
   handle('profile:recent', async () => {
     await refreshing;
     return catalog.recentSessions(steamId64);
@@ -774,24 +1326,53 @@ async function start() {
   });
   handle('captures:base', () => captures.base());
   handle('settings:save', async (_, patch, migrate) => {
-    const before = catalog.settings.detailsURL;
+    if (patch && typeof patch==='object' && ('returnAfterGame' in patch || 'shutdownOnMenuExit' in patch))
+      throw new Error('Confirme a alteração em Modo console.');
+    const previous = catalog.settings;
+    const before = previous.detailsURL;
     const saved = await catalog.saveSettings(patch, migrate === true);
     overlay?.window?.webContents.send('quick:settings',saved);
     if (saved.detailsURL !== before) detailsView.reset();
+    if (saved.epicLibrary!==previous.epicLibrary || saved.gogLibrary!==previous.gogLibrary) {
+      // Aguarda a leitura anterior e usa as opções já persistidas para evitar resultados obsoletos.
+      if(refreshing)await refreshing;
+      const result=previewLibrary()??await refreshLibrary();
+      win?.webContents.send('library:updated',result);
+    }
     return saved;
   });
-  handle('game:trailer', (_, id) => details.trailer(id));
+  handle('game:trailer', (_, id) => pcFixture ? null : details.trailer(id));
   handle('catalog:get', () => {
-    const snapshot = catalog.snapshot();
-    if (simulated) return { ...snapshot, ...simulated, onboardingDone: true, migrated: true };
+    const snapshot = { ...catalog.snapshot(), consoleStartup:consoleStartup && !captureDir };
+    if (simulated) return { ...snapshot, ...simulated, library:previewLibrary(), onboardingDone: true, migrated: true,
+      settings:storeDemo?{...snapshot.settings,epicLibrary:true,gogLibrary:true}:snapshot.settings };
     if (snapshot.library) snapshot.library = forPlayer(snapshot.library);
     return snapshot;
   });
   handle('catalog:motion', (_, enabled, migrate) => catalog.saveHomeMotion(enabled, migrate));
   handle('catalog:saveUser', (_, data, migrate) => catalog.saveUser(data, migrate === true));
-  handle('library:refresh', () => simulated?.library ?? refreshLibrary());
-  handle('game:launch', async (_e, appId: number) => {
-    if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
+  handle('library:refresh', () => previewLibrary() ?? refreshLibrary());
+  handle('game:launch', async (_e, appId: number | string) => {
+    if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
+    if(backup.writing)throw new Error('Aguarde o backup.');
+    if (externalId(appId)) {
+      const entry=installations.get(appId);
+      if(captureDir||!entry||!storeVisible(entry.store)||session||externalPending||externalRunning||runningRetro?.busy)
+        throw new Error('Instalação indisponível ou outro jogo em execução.');
+      const pending: { id:string;start:number;opening:boolean }={id:appId,start:Date.now(),opening:true};
+      externalPending=pending;
+      try {
+        await launchExternal(entry,uri=>shell.openExternal(uri));
+        pending.opening=false;
+        if (!externalRunning) emitExternal(appId,'launching');
+      } catch {
+        externalPending=undefined;
+        throw new Error('Não foi possível iniciar o jogo pela loja.');
+      }
+      return;
+    }
+    if (externalRunning || externalPending) throw new Error('Já existe um jogo em execução ou iniciando.');
+    if (simulated || typeof appId !== 'number' || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
     await launch(appId);
   });
   handle('steam:open', async (_e, appId: number) => {
@@ -805,13 +1386,41 @@ async function start() {
   handle('grid:options', (_, id, kind) => grid.list(id, kind));
   handle('grid:choose', (_, id, kind, token) => grid.choose(id, kind, token));
   handle('steam:keySuffix', () => steamKeySuffix(catalog));
-  handle('steam:saveKey', (_, key) => saveSteamKey(catalog, key));
+  handle('steam:saveKey', async (_, key) => {
+    const result=await saveSteamKey(catalog,key);
+    friends.clear();
+    return result;
+  });
   handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
   handle('catalog:organization', (_, data) => catalog.saveOrganization(data));
   handle('catalog:collections', (_, data) => catalog.saveCollections(data));
   handle('catalog:sections', (_, sections) => catalog.saveSections(sections));
   handle('images:size', () => images.cache.size());
-  handle('images:clear', () => images.clearCache());
+  // Somente a janela principal pode revisar e confirmar limpezas. Capturas nunca alteram o PC.
+  const drives=captureDir?[]:localDrives();
+  const diskRoots=()=>[...drives,app.getPath('userData'),captures.base(),...steamLibraries,
+    ...Object.values(catalog.retro.systems).flatMap(s=>s.dirs)];
+  const disks=()=>captureDir?Promise.resolve(process.env.CAPTURE_STEPS?.includes('storage-')?[{label:'C:',free:42500000000,total:512000000000},
+    {label:'D:',free:725000000000,total:2000000000000}]:[]):diskSpace(diskRoots());
+  const storage=new StorageService({
+    root:app.getPath('userData'),base:()=>captures.base(),retro:()=>catalog.retro,
+    games:()=> previewLibrary()?.games??[...(catalog.snapshot().library?.games??[]),...externalGames()],disks,saves,cache:images.cache,
+    installed:id=>installed.has(id)&&currentGame()?.target!==id,
+    trash:file=>shell.trashItem(file),uninstall:uri=>shell.openExternal(uri),
+  });
+  handle('storage:disks',disks);
+  handle('storage:release',()=>storage.release());
+  handle('storage:read',async()=>{
+    try{return await storage.read();}catch{throw new Error('Falha ao medir o armazenamento.');}
+  });
+  handle('storage:review',(_,ids)=>storage.review(ids));
+  handle('storage:cancel',()=>storage.cancel());
+  handle('storage:confirm',async(_,token)=>{
+    if(captureDir)throw new Error('Indisponível na demonstração.');
+    try{await storage.confirm(token);}
+    catch{throw new Error('Não foi possível concluir. Confira o inventário atualizado.');}
+    finally{sensors.invalidateFolders();}
+  });
   handle('app:toggleFullscreen', async (_, persist) => {
     if (!win || captureDir) return false;
     const next = !win.isFullScreen();
@@ -822,6 +1431,150 @@ async function start() {
 
   createWindow();
   const main = win!;
+  // No desenvolvimento o executável do Electron também precisa do caminho do app.
+  const login = () => ({path:process.execPath,args:app.isPackaged?['--console']:[app.getAppPath(),'--console']});
+  const startup = () => {
+    if(captureDir)return false;
+    if(process.platform!=='win32')return null;
+    try{return app.getLoginItemSettings(login()).openAtLogin;}
+    catch{return null;}
+  };
+  const demoPlans = [
+    {id:'381b4222-f694-41f0-9685-ff5bb260df2e',name:'Equilibrado',active:true},
+    {id:'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c',name:'Alto desempenho',active:false},
+  ];
+  const demoModes = [
+    {id:'1920x1080x60',width:1920,height:1080,hz:60},
+    {id:'1920x1080x120',width:1920,height:1080,hz:120},
+    {id:'2560x1440x60',width:2560,height:1440,hz:60},
+  ];
+  const watches = new WeakSet<Electron.WebContents>();
+  systemService = new SystemService({
+    monitors:()=>captureDir?[{id:'demo',label:'TV da sala · demonstração',current:demoModes[0],modes:demoModes,hdr:false}]:displayList(),
+    plans:()=>captureDir?Promise.resolve(demoPlans):listPowerPlans(),
+    plan:id=>captureDir?Promise.resolve(false):changePowerPlan(id),
+    screen:(monitor,kind,value)=>captureDir ? {apply:()=>({keep:()=>true,revert:()=>true})} : prepareDisplay(monitor,kind,value),
+    consoleState:()=>({demo:!!captureDir,startup:startup(),returnAfterGame:catalog.settings.returnAfterGame,shutdownOnMenuExit:catalog.settings.shutdownOnMenuExit}),
+    async preference(kind,value){
+      if(captureDir)return false;
+      if(kind==='startup'){
+        if(startup()===null || catalog.snapshot().readOnly)return false;
+        app.setLoginItemSettings({...login(),openAtLogin:value});
+        return startup()===value;
+      }
+      await catalog.saveSettings({[kind]:value});
+      return true;
+    },
+    async exit(powerOff){
+      if(captureDir)return false;
+      if(powerOff){
+        await Promise.all([finishSession(true),finishExternal(true)]);
+        await catalog.flush();
+        if(!await shutdown())return false;
+      }
+      setImmediate(()=>app.quit());
+      return true;
+    },
+    desktop:()=>{
+      if(captureDir)return;
+      overlay?.dismiss('quit');
+      if(!main.isDestroyed())main.minimize();
+    },
+    open:async key=>{if(!captureDir)await shell.openExternal(systemLinks[key]);},
+    report:(id,message)=>{
+      const target=[main,overlay?.window].find(w=>w&&!w.isDestroyed()&&w.webContents.id===id);
+      target?.webContents.send('system:notice',message);
+    },
+  });
+  handle('system:command',(event,action,value)=>{
+    const owner=event.sender;
+    const id=owner.id;
+    if(!watches.has(owner)){
+      watches.add(owner);
+      owner.once('destroyed',()=>systemService?.release(id));
+      owner.on('render-process-gone',()=>systemService?.release(id));
+    }
+    return systemService!.command(id,action,value);
+  });
+  const wifi = new Wifi(app.getPath('userData'));
+  const wireless = new WirelessService({
+    wifi:captureDir ? {
+      interfaces:async()=>[{name:'Adaptador de demonstração',connection:{name:'Rede da sala',signal:93}}],
+      networks:async()=>({available:true,networks:[
+        {name:'Rede da sala',security:'wpa2',signal:93},
+        {name:'Rede de visitas',security:'wpa3',signal:76},
+        {name:'Wi-Fi público',security:'open',signal:58},
+      ]}),
+      profiles:async()=>['Rede da sala','Rede de trabalho'],
+      join:async()=>false,
+      known:async()=>false,
+    } : wifi,
+    bluetooth:captureDir?async()=>[{name:'Controle de demonstração',connected:true},{name:'Fones de demonstração',connected:false}]:listBluetooth,
+    open:async key=>{if(!captureDir)await shell.openExternal(wirelessLinks[key]);},
+  });
+  const wirelessWatches=new WeakSet<Electron.WebContents>();
+  handle('wireless:command',(event,action,value,secret)=>{
+    const owner=event.sender;
+    const id=owner.id;
+    if(!wirelessWatches.has(owner)){
+      wirelessWatches.add(owner);
+      owner.once('destroyed',()=>wireless.release(id));
+      owner.on('render-process-gone',()=>wireless.release(id));
+    }
+    if(action==='release'){wireless.release(id);return {};}
+    return wireless.command(id,action,value,secret);
+  });
+  function emitExternal(id:string,phase:GameState['phase'],flags:Partial<GameState>={}){
+    win?.webContents.send('game:state',{appId:0,gameId:id,phase,...flags});
+  }
+  // Consulta de processos só quando há instalações externas. Duas ausências encerram a sessão.
+  async function pollStores(){
+    if(session||runningRetro?.busy||(!installations.size&&!externalPending&&!externalRunning))return;
+    const enabled=new Map([...installations].filter(([,entry])=>storeVisible(entry.store)));
+    if(externalRunning)enabled.set(externalRunning.id,externalRunning.entry);
+    // Filtra o caminho na enumeração nativa antes de conferir links no disco.
+    const targets=enabled.size?await gameTargets(file=>!!processGame(enabled,file)):[];
+    if(session||runningRetro?.busy||!win||win.isDestroyed())return;
+    const live=new Set(targets.map(target=>processGame(enabled,target.file)));
+    const now=Date.now();
+    const current=externalRunning;
+    if(current){
+      if(live.has(current.id) && storeVisible(current.entry.store)){current.missing=undefined;return;}
+      if(current.missing===undefined){current.missing=now;return;}
+      const saved=await finishExternal(!storeVisible(current.entry.store));
+      if(shortcutApp===current.id)disarmCapture();
+      overlay?.dismiss('quit'); closeHud?.();
+      emitExternal(current.id,'stopped',{historyFailed:!saved,hoursUpdated:saved});
+      const updated=await refreshLibrary();
+      win?.webContents.send('library:updated',updated);
+      if(catalog.settings.returnAfterGame&&!session&&!runningRetro?.busy){
+        if(win?.isMinimized())win.restore();
+        win?.show();win?.focus();
+      }
+      return;
+    }
+    const pending=externalPending;
+    const id=pending ? live.has(pending.id)?pending.id:undefined : [...live].find(Boolean);
+    const entry=id?enabled.get(id):undefined;
+    if(id&&entry&&storeVisible(entry.store)&&!pending?.opening){
+      externalRunning={id,entry,start:now,partial:!pending};
+      externalPending=undefined;
+      armCapture(id);
+      emitExternal(id,'running');
+    } else if(pending&&!pending.opening&&now-pending.start>120000){
+      externalPending=undefined;
+      emitExternal(pending.id,'stopped');
+    }
+  }
+  let storePolling=false;
+  const storeTimer=captureDir?undefined:setInterval(()=>{
+    if(!storePolling){
+      storePolling=true;
+      void pollStores().catch(()=>{}).finally(()=>{storePolling=false;});
+    }
+  },2500);
+  storeTimer?.unref();
+  main.once('closed',()=>clearInterval(storeTimer));
   const demoStart = Date.now() - 2265000;
   function currentGame(): RunningGame | undefined {
     if (captureDir) return { title: 'Stardew Valley', start: demoStart, source: 'Steam', target: 413150,
@@ -831,6 +1584,10 @@ async function start() {
       cover: retroArtUrl(catalog.retro, retro.game.id, 'front') ??
         (retro.game.cover && !catalog.retro.artHidden?.[retro.game.id]?.includes('front') ? 'gameimg://retro/' + retro.game.id + '/cover' : ''),
       target: { retro: retro.game.title } };
+    if (!playing && externalRunning) {
+      const {id,entry,start}=externalRunning;
+      return {title:catalog.snapshot().organization.titles[id]??entry.name,start,source:storeNames[entry.store],target:id,cover:''};
+    }
     if (!playing) return;
     const { appId, start } = playing;
     const snapshot = catalog.snapshot();
@@ -840,10 +1597,11 @@ async function start() {
     return { title, start, source: 'Steam', target: appId, dir: installed.get(appId),
       cover: 'gameimg://steam/' + appId + '/capsule' + (art ? '?art=' + art : '') };
   }
-  const menu = overlay = new Overlay(main, rendererURL + '#overlay', currentGame,
+  // Em modo seguro o painel interno ainda abre, mas nenhuma janela de sobreposição é criada.
+  const menu = overlay = safeMode ? undefined : new Overlay(main, rendererURL + '#overlay', currentGame,
     (target, display) => void captures.capture(target, display), !!captureDir, () => catalog.settings.keyboardTheme);
-  handle('pause:command', (_, action, token) => menu.command(action, token));
-  const pads = captureDir ? undefined : xinput();
+  handle('pause:command', (_, action, token) => menu?.command(action, token));
+  const pads = captureDir || safeMode ? undefined : xinput();
   let vibrating: number | undefined;
   let stopVibration: NodeJS.Timeout | undefined;
   function resetVibration(){
@@ -884,13 +1642,13 @@ async function start() {
   const sensors = new QuickPanelService({
     game:currentGame, battery:pcBattery,
     pads:()=>pads?.read().map(p=>({player:p.player,...pads.battery(p.player)})) ?? [],
-    storage:()=>({ roots:[...steamLibraries,...Object.values(catalog.retro.systems).flatMap(s=>s.dirs)],
+    storage:()=>({ roots:diskRoots(),
       captures:captures.base(), saves:path.join(app.getPath('userData'),'retro-saves') }),
   });
   // Capturas usam métricas rotuladas de demonstração e nunca consultam rede ou discos.
   const demoMetrics = () => ({game:currentGame(),cpu:24,ram:58,battery:{percent:76,charging:false},
     pads:[{player:1,type:2,level:3}],network:{kind:'Wi-Fi',online:true,ms:22},
-    disks:[{label:'D:',total:1000000000000,free:181000000000}],
+    disks:[{label:'C:',total:512000000000,free:42500000000},{label:'D:',total:2000000000000,free:725000000000}],
     folders:{captures:21000000,saves:8700000}});
   const subscribers = new Set<Electron.WebContents>();
   const watched = new WeakSet<Electron.WebContents>();
@@ -904,6 +1662,7 @@ async function start() {
   let hudTimer: NodeJS.Timeout | undefined;
   closeHud = () => hudWindow?.destroy();
   toggleHud = () => {
+    if (!menu) return;
     if (hudWindow) { closeHud?.(); return; }
     if (!currentGame()) return;
     const display = screen.getDisplayMatching(menu.window?.getBounds() ?? main.getBounds());
@@ -937,10 +1696,10 @@ async function start() {
   handle('quick:hudState',()=>captureDir?demoMetrics():currentGame()?sensors.basic():undefined);
   handle('quick:command', async (event, action) => {
     const owner = event.sender;
-    const external = owner === menu.window?.webContents;
+    const external = !!menu && owner === menu.window?.webContents;
     const state = () => ({ settings:catalog.settings, hud:!!hudWindow });
     if (action === 'open') {
-      if (external && (!menu.quick || menu.mode)) return {};
+      if (external && (!menu?.quick || menu.mode)) return {};
       if (!subscribers.has(owner)) {
         subscribers.add(owner);
         if (!watched.has(owner)) {
@@ -955,7 +1714,7 @@ async function start() {
     if (action === 'close') { unwatch(owner); return {}; }
     if (!subscribers.has(owner)) return {};
     if (action === 'read') return {...state(),metrics:captureDir?demoMetrics():sensors.snapshot()};
-    if (action === 'hud') { toggleHud?.(); return state(); }
+    if (action === 'hud') { if (!menu) return { error: 'Indisponível no modo seguro.' }; toggleHud?.(); return state(); }
     if (action === 'dnd') {
       await catalog.saveSettings({doNotDisturb:!catalog.settings.doNotDisturb});
       main.webContents.send('quick:settings',catalog.settings);
@@ -964,17 +1723,18 @@ async function start() {
     if (captureDir) return {};
     if (action === 'lower' || action === 'raise' || action === 'mute') return volume(action) ? {} : { error:'Volume indisponível.' };
     if (action === 'home' || action === 'settings') {
-      if (external) menu.dismiss(action);
+      if (external) menu?.dismiss(action);
       else main.webContents.send('pause:route',action);
       return {};
     }
     if (action === 'capture') {
-      if (external) return menu.command('capture');
+      if (external) return menu?.command('capture');
       const game=currentGame();
       if (game) setTimeout(()=>{if(currentGame()?.start===game.start)void captures.capture(game.target);},220);
       return {};
     }
     if (action === 'keyboard' || action === 'mouse') {
+      if (!menu) return { error: 'Indisponível no modo seguro.' };
       if (!external) menu.toggle();
       const reply = await menu.command(action);
       if (reply.error && !external) menu.dismiss();
@@ -983,12 +1743,12 @@ async function start() {
     return {};
   });
   const quickToggle = () => {
-    if (main.isDestroyed() || menu.mode) return;
+    if (!menu || main.isDestroyed() || menu.mode) return;
     if (menu.window) menu.window.webContents.send('quick:toggle');
     else if (main.isFocused()) main.webContents.send('quick:toggle');
     else menu.toggle('quick');
   };
-  if (!captureDir) {
+  if (!captureDir && menu) {
     const toggle = () => { if (!main.isDestroyed()) menu.toggle(); };
     try { globalShortcut.register(shortcut, toggle); globalShortcut.register('Control+Shift+End',quickToggle); } catch { /* atalho ocupado */ }
     if (pads) {
@@ -1023,10 +1783,10 @@ async function start() {
   main.once('closed', () => {
     input?.stop();
     resetVibration();
-    menu.dismiss('quit');
+    menu?.dismiss('quit');
     closeHud?.();
     sensors.close();
-    if (!captureDir) { globalShortcut.unregister(shortcut); globalShortcut.unregister('Control+Shift+End'); }
+    if (!captureDir && menu) { globalShortcut.unregister(shortcut); globalShortcut.unregister('Control+Shift+End'); }
   });
 }
 
@@ -1036,18 +1796,23 @@ if (app.requestSingleInstanceLock()) {
     win?.show();
     win?.focus();
   });
-  void start();
+  void start().catch(async () => {
+    await logs.write('Falha ao iniciar o launcher.');
+    app.exit(1);
+  });
 } else {
   app.quit();
 }
 
 let flushed = false;
 app.on('before-quit', (event) => {
+  systemService?.release();
   if (!catalog || flushed) return;
   event.preventDefault();
   // Se o launcher fechar antes do jogo, registrar apenas o intervalo observado.
   void finishSession(true);
-  void catalog.flush().then(() => {
+  void finishExternal(true);
+  void Promise.all([catalog.flush(), logs.write('Launcher encerrado.')]).then(() => {
     flushed = true;
     app.quit();
   });
@@ -1124,6 +1889,15 @@ async function seedRetro() {
   await fs.mkdir(photos, { recursive: true });
   await fs.writeFile(path.join(photos, '2026-12-18_19-10-00.png'), sample(480, 270, 110));
   await catalog.saveRetroSystem('n64', { dirs: [n64], recursive: false, emulator: null, alt: null });
+  // Gerações fictícias só no perfil descartável, para conferir a retenção na tela.
+  if(process.env.CAPTURE_STEPS?.includes('storage-')){
+    for(const [i,reason] of ['automatic','automatic','manual'].entries()){
+      const at=1766000000000+i*1000,game='r123456789abc';
+      const folder=path.join(app.getPath('userData'),'retro-saves',game,at+'-abcd1234');
+      await fs.mkdir(folder,{recursive:true});
+      await fs.writeFile(path.join(folder,'manifest.json'),JSON.stringify({version:1,game,at,reason,files:[]}));
+    }
+  }
   // ROMs falsas (só nomes inventados) para a estante aparecer nas capturas; capas = cores geradas pelo Museu.
   const roms: [string, string[]][] = [
     [gba, ['Lenda do Vale (Brazil).gba', 'Corrida Neon.gba', 'Robôs em Fuga (USA).gba', 'Ilha das Lanternas.gba']],

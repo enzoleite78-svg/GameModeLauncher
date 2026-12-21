@@ -1,4 +1,6 @@
+import { storeNames } from '../../shared/stores';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { DiskWarning } from './Storage';
 import { sectionNames, type HomeSection, type SectionId } from '../../shared/preferences';
 import { useUserData } from '../lib/store';
 import type { Game } from '../../shared/types';
@@ -29,7 +31,7 @@ export function Home({
   openFolder: (id: string) => void;
   games: Game[];
   sections: HomeSection[];
-  runningId: number;
+  runningId: number | string;
   launching: boolean;
   motion: boolean;
   onOpen: (g: Game) => void;
@@ -81,6 +83,7 @@ export function Home({
   if (!hero) {
     return (
       <div className="screen home empty-state">
+        <DiskWarning games={games.length}/>
         {pins}
         <h1>Nenhum jogo encontrado</h1>
         <p>Confira os jogos ocultos na Biblioteca ou instale um jogo pela Steam.</p>
@@ -88,7 +91,7 @@ export function Home({
     );
   }
 
-  const isRunning = runningId === hero.appId;
+  const isRunning = runningId === (hero.source==='steam'?hero.appId:hero.id);
   const allGames = (
     <div className="card-slot">
       <button className="card card-all" data-nav data-nav-group="home-main" data-nav-key="home-all"
@@ -111,6 +114,7 @@ export function Home({
     <div className={'screen home' + (idle ? ' home-idle' : '')}>
       {roulette && <Roulette games={games} close={() => setRoulette(false)} open={onOpen} />}
       <Backdrop game={hero} />
+      <DiskWarning games={games.length}/>
 
       <section className="hero" key={hero.id}>
         <GameLogo game={hero} className="hero-logo" />
@@ -142,7 +146,7 @@ export function Home({
             <strong>{playtime(hero)}</strong>
           </div>
           <span className="store-badge">
-            <SteamIcon /> STEAM
+            {hero.source==='steam'&&<SteamIcon />} {storeNames[hero.source]}
           </span>
         </div>
         <div className="hero-chips">
@@ -169,7 +173,7 @@ export function Home({
                     setFocused({ id: g.id });
                   }}
                   onOpen={() => onOpen(g)}
-                  badge={runningId === g.appId ? <span className="card-live">● Jogando</span> : undefined}
+                  badge={runningId === (g.source==='steam'?g.appId:g.id) ? <span className="card-live">● Jogando</span> : undefined}
                 />
               ))}
               {index === 0 && allGames}

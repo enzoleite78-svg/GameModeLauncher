@@ -8,11 +8,14 @@ import { defaultSections, validSections, type HomeSection } from '../shared/pref
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
+import { validModApp, type ModApp } from '../shared/backup';
 import { isUserData } from '../shared/userData';
 import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
   gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions, type ArtKind, type ArtRef } from '../shared/retro';
 import { defaultControllers, validControllers, type Controllers } from '../shared/controllers';
 import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
+import { validRestoreArea, type RestoreArea } from '../shared/maintenance';
+import { resetArea } from './maintenance';
 
 const AVATAR_FILE = /^avatar-[a-z0-9]{8}\.(png|jpg|webp|gif)$/;
 
@@ -23,7 +26,7 @@ function validPacks(value: unknown): value is SoundPack[] {
     new Set(value.map(p => p.id)).size === value.length;
 }
 
-interface Catalog {
+export interface Catalog {
   version: 1;
   organization?: Organization;
   collections?: Collections;
@@ -36,6 +39,7 @@ interface Catalog {
   settings?: Partial<Settings>;
   prefsMigrated?: boolean;
   capturesDir?: string;
+  modApps?: Partial<Record<ModApp,string>>;
   customAvatar?: string;
   soundPacks?: SoundPack[];
   /** Modo Retrô (v0.5): consoles, emuladores, jogos e uso. Ver src/shared/retro.ts. */
@@ -63,9 +67,13 @@ function validLibrary(lib: SavedLibrary) {
     (lib.profile === null || (typeof lib.profile?.name === 'string' && typeof lib.profile.hasAvatar === 'boolean'));
 }
 
-async function read(file: string): Promise<Catalog | null> {
-  try {
-    const data = JSON.parse(await fs.readFile(file, 'utf8'));
+function validMods(value:unknown) {
+  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([id,file])=>
+    validModApp(id)&&typeof file==='string'&&file.length<=1024&&path.isAbsolute(file)&&/\.exe$/i.test(file));
+}
+
+export function validateCatalog(raw:unknown):Catalog {
+    const data=raw as Catalog;
     if (data?.version !== 1 || (data.homeMotion !== undefined && typeof data.homeMotion !== 'boolean') ||
         (data.backlogs !== undefined && !validBacklogs(data.backlogs)) ||
         (data.selections !== undefined && !validSelections(data.selections)) ||
@@ -83,8 +91,13 @@ async function read(file: string): Promise<Catalog | null> {
         (data.retro !== undefined && !validRetro(data.retro)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
+    if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
     return data;
-  } catch (err) {
+}
+
+async function read(file:string):Promise<Catalog|null>{
+  try{return validateCatalog(JSON.parse(await fs.readFile(file,'utf8')));}
+  catch(err){
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
   }
@@ -96,6 +109,7 @@ export class CatalogStore {
   private pending = Promise.resolve();
   private readOnly = false;
   private backup = false;
+  private revision=0;
 
   constructor(dir: string) {
     this.file = path.join(dir, 'catalog.json');
@@ -113,6 +127,35 @@ export class CatalogStore {
       this.readOnly = true;
       this.data = await read(this.file + '.bak').catch(() => null) ?? this.data;
     }
+  }
+
+  // A projeção portátil é montada no processo principal a partir da lista de campos permitidos.
+  backupState() { return structuredClone(this.data); }
+  backupRevision() { return this.revision; }
+  get modApps() { return this.data.modApps??{}; }
+
+  saveModApp(id:ModApp, file?:string) {
+    if(!validModApp(id)||file!==undefined&&!validMods({[id]:file}))throw new Error('Aplicativo inválido.');
+    return this.update(current=>{
+      const modApps={...current.modApps};
+      if(file)modApps[id]=file;
+      else delete modApps[id];
+      return {...current,modApps};
+    });
+  }
+
+  restorePortable(newData:Catalog, revision:number, manuals:Record<string,string>) {
+    return this.update(current=>{
+      if(revision!==this.revision)throw new Error('Os dados atuais mudaram. Revise a importação novamente.');
+      const local=current.retro??emptyRetro();
+      const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
+        // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
+        games:local.games,ignored:local.ignored,profiles:local.profiles,manuals:{...local.manuals,...manuals}} : current.retro;
+      return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,
+        encryptedSteamKey:current.encryptedSteamKey,encryptedGridKey:current.encryptedGridKey,
+        encryptedScreenCredentials:current.encryptedScreenCredentials,encryptedRaCredentials:current.encryptedRaCredentials,
+        migrated:true,prefsMigrated:true});
+    });
   }
 
   snapshot(): CatalogSnapshot {
@@ -445,19 +488,27 @@ export class CatalogStore {
     });
   }
 
-  backlog(appId: number): Backlog {
+  backlog(appId: number | string): Backlog {
     return this.data.backlogs?.[gameId(appId)] ?? emptyBacklog();
   }
 
-  playerBacklog(appId: number, player: string | null): Backlog {
+  playerBacklog(appId: number | string, player: string | null): Backlog {
     const data = this.backlog(appId);
-    return { ...data, sessions: player ? data.sessions.filter(s => s.steamId64 === player) : [] };
+    return { ...data, sessions: typeof appId === 'string' ? data.sessions.filter(s => !s.steamId64) : player ? data.sessions.filter(s => s.steamId64 === player) : [] };
+  }
+
+  // Os dados pessoais locais de Epic/GOG não dependem da conta Steam.
+  statisticsSessions(player:string|null) {
+    return Object.entries(this.data.backlogs??{}).map(([id,backlog])=>[
+      id,backlog.sessions.filter(s=>id.startsWith('steam:')?!!player&&s.steamId64===player:!s.steamId64),
+    ] as const);
   }
 
   /** Últimos jogos da conta pelo histórico de sessões do launcher. */
   recentSessions(player: string | null, limit = 6) {
     if (!player) return [];
     return Object.entries(this.data.backlogs ?? {}).flatMap(([id, b]) => {
+      if (!id.startsWith('steam:')) return [];
       const mine = b.sessions.filter(s => s.steamId64 === player);
       if (!mine.length) return [];
       return [{ appId: Number(id.slice(6)), lastEnd: Math.max(...mine.map(s => s.end)),
@@ -465,27 +516,27 @@ export class CatalogStore {
     }).sort((a, b) => b.lastEnd - a.lastEnd).slice(0, limit);
   }
 
-  guide(appId: number, index: number) {
+  guide(appId: number | string, index: number) {
     const url = Number.isInteger(index) && index >= 0 && guideURL(this.backlog(appId).guides[index]?.url);
     if (!url) throw new Error('Guia inválido.');
     return url;
   }
 
-  private updateBacklog(appId: number, change: (previous: Backlog) => Backlog) {
+  private updateBacklog(appId: number | string, change: (previous: Backlog) => Backlog) {
     const id = gameId(appId);
     return this.update(current => ({
       ...current, backlogs: { ...current.backlogs, [id]: change(current.backlogs?.[id] ?? emptyBacklog()) },
     }));
   }
 
-  saveJournal(appId: number, data: Journal) {
+  saveJournal(appId: number | string, data: Journal) {
     if (!validJournal(data)) throw new Error('Dados do jogo inválidos.');
     const { rating, checkpoint, objectives } = data;
     const guides = data.guides.map(({ title, url }) => ({ title: title.trim(), url: guideURL(url)! }));
     return this.updateBacklog(appId, ({ sessions }) => ({ rating, checkpoint, objectives, guides, sessions }));
   }
 
-  recordSession(appId: number, session: PlaySession) {
+  recordSession(appId: number | string, session: PlaySession) {
     if (!validSession(session)) throw new Error('Sessão inválida.');
     return this.updateBacklog(appId, previous => ({ ...previous, sessions: [session, ...previous.sessions] }));
   }
@@ -515,11 +566,22 @@ export class CatalogStore {
     return this.pending;
   }
 
+  restoreDefaults(area: RestoreArea, backup: (previous: unknown) => Promise<void>) {
+    if (!validRestoreArea(area)) throw new Error('Área inválida.');
+    // A cópia e a alteração usam a mesma revisão dentro da fila do catálogo.
+    return this.update(async current => {
+      const { next, previous } = resetArea(current, area);
+      validateCatalog(next);
+      await backup(previous);
+      return next;
+    });
+  }
+
   // Aplicar cada alteração à última versão confirmada, inclusive durante o scan.
-  private update(change: (current: Catalog) => Catalog) {
+  private update(change: (current: Catalog) => Catalog | Promise<Catalog>) {
     const write = this.pending.then(async () => {
       if (this.readOnly) throw new Error('Catálogo somente leitura');
-      const next = change(this.data);
+      const next = await change(this.data);
       if (next === this.data) return;
       const tmp = this.file + '.tmp';
       await fs.writeFile(tmp, JSON.stringify(next), { flush: true });
@@ -527,6 +589,7 @@ export class CatalogStore {
       await fs.rename(tmp, this.file);
       this.backup = true;
       this.data = next;
+      this.revision++;
     });
     this.pending = write.catch(() => {});
     return write;

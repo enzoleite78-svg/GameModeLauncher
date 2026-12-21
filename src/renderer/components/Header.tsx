@@ -44,6 +44,7 @@ export function Header({
   avatar,
   onSettings,
   onProfile,
+  onNews,
   profile,
   mode,
   tab,
@@ -54,6 +55,7 @@ export function Header({
   avatar: Avatar;
   onSettings: () => void;
   onProfile: () => void;
+  onNews: () => void;
   profile: Profile | null;
   mode: Mode;
   tab: Tab | null;
@@ -89,7 +91,7 @@ export function Header({
               data-nav
               data-nav-group="topnav"
               data-nav-key={`mode-${m}`}
-              data-nav-right={m === 'pc' ? 'mode-retro' : mode === 'pc' ? 'tab-home' : 'tab-settings'}
+              data-nav-right={m === 'pc' ? 'mode-retro' : mode === 'pc' ? 'tab-home' : 'tab-news'}
               className={mode === m ? 'active' : ''}
               onClick={() => onMode(m)}
               onMouseEnter={hoverFocus}
@@ -113,7 +115,7 @@ export function Header({
                 data-nav
                 data-nav-group="topnav"
                 data-nav-key={`tab-${t}`}
-                data-nav-right={t === 'home' ? 'tab-library' : t === 'library' ? 'tab-details' : 'tab-settings'}
+                data-nav-right={t === 'home' ? 'tab-library' : t === 'library' ? 'tab-details' : 'tab-news'}
                 className={`tab${tab === t ? ' active' : ''}`}
                 onClick={() => onTab(t)}
                 onMouseEnter={hoverFocus}
@@ -136,8 +138,15 @@ export function Header({
             </svg>
           </span>
         )}
+        <button className="settings-link" data-nav data-nav-key="tab-news" data-nav-group="topnav"
+          data-nav-left={mode==='pc'?'tab-details':'mode-retro'} data-nav-right="tab-settings"
+          aria-label="Notificações" title="Notificações" onClick={onNews} onMouseEnter={hoverFocus}>
+          <svg width="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
+            <path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3Zm5 3a2 2 0 0 0 4 0" />
+          </svg>
+        </button>
         <button className="settings-link" data-nav data-nav-key="tab-settings" data-nav-group="topnav"
-          data-nav-left={mode === 'pc' ? 'tab-details' : 'mode-retro'}
+          data-nav-left="tab-news"
           aria-label="Configurações" title="Configurações" onClick={onSettings} onMouseEnter={hoverFocus}>
           <svg width="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <circle cx="12" cy="12" r="7.5" strokeWidth="4" strokeDasharray="3.2 2.69" />

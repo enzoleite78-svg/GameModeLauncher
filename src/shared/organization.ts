@@ -24,7 +24,9 @@ export interface Organization {
 export const defaults: Organization = { hidden: [], titles: {}, franchises: [], layout: 'vertical', filters: {} };
 
 const record = (x: unknown) => !!x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype;
-const gameId = (id: unknown) => typeof id === 'string' && /^steam:[1-9]\d*$/.test(id);
+import { pcId } from './stores';
+
+const gameId = (id: unknown) => pcId(id);
 const ids = (value: string[]) => Array.isArray(value) && new Set(value).size === value.length && [...value].every(gameId);
 const name = (s: unknown, max: number) => typeof s === 'string' && !!s.trim() && s === s.trim() && s.length <= max;
 const uuid = '[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}';

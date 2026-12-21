@@ -1,5 +1,7 @@
 import type { Game } from './types';
 
+import { pcId } from './stores';
+
 export interface Collection {
   id: string;
   name: string;
@@ -31,7 +33,7 @@ export function validCollections(data: Collections) {
         typeof f.color !== 'string' || !/^#[a-f0-9]{6}$/i.test(f.color) ||
         !Number.isInteger(f.opacity) || f.opacity < 0 || f.opacity > 100 ||
         !Array.isArray(f.gameIds) || new Set(f.gameIds).size !== f.gameIds.length ||
-        !f.gameIds.every(id => typeof id === 'string' && /^steam:[1-9]\d*$/.test(id))) return false;
+        !f.gameIds.every(id => pcId(id))) return false;
     ids.add(f.id);
   }
   return data.pinned.every(id => ids.has(id)) && new Set(data.pinned).size === data.pinned.length;

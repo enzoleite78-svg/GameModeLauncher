@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react';
+import { ModButtons } from '../components/BackupControls';
 import { joinArgs, META_FIELDS, systemById, type MetaField, type RetroGame } from '../../shared/retro';
 import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from '../components/Modal';
@@ -83,6 +84,7 @@ export function RetroGamePage({ game, state, summary, close }: {
         <div><p>{systemById(game.system)?.name}</p><h1>{title}</h1></div>
         <button className="btn-ghost" {...nav('rg-back')} onClick={close}>Voltar à estante</button>
       </header>
+      <ModButtons scope="retro"/>
       <nav className="rg-tabs" aria-label="Seções do jogo">
         {tabs.map((name, i) => <button key={name} {...nav('rg-tab-' + i)} aria-current={tab === name ? 'page' : undefined}
           onClick={() => { setTab(name); setError(''); }}>{name}</button>)}

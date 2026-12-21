@@ -1,3 +1,4 @@
+import { storeNames } from '../../shared/stores';
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Artwork } from '../../shared/artwork';
 import { PersonalPanel } from '../components/PersonalPanel';
@@ -14,6 +15,7 @@ import { DEFAULT_GLOW, extractColor, getColor, invalidateColor } from '../lib/co
 import { img, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
 import { catalogReadOnly, PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
+import { ModButtons } from '../components/BackupControls';
 import { PlayIcon, SteamIcon } from './Home';
 
 export function GamePage({
@@ -26,7 +28,7 @@ export function GamePage({
   onToast,
 }: {
   game: Game;
-  runningId: number;
+  runningId: number | string;
   onPlay: (g: Game) => void;
   onSettings: () => void;
   onArtwork: (art: Artwork) => void;
@@ -41,7 +43,9 @@ export function GamePage({
   const fav = user.favorites.includes(game.id);
   const progress = user.progress[game.id];
   const [glow, setGlow] = useState(getColor(game.id) ?? DEFAULT_GLOW);
-  const isRunning = runningId === game.appId;
+  const steam=game.source==='steam';
+  const identity=steam?game.appId:game.id;
+  const isRunning = runningId === identity;
 
   useLayoutEffect(() => {
     enterScreen(`game:${game.id}`, 'game-play');
@@ -61,10 +65,10 @@ export function GamePage({
         <div className="gp-info">
           <GameLogo game={game} className="gp-logo" />
           <div className="gp-meta">
-            <button className="art-link" data-nav disabled={catalogReadOnly} data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play"
-              onClick={() => setPicking(true)} onMouseEnter={hoverFocus}>Personalizar arte</button>
+            {steam&&<button className="art-link" data-nav disabled={catalogReadOnly} data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play"
+              onClick={() => setPicking(true)} onMouseEnter={hoverFocus}>Personalizar arte</button>}
             <span className="store-badge small">
-              <SteamIcon /> Steam
+              {steam&&<SteamIcon />} {storeNames[game.source]}
             </span>
             <span>{game.installed ? 'Instalado' : 'Não instalado'}</span>
             {data.hidden.includes(game.id) && <span>Oculto</span>}
@@ -101,7 +105,7 @@ export function GamePage({
               onMouseEnter={hoverFocus} onClick={() => setChoosing(true)}>Coleções</button>
             <button className="btn-ghost" data-nav data-nav-group="gp-actions" disabled={catalogReadOnly} data-nav-key="game-organize"
               onClick={() => setEditing(true)} onMouseEnter={hoverFocus}>Organizar</button>
-            <button
+            {steam&&<button
               className="btn-ghost"
               data-nav
               data-nav-group="gp-actions"
@@ -112,9 +116,10 @@ export function GamePage({
               onMouseEnter={hoverFocus}
             >
               <SteamIcon /> Abrir na Steam
-            </button>
+            </button>}
           </div>
 
+          <ModButtons scope="game"/>
           <div className="gp-stats">
             <Stat label="Tempo jogado" value={playtime(game)} />
             <Stat label="Última sessão" value={lastPlayed(game)} />
@@ -123,16 +128,16 @@ export function GamePage({
           </div>
         </div>
 
-        {!isRunning && <Trailer game={game} />}
+        {steam && !isRunning && <Trailer game={game} />}
         <div className="gp-cover">
-          <img
+          {!steam ? <div className="gp-store-cover"><span>{storeNames[game.source]}</span><strong>{game.name}</strong></div> : <img
             key={img(game, 'capsule')}
             src={img(game, 'capsule')}
             crossOrigin="anonymous"
             draggable={false}
             onLoad={(e) => setGlow(extractColor(game.id, e.currentTarget))}
             onError={(e) => (e.currentTarget.style.visibility = 'hidden')}
-          />
+          />}
         </div>
       </section>
 
@@ -155,9 +160,9 @@ export function GamePage({
             ))}
           </div>
         </div>
-        <PersonalPanel key={game.id} appId={game.appId} />
-        <Achievements id={game.appId} onSettings={onSettings} />
-        <Gallery appId={game.appId} onToast={onToast} />
+        <PersonalPanel key={game.id} appId={identity} />
+        {steam&&<Achievements id={game.appId} onSettings={onSettings} />}
+        <Gallery appId={identity} onToast={onToast} />
       </section>
     </div>
   );

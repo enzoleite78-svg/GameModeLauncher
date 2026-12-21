@@ -1,0 +1,24 @@
+/* Mantém o aviso fora das ações da Home e os totais alinhados nas duas orientações. */
+.disk-warning{position:absolute;z-index:2;top:16%;right:5%;max-width:50%;padding:.6rem 1rem;border-radius:.7rem;background:#272015ed;color:#ffcf86;pointer-events:none}
+.storage header h1{margin-right:auto}
+.storage header .system-row{width:auto;margin-left:.65rem}
+.storage nav{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem;margin:.7rem 0 1.1rem}
+.storage nav button{justify-content:center}
+.storage .system-row[aria-pressed=true]{background:#204454;color:#9deaff}
+.storage .system-row b{flex:none}
+.storage .system-card{padding:1.15rem;margin-bottom:.65rem}
+.storage .disk{margin:1rem 0 1.4rem}
+.storage .disk:focus,.storage .system-card:focus{outline:2px solid var(--accent);outline-offset:.25rem}
+.storage progress{display:block;width:100%;height:1rem;accent-color:#70e7ff;margin:.35rem 0}
+.storage [data-low=true] strong{color:#ffce85}
+.storage [data-low=true] progress{accent-color:#ffce85}
+.storage-line{display:flex;justify-content:space-between;padding:.65rem}
+.storage p{color:#cbd8e5;margin:.75rem 0}
+.storage .setup-line{width:100%}
+.storage button{overflow-wrap:anywhere;scroll-margin:2rem}
+@media(orientation:portrait){
+  .storage nav{grid-template-columns:1fr 1fr}
+  .storage header{flex-wrap:wrap}
+  .storage header h1{width:100%}
+  .storage header .system-row{flex:1;justify-content:center}
+}

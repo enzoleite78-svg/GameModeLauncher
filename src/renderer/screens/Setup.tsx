@@ -7,6 +7,8 @@ import { hoverFocus, type ToastMsg } from '../components/ui';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
 import { forgetPack, sfx } from '../lib/sound';
+import { BackupControls,ModSettings } from '../components/BackupControls';
+import { UpdateControls } from '../components/UpdateControls';
 import { initSettings, updateSettings, useSettings } from '../lib/settings';
 import { builtinPacks, detailsURL, options, type SoundPack } from '../../shared/settings';
 import { QuickPanelSettings } from '../components/QuickPanel';
@@ -19,6 +21,12 @@ export type Panel = keyof typeof titles;
 
 interface Props {
   restoreControlFocus?:()=>boolean;
+  restoreSystemFocus?:()=>boolean;
+  openStorage:()=>void;
+  openMaintenance:()=>void;
+  restoreMaintenanceFocus?:()=>boolean;
+  restoreStorageFocus?:()=>boolean;
+  restoreWirelessFocus?:()=>boolean;
   motion: boolean;
   changeMotion: (enabled: boolean) => void;
   sections: HomeSection[];
@@ -131,7 +139,7 @@ function Preferences({ library, update, toast }: Pick<Props, 'library' | 'update
         Tela cheia <i />
       </button>
       <Toggle k="trailerAutoplay" label="Reproduzir trailers automaticamente" toast={toast} />
-      <button data-nav data-nav-key="rescan" data-nav-down="cache-clear" className="setup-line"
+      <button data-nav data-nav-key="rescan" data-nav-down="set-storage" className="setup-line"
         onMouseEnter={hoverFocus} onClick={scan}>
         {scanning ? 'Procurando jogos…' : 'Reescanear biblioteca'}
         <span>{library.games.length} {library.games.length === 1 ? 'jogo' : 'jogos'} ↻</span>
@@ -349,38 +357,23 @@ function CaptureFolder({ toast }: Pick<Props, 'toast'>) {
   );
 }
 
-function CacheSettings({ toast }: Pick<Props, 'toast'>) {
+function CacheSettings({ toast,openStorage }: Pick<Props, 'toast'|'openStorage'>) {
   const [bytes, setBytes] = useState<number>();
-  const [busy, setBusy] = useState(false);
   useEffect(() => {
     void window.api.imageCacheSize().then(setBytes).catch(() => toast('Falha ao medir o cache.', 'warn'));
   }, [toast]);
 
-  async function clear() {
-    if (busy) return;
-    setBusy(true);
-    try {
-      setBytes(await window.api.clearImageCache());
-      toast('Cache de imagens limpo.', 'ok');
-    } catch {
-      toast('Algumas imagens não puderam ser removidas.', 'warn');
-      setBytes(await window.api.imageCacheSize().catch(() => undefined));
-    } finally {
-      setBusy(false);
-    }
-  }
-
   const mb = (value: number) => (value / 1024 ** 2).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
   return (
-    <button className="setup-line cache-setting" data-nav data-nav-key="cache-clear"
-      onMouseEnter={hoverFocus} onClick={clear}>
-      {busy ? 'Limpando…' : 'Limpar cache de imagens'}
-      <span>{bytes === undefined ? '—' : mb(bytes)} de {mb(cacheLimit)} MB</span>
+    <button className="setup-line cache-setting" data-nav data-nav-key="set-storage"
+      onMouseEnter={hoverFocus} onClick={openStorage}>
+      Armazenamento
+      <span>Cache · {bytes === undefined ? '—' : mb(bytes)} de {mb(cacheLimit)} MB</span>
     </button>
   );
 }
 
-export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast, retroSetup, restoreControlFocus }: Props) {
+export function Setup({ motion, changeMotion, sections, changeSections, panel, go, avatar, choose, library, update, toast, retroSetup, restoreControlFocus, restoreSystemFocus, restoreWirelessFocus, openStorage, restoreStorageFocus, openMaintenance, restoreMaintenanceFocus }: Props) {
   const settings = panel === 'settings';
   const [finishing, setFinishing] = useState(false);
   const step = settings ? -1 : steps.indexOf(panel);
@@ -388,6 +381,10 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
     enterScreen(panel, settings ? 'set-sound' : panel === 'avatar' ? `pick-${avatar}` : 'continue');
     // Ao voltar de Controles, a memória do restante da configuração fica preservada.
     if (settings && restoreControlFocus?.()) focusByKey('set-controllers',false);
+    if (settings && restoreSystemFocus?.()) focusByKey('set-system',false);
+    if (settings && restoreStorageFocus?.()) focusByKey('set-storage',false);
+    if (settings && restoreWirelessFocus?.()) focusByKey('set-wireless',false);
+    if (settings && restoreMaintenanceFocus?.()) focusByKey('set-maintenance', false);
   }, [panel]);
 
   async function finish() {
@@ -411,23 +408,34 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
           </li>)}
         </ol>}
         <h1>{settings ? titles.settings : ['Escolha seu avatar', 'Conecte a Steam', 'Tudo pronto!'][step]}</h1>
+        {settings && <section aria-label="Contas" className="store-settings">
+          <h2>Contas</h2>
+          <p>Inclui na biblioteca os jogos instalados neste PC.</p>
+          <Toggle k="epicLibrary" label="Biblioteca Epic Games" toast={toast}/>
+          <Toggle k="gogLibrary" label="Biblioteca GOG" toast={toast}/>
+        </section>}
+        {settings&&<div className="backup-layout"><BackupControls/><ModSettings/></div>}
+        {settings && <UpdateControls />}
         {settings && <div className="settings-columns">
           <div>
             <h2>Geral</h2>
             <Preferences library={library} update={update} toast={toast} />
-            <CacheSettings toast={toast} />
+            <CacheSettings toast={toast} openStorage={openStorage} />
+            <button className="setup-line" data-nav data-nav-key="set-wireless" onClick={()=>window.dispatchEvent(new Event('show-wireless'))}>Wi-Fi e Bluetooth <span>›</span></button>
+            <button className="setup-line" data-nav data-nav-key="set-system" onClick={()=>window.dispatchEvent(new Event('show-system'))}>Sistema <span>›</span></button>
             <button className="setup-line" data-nav data-nav-key="set-controllers" onClick={()=>window.dispatchEvent(new Event('show-controllers'))}>Controles <span>›</span></button>
+            <button className="setup-line" data-nav data-nav-key="set-maintenance" onMouseEnter={hoverFocus} onClick={openMaintenance}>Diagnóstico e restauração <span>›</span></button>
             <h2>Aparência</h2>
             <Cycle k="keyboardTheme" label="Cor do teclado" values={options.keyboardTheme} names={Object.fromEntries(options.keyboardTheme.map(t=>[t,t]))} toast={toast}/>
             <CaptureFolder toast={toast} />
-            <p className="guide-tip">Se o botão Guide abrir a Steam, use Ctrl+Shift+Home ou desative o Guide no Steam Input.</p>
+            {!window.api.safeMode && <p className="guide-tip">Se o botão Guide abrir a Steam, use Ctrl+Shift+Home ou desative o Guide no Steam Input.</p>}
             {retroSetup && <button data-nav data-nav-key="set-retro" className="setup-line" onMouseEnter={hoverFocus} onClick={retroSetup}>
               Consoles, Emuladores e Jogos <span>Retrô ›</span></button>}
           </div>
           <QuickPanelSettings toast={toast}/>
           <Accessibility toast={toast} />
           <ScreenCare toast={toast} />
-          <Audio toast={toast} />
+          {!window.api.safeMode && <Audio toast={toast} />}
           <HomePreferences motion={motion} changeMotion={changeMotion} sections={sections} changeSections={changeSections} toast={toast} />
           <div className="settings-avatar">
             <h2>Avatar</h2>

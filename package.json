@@ -1,6 +1,8 @@
 {
   "name": "launcher",
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "repository": "https://github.com/enzoleite78-svg/GameModeLauncher",
+  "build": { "productName": "GameModeLauncher" },
   "description": "Launcher de jogos Big Picture para PC e Retro",
   "main": "dist/main/index.cjs",
   "scripts": {
@@ -8,11 +10,13 @@
     "dev:full": "node scripts/dev.mjs",
     "build": "node scripts/build.mjs",
     "start": "node scripts/build.mjs && electron .",
-    "capture": "node scripts/dev.mjs --windowed --capture=.captures"
+    "capture": "node scripts/dev.mjs --windowed --capture=.captures",
+    "dist": "npm run build && node scripts/distribution.mjs"
   },
   "license": "GPL-3.0-or-later",
   "type": "commonjs",
   "dependencies": {
+    "electron-updater": "6.8.11",
     "koffi": "3.5.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -23,6 +27,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.1",
+    "electron-builder": "26.18.0",
     "esbuild": "^0.28.2",
     "typescript": "^7.1.2",
     "vite": "^8.4.4"
@@ -31,5 +36,6 @@
     "esbuild@0.28.2": true,
     "koffi@3.5.1": true
   },
+  "overrides": { "electron-updater": { "semver": "7.8.6" } },
   "private": true
 }

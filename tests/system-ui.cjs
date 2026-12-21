@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict');
+require('./electron-ui.cjs')(__filename,async({js,click,key,pad,wait})=>{
+  await js("window.__debug.go('settings')");await wait(250);
+  await click('set-system');
+  assert.equal(await key(),'system-back');
+  await click('system-shutdown');
+  assert.equal(await key(),'system-cancel');
+  assert.match(await js("document.querySelector('.system-confirm h2').textContent"),/Desligar ao sair/);
+  await pad(1);await wait(180);
+  assert.equal(await key(),'system-shutdown');
+  assert.equal(await js("document.querySelector('.system-confirm').open"),false);
+  await click('system-desktop');
+  assert.equal(await key(),'system-cancel');
+  await click('system-cancel');
+  await pad(1);await wait(180);
+  assert.equal(await key(),'set-system');
+  await js("window.__debug.go('quick-panel')");await wait(350);
+  assert.ok(await js("!!document.querySelector('.quick-drawer [data-system-group=power]')"));
+  await click('system-exit');
+  assert.equal(await key(),'system-cancel');
+  await pad(1);await wait(200);
+  assert.ok(await js("document.querySelector('.quick-drawer').open"));
+  await pad(1);await wait(250);
+  assert.ok(!await js("document.querySelector('.quick-drawer')"));
+});

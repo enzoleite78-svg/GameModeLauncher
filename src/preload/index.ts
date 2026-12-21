@@ -8,8 +8,18 @@ function subscribe<T>(channel: string, cb: (value: T) => void) {
   return () => ipcRenderer.removeListener(channel, listener);
 }
 const api: LauncherApi = {
+  // A configuração vem da janela criada pelo main e vale apenas para esta execução.
+  safeMode: process.argv.includes('--launcher-safe-session'),
+  diagnosticSummary: () => ipcRenderer.invoke('diagnostic:summary'),
+  diagnosticExport: () => ipcRenderer.invoke('diagnostic:export'),
+  defaultsPrepare: area => ipcRenderer.invoke('defaults:prepare', area),
+  defaultsCancel: () => ipcRenderer.invoke('defaults:cancel'),
+  defaultsConfirm: token => ipcRenderer.invoke('defaults:confirm', token),
   pause: (action, token) => ipcRenderer.invoke('pause:command', action, token),
   quick: command => ipcRenderer.invoke('quick:command',command),
+  wireless:(action,value,secret)=>ipcRenderer.invoke('wireless:command',action,value,secret),
+  system:(action,value)=>ipcRenderer.invoke('system:command',action,value),
+  onSystemNotice:cb=>subscribe('system:notice',cb),
   controllers:()=>ipcRenderer.invoke('controllers:get'),
   saveControllers:value=>ipcRenderer.invoke('controllers:save',value),
   onControllers:cb=>subscribe('controllers:changed',cb),
@@ -129,6 +139,20 @@ const api: LauncherApi = {
   },
   importAvatar: () => ipcRenderer.invoke('avatar:import'),
   saveAvatar: avatar => ipcRenderer.invoke('avatar:save', avatar),
+  steamFriends: () => ipcRenderer.invoke('profile:friends'),
+  steamNews: () => ipcRenderer.invoke('news:list'),
+  openSteamNews: id => ipcRenderer.invoke('news:open',id),
+  backupExport: include => ipcRenderer.invoke('backup:export',include),
+  updateState: () => ipcRenderer.invoke('updates:state'),
+  updateCommand: action => ipcRenderer.invoke('updates:command', action),
+  backupReview: () => ipcRenderer.invoke('backup:review'),
+  backupConfirm: token => ipcRenderer.invoke('backup:confirm',token),
+  backupCancel: () => ipcRenderer.invoke('backup:cancel'),
+  modStatus: () => ipcRenderer.invoke('mods:status'),
+  chooseMod: id => ipcRenderer.invoke('mods:choose',id),
+  forgetMod: id => ipcRenderer.invoke('mods:forget',id),
+  openMod: id => ipcRenderer.invoke('mods:open',id),
+  statistics: () => ipcRenderer.invoke('statistics:read'),
   recentGames: () => ipcRenderer.invoke('profile:recent'),
   captures: id => ipcRenderer.invoke('captures:list', id),
   openCaptures: id => ipcRenderer.invoke('captures:open', id),
@@ -162,7 +186,12 @@ const api: LauncherApi = {
   saveHomeMotion: (enabled, migrate) => ipcRenderer.invoke('catalog:motion', enabled, migrate),
   saveSections: (sections) => ipcRenderer.invoke('catalog:sections', sections),
   imageCacheSize: () => ipcRenderer.invoke('images:size'),
-  clearImageCache: () => ipcRenderer.invoke('images:clear'),
+  storageDisks: () => ipcRenderer.invoke('storage:disks'),
+  storageRead: () => ipcRenderer.invoke('storage:read'),
+  storageReview: ids => ipcRenderer.invoke('storage:review',ids),
+  storageRelease: () => ipcRenderer.invoke('storage:release'),
+  storageCancel: () => ipcRenderer.invoke('storage:cancel'),
+  storageConfirm: token => ipcRenderer.invoke('storage:confirm',token),
   onGameState(cb) {
     const h = (_: unknown, s: GameState) => cb(s);
     ipcRenderer.on('game:state', h);

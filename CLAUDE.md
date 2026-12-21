@@ -17,7 +17,7 @@ Ambiente: Windows 11, Steam instalada. Repositório Git = esta pasta (`launcher/
 - **F11 é reservado** para capturas de tela.
 
 ## Stack e comandos
-Electron 45 · React 19 · TypeScript 7 (só typecheck) · Vite 8 (renderer) · esbuild (main/preload → CJS). Requer Node 22+.
+Electron 45 · React 19 · TypeScript 7 (só typecheck) · Vite 8 (renderer) · esbuild (main/preload → CJS). Requer Node.js 22.12 ou mais recente.
 
 Rode sempre dentro de `launcher/` (raiz do Git):
 ```
@@ -27,6 +27,7 @@ npm run dev:full   # tela cheia
 npm run build      # dist/
 npx tsc -p .       # typecheck
 npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,library,game,retro,move-down-right; CAPTURE_PORTRAIT=1 = 1080×1920)
+npm run dist       # NSIS por usuário e portátil em release/
 ```
 
 ## Estrutura
@@ -61,7 +62,65 @@ npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,lib
 - `src/shared/controllers.ts`, `src/main/native/input.ts` e `src/renderer/lib/input.ts` — perfis por família no campo opcional `controllers` do catálogo, remapeamento comum de ações e glyphs, prioridade de entrada, repetição e combinações Guide.
 - `src/renderer/screens/Pause.tsx`, `screens/Controllers.tsx`, `components/Keyboard.tsx` e `components/QuickPanel.tsx` — pause, testador, perfis, teclado interno/externo e painel personalizável.
 
-## Estado atual (v0.7 — concluída, validação física pendente)
+- `src/main/system.ts`, `native/display.ts` e `powerPlans.ts` — inicialização em modo console, monitores, HDR, reversão em 15 s, energia e acesso ao áudio do Windows. `src/renderer/components/SystemControls.tsx` serve às Configurações e ao painel rápido.
+- `src/main/wireless.ts`, `wifi.ts`, `bluetooth.ts` e `native/windowsText.ts` — perfis Wi-Fi por usuário, inventário Bluetooth, confirmação por janela e interpretação da saída do Windows. `WirelessControls.tsx` compartilha os controles com o painel rápido.
+- `src/main/storage.ts`, `native/drives.ts`, `src/shared/storage.ts` e `src/renderer/screens/Storage.tsx` — inventário, aviso de espaço livre, seleção e revisão por tokens. `quickPanel.ts` fornece a medição de volumes, `retroSaves.ts` valida as cópias e `imageCache.ts` serializa a limpeza com os downloads.
+- `tests/secondary-monitor.cjs` — com `UI_SECONDARY=1`, limita os testes de interface ao segundo monitor e emula o foco. As capturas continuam fora da tela.
+
+- `src/main/stores.ts` e `src/shared/stores.ts` — leitura local e opcional de Epic/GOG, IDs por loja e abertura de jogos com validação no processo principal.
+- `src/main/social.ts` e `src/renderer/components/SocialPanels.tsx` — lista de amigos da Steam e centro de notificações com consultas sob demanda e caches em memória.
+- `src/main/statistics.ts` e `src/renderer/components/Statistics.tsx` — agregação local de sessões por fuso e período, retrospectivas e leitura de conquistas já em cache.
+- `src/main/backup.ts`, `src/main/modApps.ts` e `src/renderer/components/BackupControls.tsx` — pasta portátil `.launcher-backup`, revisão de importação, cópia de segurança anterior à restauração e atalhos Game Mod Sync/Hub.
+
+- `scripts/distribution.mjs`, `src/main/portableProfile.ts`, `releases.ts`, `updateRuntime.ts` e `build/updates.nsh` — distribuição, perfil `dados`, consulta a GitHub Releases, aplicação explícita e cópia do instalador por versão.
+- `src/main/safeBoot.ts`, `native/startupButtons.ts`, `diagnosticLog.ts`, `maintenance.ts` e `src/renderer/screens/Maintenance.tsx` — modo seguro, logs rotativos redigidos, diagnóstico local e cópias das preferências por área antes de restaurar padrões.
+- `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
+
+## Estado atual (v1.0 — implementação concluída)
+
+O GameModeLauncher gera instalador por usuário e edição portátil. O atualizador da edição instalada baixa em segundo plano e pede confirmação com os jogos fechados. O portátil mantém o perfil em `dados` e abre a página da nova versão. A primeira distribuição está configurada sem assinatura de código.
+
+O modo seguro abre com `--safe` ou pela consulta inicial de Shift e LB no Windows. As Configurações reúnem diagnóstico, exportação de logs redigidos e restauração com cópia anterior. A grade virtual, a estante 3D e o ciclo de vida das telas foram exercitados em perfis sintéticos.
+
+**Validação física e de distribuição pendente**
+
+- Instalar e desinstalar em um Windows limpo com conta padrão. Conferir o aviso do SmartScreen após um download e o perfil portátil em outra unidade.
+- Publicar duas versões acessíveis para exercitar consulta, download, confirmação, reversão NSIS e aviso da edição portátil. A publicação fica a cargo do dono do projeto.
+- Testar Shift e LB físicos ao abrir. Conferir teclado, mouse, Xbox, DualSense e Switch, incluindo troca de foco, vibração, Guide disputado pelo Steam Input e uso em retrato e em dois monitores.
+- Validar abertura, rolagem e estante com bibliotecas reais, discos externos ou rede e emuladores reais. Conferir retorno ao fechar, F11, saves, manuais, BIOS e modelos próprios. Medir a estabilidade durante partidas reais em janela, sem borda e tela cheia exclusiva.
+- Conferir resolução/HDR e reversão, planos de energia, início com o Windows, saída de áudio, Wi-Fi e Bluetooth reais. Exercitar armazenamento com arquivos descartáveis.
+- Conferir Epic/GOG, integrações externas, contas opcionais, estatísticas com histórico real e backup entre computadores contendo mídias e capturas. As seções anteriores preservam os casos específicos de cada versão.
+
+## Estado anterior (v0.9 — concluída, validação física pendente)
+
+O modo PC inclui Epic Games e GOG opcionais, com leitura local. O Perfil exibe amigos da Steam e atividade. O centro de notificações reúne notícias de jogos favoritos e recentes. Estatísticas e retrospectivas combinam sessões datadas de PC e Retrô e exibem as horas acumuladas da Steam à parte.
+
+Configurações exporta e importa pastas com sufixo `.launcher-backup`. A cópia inclui catálogo portátil, configurações, avatar, sons, artes do Retrô, manuais escolhidos e capturas quando solicitadas. Chaves, ROMs, BIOS e saves ficam fora. A importação exige revisão, cria um ponto de restauração em `userData/restore-points` e reinicia o launcher. Os caminhos de instalação, emuladores, saves e executáveis de integração continuam vinculados ao computador de destino.
+
+Game Mod Sync e Game Mod Hub podem ser abertos pela página do jogo e pelo painel rápido após a seleção de um executável nas Configurações. O contrato de comunicação entre os aplicativos continua pendente.
+
+**Testes físicos pendentes da v0.9**
+
+- Abrir jogos reais pela Epic e GOG. Conferir detecção de sessões, F11 e retorno do foco.
+- Conferir presença, lista privada e notícias com uma conta Steam real, incluindo anúncios de DLC.
+- Usar controle físico e históricos extensos reais nas estatísticas e retrospectivas.
+- Exportar e importar um perfil entre computadores, incluindo manual CBZ e muitas capturas. Conferir o reinício, a cópia anterior e o remapeamento de pastas locais do Retrô.
+- Abrir Game Mod Sync e Game Mod Hub reais pelas páginas PC e Retrô e pelo painel durante uma partida.
+
+## Estado anterior (v0.8 — concluída, validação física pendente)
+
+O modo console inicia com o Windows quando ativado. Sistema e Wi-Fi e Bluetooth ficam nas Configurações e no painel rápido. Mudanças no Windows exigem confirmação inicial em Cancelar. A prévia de tela volta ao estado anterior em 15 segundos. Saída de áudio e pareamento Bluetooth usam as Configurações do Windows.
+
+A tela Armazenamento mede os discos, separa o uso por categoria, mostra capturas e backups por jogo e ordena os instalados pelo tamanho informado pela Steam. O aviso da Home e do painel rápido usa `settings.diskWarning` (10% por padrão, 0 desliga). As limpezas dessa tela usam a Lixeira e preservam backups manuais, de pré-restauração e o automático mais recente. A desinstalação é confirmada pela Steam.
+
+**Testes físicos pendentes da v0.8**
+
+- Início em novo login do Windows, retorno ao encerrar um jogo e desligamento opcional pelo menu.
+- Trocar monitor, resolução, taxa, HDR e plano de energia. Verificar a reversão real com e sem foco, inclusive em duas telas. Conferir saídas de áudio.
+- Conectar e esquecer redes de teste, conferir WPA2/WPA3, cancelamento e falhas de permissão. Validar estado e pareamento Bluetooth com dispositivos reais.
+- Usar controle físico, disco removível e unidade de rede. Conferir alerta de pouco espaço, Lixeira e recuperação com arquivos descartáveis, falha com arquivo bloqueado e confirmação de desinstalação no cliente Steam.
+
+## Estado anterior (v0.7 — concluída, validação física pendente)
 
 O launcher tem menu de pause e painel lateral sobre jogos em janela ou sem borda, HUD compacto, modo mouse, teclado virtual e perfis de controle. Os perfis aplicam zona morta, repetição, troca Xbox/Nintendo, remapeamento e vibração nas ações do launcher. O jogo continua recebendo o controle segundo suas próprias configurações.
 

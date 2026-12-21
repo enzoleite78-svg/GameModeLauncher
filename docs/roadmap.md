@@ -60,23 +60,26 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Painel lateral de acesso rápido: sensores, bateria, FPS, rede, armazenamento e ajustes (4.15).
 - Teclado virtual widescreen com presets de cores e modo mouse de resgate (4.12, 4.13).
 - Controles avançados: remapeamento, perfis, testador, zona morta, P1–P4 e vibração (4.19).
-- Validação física registrada em [CLAUDE.md](../CLAUDE.md#estado-atual-v07--concluída-validação-física-pendente).
+- Validação física registrada em [CLAUDE.md](../CLAUDE.md#estado-anterior-v07--concluída-validação-física-pendente).
 
-## v0.8 — Sistema e armazenamento (Fase 3)
+## ✅ v0.8 — Sistema e armazenamento (Fase 3) — concluída, validação física pendente
 - Modo console: iniciar com o Windows e central de Wi-Fi, Bluetooth, resolução, HDR, áudio e energia (4.18).
-- Gerenciamento de armazenamento e limpeza de cache, capturas e backups (4.21).
+- Discos, alerta configurável, jogos Steam por tamanho e limpeza pela Lixeira de cache, miniaturas, capturas e backups automáticos antigos (4.21).
+- [Testes físicos pendentes da v0.8](../CLAUDE.md#estado-anterior-v08--concluída-validação-física-pendente).
 
-## v0.9 — Ecossistema (Fase 4)
+## ✅ v0.9 — Ecossistema (Fase 4) — concluída, validação física pendente
 - Epic e GOG opcionais (4.7).
 - Amigos, atividade e notificações de updates e DLCs com filtros (4.8, 4.9).
 - Estatísticas e retrospectivas mensais e anuais (4.16).
-- Integração com Game Mod Sync (saves) e Game Mod Hub (mods) (4.20).
+- Atalhos para Game Mod Sync e Game Mod Hub. Contrato de integração pendente (4.20).
 - Backups, exportação/importação e portabilidade (4.23).
+- [Testes físicos pendentes da v0.9](../CLAUDE.md#estado-anterior-v09--concluída-validação-física-pendente).
 
-## v1.0 — Lançamento público
+## ✅ v1.0 — Implementação concluída, publicação e validação física pendentes
 - Instalador e versão portátil; releases no GitHub com auto-update e opção de reverter (4.23).
 - Modo seguro, logs sem segredos, diagnóstico e restauração de padrões (4.23).
-- Testes com bibliotecas pequenas e grandes, vários controles e monitores (6, 7).
+- Medição com bibliotecas sintéticas de 50, 2.000 e 10.000 jogos de PC e 5.000 entradas Retrô, além de ciclos de abertura e fechamento (6, 7).
+- [Validação física e de distribuição](../CLAUDE.md#estado-atual-v10--implementação-concluída).
 
 ## v1.x — Extensibilidade (Fase 6)
 - API e gerenciador de extensões: temas, Sound Packs, Animation Packs, lojas e emuladores (4.23).

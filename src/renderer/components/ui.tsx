@@ -1,3 +1,4 @@
+import { storeNames } from '../../shared/stores';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { Game } from '../../shared/types';
 import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
@@ -76,7 +77,7 @@ export function Backdrop({ game, blur = false }: { game: Game | null; blur?: boo
   const counter = useRef(0);
 
   useEffect(() => {
-    if (!game) return;
+    if (!game || game.source!=='steam') { setLayers([]); return; }
     const t = setTimeout(() => {
       const id = ++counter.current;
       setLayers((ls) => [...ls.slice(-1), { id, srcs: [img(game, 'hero'), img(game, 'header')] }]);
@@ -158,7 +159,7 @@ export function GameCard({
         onMouseEnter={hoverFocus}
         aria-label={game.name}
       >
-        {!failed ? (
+        {game.source!=='steam' ? <div className="card-fallback">{cleanName(game.name)}</div> : !failed ? (
           <img
             className="card-img"
             src={img(game, wide ? 'header' : 'capsule')}
@@ -175,6 +176,7 @@ export function GameCard({
             <span>{cleanName(game.name)}</span>
           </div>
         )}
+        {game.source!=='steam'&&<span className="card-store">{storeNames[game.source]}</span>}
         {details}
         {badge}
         {!game.installed && <span className="card-badge">Não instalado</span>}
@@ -188,7 +190,7 @@ export function GameCard({
 export function GameLogo({ game, className = '' }: { game: Game; className?: string }) {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [game.id, game.artwork?.logo]);
-  if ((game.originalName && !game.artwork?.logo) || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
+  if (game.source!=='steam'||(game.originalName && !game.artwork?.logo) || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
   return (
     <img
       key={game.id}

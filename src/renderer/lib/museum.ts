@@ -148,7 +148,11 @@ const generated = new Map<string, string>();
 function fakeCover(title: string, st: Any, seed: number) {
   const key = title + '|' + st.id;
   const hit = generated.get(key);
-  if (hit) return hit;
+  if (hit) {
+    generated.delete(key);
+    generated.set(key, hit);
+    return hit;
+  }
   const c = document.createElement('canvas');
   c.width = 512; c.height = Math.round(512 / (st.ratio || .71));
   const x = c.getContext('2d')!;
@@ -169,6 +173,8 @@ function fakeCover(title: string, st: Any, seed: number) {
   lines.slice(0, 5).forEach((l, i) => x.fillText(l, c.width / 2, c.height * .5 + i * 54));
   const url = c.toDataURL('image/jpeg', .85);
   generated.set(key, url);
+  // Só a vizinhança recente precisa ser reaproveitada quando se percorre uma estante grande.
+  if (generated.size > 128) generated.delete(generated.keys().next().value!);
   return url;
 }
 

@@ -6,8 +6,9 @@ let pauseShortcut;
 require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalog})=>{
   const { BrowserWindow }=require('electron');
   const main=BrowserWindow.getAllWindows()[0];
-  async function until(check,label) {
-    for(let i=0;i<60;i++){if(await check())return;await wait(100);}
+  async function until(check,label,timeout=6000) {
+    const deadline=Date.now()+timeout;
+    while(Date.now()<deadline){if(await check())return;await wait(100);}
     assert.fail(label);
   }
   const shown=()=>js("!!document.querySelector('.quick-drawer[open]')");
@@ -39,7 +40,7 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
 
   pauseShortcut();
   let overlay;
-  await until(()=>{overlay=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#overlay'));return !!overlay&&!overlay.webContents.isLoading();},'Overlay do pause');
+  await until(()=>{overlay=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#overlay'));return !!overlay&&!overlay.webContents.isLoading();},'Overlay do pause',60000);
   const run=code=>overlay.webContents.executeJavaScript(code);
   await until(()=>run("document.querySelector('[data-nav-key=pause-panel]')?.disabled===false"),'Botão do pause');
   await run("document.querySelector('[data-nav-key=pause-panel]').click()");

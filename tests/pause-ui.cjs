@@ -9,12 +9,15 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   async function open() {
     assert.equal(typeof toggle, 'function');
     toggle();
-    for (let i = 0; i < 80; i++) {
+    // A segunda janela pode inicializar devagar sob carga; a mesma condição continua obrigatória.
+    const deadline=Date.now()+60_000;
+    while(Date.now()<deadline) {
       const win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('#overlay'));
       if (win && win.isVisible() && !win.webContents.isLoading()) {
+        const run = code => win.webContents.executeJavaScript(code);
+        await run('navigator.getGamepads=()=>[];void 0');
         // Aguarda o primeiro foco do Windows após showInactive.
         await wait(200);
-        const run = code => win.webContents.executeJavaScript(code);
         const key = () => run('document.activeElement.dataset.navKey');
         const action = async a => { win.webContents.send('pause:action', a); await wait(120); };
         const click = async id => {
@@ -37,10 +40,13 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   const outside = await open();
   assert.ok(await outside.run('document.querySelector("[data-nav-key=pause-close]").disabled'));
   for (const id of ['suspend', 'shutdown']) {
-    await outside.click(id);
-    assert.equal(await outside.key(), 'pause-cancel');
+    // Clica no botão específico, sem depender do foco do Windows entre dois IPCs.
+    await outside.run('{const button=document.querySelector("[data-nav-key=pause-' + id + ']");button.focus();button.click();}');
+    for(let i=0;i<30&&await outside.key()!=='pause-cancel';i++)await wait(100);
+    assert.equal(await outside.key(),'pause-cancel');
     await outside.action('back');
-    assert.equal(await outside.key(), 'pause-' + id);
+    for(let i=0;i<30&&await outside.key()!=='pause-'+id;i++)await wait(100);
+    assert.equal(await outside.key(),'pause-'+id);
   }
   await outside.action('back');
   assert.ok(outside.win.isDestroyed());

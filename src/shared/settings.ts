@@ -1,9 +1,10 @@
 // Preferências da v0.4 (acessibilidade, fluidez, OLED, áudio, haptics, aba Detalhes).
 // Validadas aqui e no processo principal; a interface só aplica após a gravação confirmada.
 
-import { quickLayout, validQuickLayout, type QuickLayout } from './quickPanel';
+import { quickLayout, validQuickLayout, quickOrder, type QuickLayout } from './quickPanel';
 
 export const options = {
+  diskWarning: [0,5,10,15,20],
   quickInterval: [1,2,5],
   quickOpacity: [70,85,100],
   keyboardTheme: ['Vidro escuro','Neon','Retrô clássico','Pastel translúcido','Azul console','Roxo vapor'],
@@ -22,6 +23,11 @@ export const options = {
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
 
 export interface Settings {
+  epicLibrary: boolean;
+  gogLibrary: boolean;
+  returnAfterGame: boolean;
+  shutdownOnMenuExit: boolean;
+  diskWarning: Choice<'diskWarning'>;
   quickLayout: QuickLayout;
   quickInterval: Choice<'quickInterval'>;
   quickOpacity: Choice<'quickOpacity'>;
@@ -51,7 +57,9 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
+  epicLibrary:false, gogLibrary:false,
+  returnAfterGame:true, shutdownOnMenuExit:false,
+  diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
   keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
@@ -64,7 +72,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
+const booleans = ['epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {
@@ -104,6 +112,7 @@ export function normalizeSettings(value: unknown): Settings {
       if (Object.hasOwn(defaultSettings, key) && validValue(key, v)) (result as Record<string, unknown>)[key] = v;
     }
   }
+  result.quickLayout={...result.quickLayout,order:[...result.quickLayout.order,...quickOrder.filter(id=>!result.quickLayout.order.includes(id))]};
   return result;
 }
 

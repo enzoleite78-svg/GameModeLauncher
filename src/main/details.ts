@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Achievement, AchievementResult } from '../shared/types';
 import type { CatalogStore } from './catalog';
+import { noLinks } from './realPath';
+import { readLimited } from './retroArt';
 import { readSteamKey } from './steamKey';
 
 const TTL = 6 * 60 * 60 * 1000;
@@ -108,6 +110,28 @@ export class GameDetails {
     } catch {
       // Cache opcional: uma falha no disco não bloqueia a página.
     }
+  }
+
+  // A tela de estatísticas só contabiliza arquivos já presentes, da conta atual.
+  async cachedTotals(player:string|null) {
+    const totals={unlocked:0,total:0,games:0};
+    if(!player||!/^\d{17}$/.test(player))return totals;
+    const names=await fs.readdir(this.dir).catch(()=>[]);
+    const pattern=new RegExp('^achievements-'+player+'-[1-9]\\d{0,9}\\.json$');
+    for(const name of names){
+      if(!pattern.test(name))continue;
+      const file=path.join(this.dir,name);
+      try{
+        if(!await noLinks(file))continue;
+        const entry=JSON.parse((await readLimited(file,4*1024**2)).toString()) as Cache<AchievementResult>;
+        const data=entry?.data;
+        if(!Number.isFinite(entry?.time)||data?.status!=='ok'||!validResult(data))continue;
+        totals.total+=data.items.length;
+        totals.unlocked+=data.items.filter(item=>item.unlocked).length;
+        totals.games++;
+      }catch{ /* Cache ausente ou inválido não entra na contagem. */ }
+    }
+    return totals;
   }
 
   async achievements(id: number, player: string | null, refresh: boolean): Promise<AchievementResult> {

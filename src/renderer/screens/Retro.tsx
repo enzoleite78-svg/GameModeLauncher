@@ -84,7 +84,7 @@ type Selection = { game?: { id: string }; row?: { name: string; games?: unknown[
 
 function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (on: boolean) => void }) {
   const { fluidity, reduceMotion } = useSettings();
-  const [mode, setMode] = useState<'loading' | 'museum' | 'grid'>('loading');
+  const [mode, setMode] = useState<'loading' | 'museum' | 'grid'>(window.api.safeMode ? 'grid' : 'loading');
   const [sel, setSel] = useState<Selection>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
@@ -127,6 +127,8 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
 
   // ---- abrir / fechar o Museu ----
   useEffect(() => {
+    // Em recuperação a lista abre direto, sem importar scripts nem preparar o canvas.
+    if (window.api.safeMode) return;
     let alive = true;
     let introTimer: ReturnType<typeof setInterval> | undefined;
     void loadMuseum().then(async ok => {
@@ -287,7 +289,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
 function CoverGrid({ games, data, open }: { games: RetroGame[]; data: RetroData; open: (id: string) => void }) {
   return (
     <div className="retro-grid scroll">
-      <p className="rs-note">A estante 3D precisa de aceleração gráfica (WebGL). Mostrando a lista simples.</p>
+      {!window.api.safeMode && <p className="rs-note">A estante 3D precisa de aceleração gráfica (WebGL). Mostrando a lista simples.</p>}
       {SYSTEMS.map(s => {
         const list = games.filter(g => g.system === s.id && !g.hidden);
         if (!list.length) return null;

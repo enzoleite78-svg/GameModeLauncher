@@ -88,7 +88,7 @@ function Editor({ initial, guide, busy, error, close, save }: {
   </Modal>;
 }
 
-export function PersonalPanel({ appId }: { appId: number }) {
+export function PersonalPanel({ appId }: { appId: number | string }) {
   const [data, setData] = useState<Backlog>();
   const [screen, setScreen] = useState<Screen>();
   const [editing, setEditing] = useState<number>();
@@ -102,7 +102,7 @@ export function PersonalPanel({ appId }: { appId: number }) {
     }).catch(() => { if (active) setError('Não foi possível carregar os dados do jogo.'); });
     void load();
     const off = window.api.onGameState(s => {
-      if (s.appId === appId && s.phase === 'stopped') void load();
+      if ((s.gameId ?? s.appId) === appId && s.phase === 'stopped') void load();
     });
     return () => { active = false; off(); };
   }, [appId]);

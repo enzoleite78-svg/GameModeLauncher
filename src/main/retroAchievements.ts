@@ -204,6 +204,26 @@ export class RetroAchievements {
     }
   }
 
+  // Consolida somente progresso salvo para a conta atual, sem resolver hashes nem consultar a API.
+  async cachedTotals() {
+    const totals={unlocked:0,total:0,games:0};
+    const revision=this.revision;
+    const credentials=await this.options.credentials().catch(()=>null);
+    if(!credentials)return totals;
+    const suffix=accountId(credentials.username);
+    const pattern=new RegExp('^progress-[1-9]\\d*-[1-9]\\d*-'+suffix+'\\.json$');
+    for(const name of await fs.readdir(this.options.root).catch(()=>[])){
+      if(!pattern.test(name))continue;
+      const saved=await this.load<Progress>(name,PROGRESS_LIMIT);
+      const progress=saved&&cachedProgress(saved.data,credentials.key);
+      if(!progress?.items.length)continue;
+      totals.total+=progress.items.length;
+      totals.unlocked+=progress.items.filter(item=>item.unlocked).length;
+      totals.games++;
+    }
+    return revision===this.revision?totals:{unlocked:0,total:0,games:0};
+  }
+
   async forGame(id: unknown, refresh = false): Promise<RaResult> {
     const revision = this.revision;
     try {

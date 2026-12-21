@@ -6,12 +6,14 @@ import type { Collections } from './collections';
 import type { HomeSection } from './preferences';
 import type { Settings, SoundPack } from './settings';
 
-export type GameSource = 'steam';
+export type GameSource = import('./stores').Store;
 
 export interface Game {
   /** ID estável: `<fonte>:<id na fonte>` */
   id: string;
   source: GameSource;
+  /** A Steam legada é normalizada ao entrar na biblioteca. */
+  store?: GameSource;
   appId: number;
   name: string;
   installed: boolean;
@@ -45,6 +47,7 @@ export interface LibraryPayload {
 export type GamePhase = 'launching' | 'running' | 'stopped';
 
 export interface GameState {
+  gameId?: string;
   appId: number;
   phase: GamePhase;
   hoursUpdated?: boolean;
@@ -69,6 +72,7 @@ export interface CatalogSnapshot {
   homeSections: HomeSection[];
   homeMotion?: boolean;
   onboardingDone: boolean;
+  consoleStartup?:boolean;
   avatar: Avatar;
   library: SavedLibrary | null;
   userData: UserData;
@@ -122,10 +126,19 @@ export interface CaptureItem { file: string; time: number }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  readonly safeMode: boolean;
+  diagnosticSummary(): Promise<import('./maintenance').DiagnosticSummary>;
+  diagnosticExport(): Promise<boolean>;
+  defaultsPrepare(area: import('./maintenance').RestoreArea): Promise<string>;
+  defaultsCancel(): Promise<void>;
+  defaultsConfirm(token: string): Promise<{ settings: Settings; homeMotion?: boolean }>;
   pause(action: import('./pause').PauseCommand, token?: string): Promise<import('./pause').PauseReply>;
   quick(command: 'open'|'read'|'close'|import('./quickPanel').QuickAction): Promise<{
     metrics?: import('./quickPanel').QuickMetrics; settings?: Settings; hud?: boolean; error?: string;
   }>;
+  wireless(action:'state'|'review'|'confirm'|'cancel'|'release',value?:import('./wireless').WirelessChange|string,secret?:string):Promise<import('./wireless').WirelessReply>;
+  system(action:'state'|'review'|'confirm'|'cancel'|'keep'|'revert',value?:import('./system').SystemChange|string):Promise<import('./system').SystemReply>;
+  onSystemNotice(cb:(message:string)=>void):()=>void;
   controllers():Promise<import('./controllers').Controllers>;
   saveControllers(value:import('./controllers').Controllers):Promise<import('./controllers').Controllers>;
   onControllers(cb:(value:import('./controllers').Controllers)=>void):()=>void;
@@ -213,6 +226,20 @@ export interface LauncherApi {
   onCapture(cb: () => void): () => void;
   importAvatar(): Promise<string | null>;
   saveAvatar(avatar: Avatar): Promise<void>;
+  steamFriends(): Promise<import('./social').FriendsResult>;
+  steamNews(): Promise<import('./social').NewsResult>;
+  openSteamNews(id:string): Promise<void>;
+  backupExport(captures:boolean): Promise<import('./backup').BackupSummary|null>;
+  updateState(): Promise<import('./updates').UpdateState>;
+  updateCommand(action: import('./updates').UpdateAction): Promise<void>;
+  backupReview(): Promise<import('./backup').BackupReview|null>;
+  backupConfirm(token:string): Promise<void>;
+  backupCancel(): Promise<void>;
+  modStatus(): Promise<import('./backup').ModStatus>;
+  chooseMod(id:import('./backup').ModApp): Promise<import('./backup').ModStatus>;
+  forgetMod(id:import('./backup').ModApp): Promise<import('./backup').ModStatus>;
+  openMod(id:import('./backup').ModApp): Promise<void>;
+  statistics(): Promise<import('./statistics').StatisticsReport>;
   recentGames(): Promise<RecentGame[]>;
   captures(appId: number | string): Promise<CaptureItem[]>;
   openCaptures(appId: number | string): Promise<void>;
@@ -221,9 +248,9 @@ export interface LauncherApi {
   resetCapturesDir(): Promise<null>;
   capturesBase(): Promise<string>;
   saveSettings(patch: Partial<Settings>, migrate?: boolean): Promise<Settings>;
-  backlog(appId: number): Promise<Backlog>;
-  saveJournal(appId: number, data: Journal): Promise<Backlog>;
-  openGuide(appId: number, index: number): Promise<void>;
+  backlog(appId: number | string): Promise<Backlog>;
+  saveJournal(appId: number | string, data: Journal): Promise<Backlog>;
+  openGuide(appId: number | string, index: number): Promise<void>;
   gridKeySuffix(): Promise<string | null>;
   saveGridKey(key: string): Promise<string>;
   artOptions(appId: number, kind: ArtType): Promise<ArtOptions>;
@@ -235,7 +262,7 @@ export interface LauncherApi {
   getCatalog(): Promise<CatalogSnapshot>;
   saveUser(data: UserData, migrate?: boolean): Promise<void>;
   refreshLibrary(): Promise<LibraryPayload>;
-  launch(appId: number): Promise<void>;
+  launch(appId: number | string): Promise<void>;
   openInSteam(appId: number): Promise<void>;
   quit(): Promise<void>;
   isFullscreen(): Promise<boolean>;
@@ -243,7 +270,12 @@ export interface LauncherApi {
   saveHomeMotion(enabled: boolean, migrate?: boolean): Promise<boolean>;
   saveSections(sections: HomeSection[]): Promise<void>;
   imageCacheSize(): Promise<number>;
-  clearImageCache(): Promise<number>;
+  storageDisks(): Promise<import('./storage').Disk[]>;
+  storageRead(): Promise<import('./storage').StorageReport>;
+  storageReview(ids:string[]): Promise<import('./storage').StorageReview>;
+  storageCancel(): Promise<void>;
+  storageRelease(): Promise<void>;
+  storageConfirm(token:string): Promise<void>;
   completeOnboarding(avatar: Avatar): Promise<void>;
   steamKeySuffix(): Promise<string | null>;
   saveSteamKey(key: string): Promise<string>;

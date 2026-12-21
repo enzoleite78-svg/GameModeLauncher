@@ -3,8 +3,13 @@ import path from 'node:path';
 // Restringe a busca ao Windows. Falta do binário nativo ou de uma exportação
 // desliga só a função afetada, inclusive em máquinas sem suporte ao XInput.
 export const system32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
+let enabled = true;
+
+// O bootstrap fecha a entrada antes de os módulos resolverem suas funções nativas.
+export function disableNative() { enabled = false; }
+
 export function dll(name: string) {
-  if (process.platform !== 'win32') return;
+  if (!enabled || process.platform !== 'win32') return;
   try {
     const koffi: typeof import('koffi') = require('koffi');
     const lib = koffi.load(path.join(system32, name + '.dll'));

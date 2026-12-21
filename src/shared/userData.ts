@@ -1,5 +1,7 @@
 import type { UserData } from './types';
 
+import { pcId } from './stores';
+
 export const PROGRESS_LABEL = {
   none: 'Não iniciado',
   playing: 'Jogando',
@@ -10,7 +12,7 @@ export const PROGRESS_LABEL = {
 };
 
 function validId(id: unknown) {
-  return typeof id === 'string' && /^steam:[1-9]\d*$/.test(id);
+  return pcId(id);
 }
 
 export function isUserData(value: unknown): value is UserData {

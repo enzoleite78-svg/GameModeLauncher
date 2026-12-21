@@ -23,6 +23,17 @@ export function diskReadout(stats: { blocks:number; bavail:number; bsize:number 
   return { total:stats.blocks*stats.bsize, free:stats.bavail*stats.bsize };
 }
 
+// Home e Armazenamento usam apenas statfs. Não ativam telemetria ou consultas de rede.
+export async function diskSpace(roots:string[], signal?:AbortSignal) {
+  const disks = [];
+  for (const root of new Set(roots.map(p=>path.parse(p).root.toUpperCase()).filter(Boolean))) {
+    if (signal?.aborted) break;
+    const stat = await fs.statfs(root).catch(()=>null);
+    if (stat && stat.blocks>0) disks.push({ label:root,...diskReadout(stat) });
+  }
+  return disks;
+}
+
 // Percorre em fila, sem seguir links, com cancelamento a cada entrada.
 export async function folderBytes(root: string, signal: AbortSignal) {
   let total = 0;
@@ -77,6 +88,10 @@ export class QuickPanelService {
     this.disks = undefined;
     this.folders = undefined;
   }
+  invalidateFolders() {
+    this.files.clear();
+    this.folders=undefined;
+  }
   stopBasic() { this.previous = undefined; this.lastBasic = undefined; }
 
   basic(now = Date.now()): QuickMetrics {
@@ -120,12 +135,7 @@ export class QuickPanelService {
 
   private async storage(signal:AbortSignal, now:number) {
     const { roots,captures,saves } = this.sources.storage();
-    const disks = [];
-    for (const root of new Set(roots.map(p=>path.parse(p).root.toUpperCase()).filter(Boolean))) {
-      if (signal.aborted) return;
-      const stat = await fs.statfs(root).catch(()=>null);
-      if (stat && stat.blocks>0) disks.push({ label:root,...diskReadout(stat) });
-    }
+    const disks = await diskSpace(roots,signal);
     if (!signal.aborted) this.disks = disks;
     // Os tamanhos podem demorar em bibliotecas grandes. Publica discos antes de percorrer as pastas.
     const count = async (dir:string) => {

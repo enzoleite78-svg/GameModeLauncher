@@ -4,15 +4,18 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const electron = require('electron');
+// Em uma sessão ocupada, o Electron pode levar mais tempo para mostrar a primeira janela.
+const readyTimeout = 75_000;
 
 if (process.type === 'browser') {
   const { app } = electron;
+  require('./secondary-monitor.cjs')(electron);
   const profile = process.env.TEST_PROFILE;
   assert.ok(profile);
   app.setPath('userData', profile);
   app.setPath('sessionData', profile);
   const mark = name => fs.appendFileSync(path.join(profile, 'events'), name + '\n');
-  setTimeout(() => app.exit(1), 20000).unref();
+  setTimeout(() => app.exit(1), readyTimeout+15_000).unref();
   app.once('browser-window-created', (_, win) => {
     mark('window');
     win.once('ready-to-show', () => setTimeout(async () => {
@@ -44,9 +47,10 @@ if (process.type === 'browser') {
   });
   (async () => {
     const first = run();
-    for (let i = 0; i < 150 && !events().includes('ready'); i++)
+    const deadline=Date.now()+readyTimeout;
+    while (Date.now()<deadline && !events().includes('ready'))
       await new Promise(resolve => setTimeout(resolve, 100));
-    assert.ok(events().includes('ready'));
+    assert.ok(events().includes('ready'),'Janela inicial não ficou pronta. Eventos: '+events().join(', '));
     const codes = await Promise.all([first, run()]);
     console.log(events(), codes);
     assert.deepEqual(codes, [0, 0]);

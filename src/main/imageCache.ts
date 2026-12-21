@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { noLinks } from './realPath';
 import { cacheLimit } from '../shared/preferences';
 
 // Somente arquivos do imgcache. Não seguir links para bibliotecas ou outros diretórios.
@@ -63,7 +64,7 @@ export class ImageCache {
       if (relative.startsWith('..') || path.isAbsolute(relative)) return null;
       const dir = path.dirname(file);
       await fs.mkdir(dir, { recursive: true });
-      if (path.relative(dir, await fs.realpath(dir)) !== '') return null;
+      if (!await noLinks(dir)) return null;
       const existing = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error;
         return null;
@@ -88,6 +89,14 @@ export class ImageCache {
 
   size() {
     return this.enqueue(async () => this.total);
+  }
+
+  // Bloqueia gravações concorrentes e descarta downloads iniciados antes da confirmação.
+  recycle(work: () => Promise<void>) {
+    this.generation++;
+    return this.enqueue(async () => {
+      try { await work(); } finally { await this.scan(); }
+    });
   }
 
   clear() {

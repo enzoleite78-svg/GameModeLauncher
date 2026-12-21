@@ -1,57 +1,83 @@
-# Launcher (nome provisório)
+# GameModeLauncher
 
-Launcher de jogos em modo Big Picture para Windows, feito para ser **fluido e "crocante"** no controle,
-com dois ambientes:
+Launcher para Windows x64, com interface para controle, teclado e mouse. O modo PC reúne jogos da Steam e os instalados pela Epic e pelo GOG quando habilitados. O modo Retrô organiza a biblioteca por console, com estante 3D, lista simples e emuladores configurados pelo usuário.
 
-- **PC** — seus jogos da Steam (Epic/GOG depois), com Home, Biblioteca e Página do jogo.
-- **Retrô** — estante de caixas por console, emuladores, ports e recomps *(em construção)*.
+![Tela Início com biblioteca de demonstração](docs/capturas/inicio.png)
 
-> Protótipo em desenvolvimento. Licença **GPL-3.0-or-later**.
+## Instalação no Windows
 
-## Rodar
+Quando a versão estiver publicada, os arquivos estarão em [GitHub Releases](https://github.com/enzoleite78-svg/GameModeLauncher/releases).
 
-Requer Node 22+ e a Steam instalada.
+- Abra o **Instalador** para instalar na sua conta do Windows. A edição instalada baixa novas versões em segundo plano e pede confirmação para aplicar.
+- Abra o **Portátil** em uma pasta gravável. Mantenha `dados` junto do executável quando mover a edição portátil. Essa edição oferece o link da nova versão para baixar manualmente.
+- Os executáveis desta versão são distribuídos sem assinatura de código. O Windows pode mostrar um aviso do SmartScreen. Confira a origem do arquivo antes de decidir se quer continuar. [Documentação do Windows](https://support.microsoft.com/en-us/windows/security/information-about-the-attachment-manager-in-microsoft-windows)
 
-```bash
-npm install
-npm run dev        # janela (1600x900)
-npm run dev:full   # tela cheia
-```
+Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Configurações → Diagnóstico e restauração**, você pode exportar um relatório com logs redigidos ou restaurar os padrões por área com cópia anterior.
 
 ## Controles
 
-| Ação | Controle (Xbox) | Teclado |
+| Ação | Controle Xbox | Teclado |
 |---|---|---|
-| Navegar | D-pad / analógico | Setas |
-| Abrir / Jogar | A | Enter |
+| Navegar | Direcional ou analógico | Setas |
+| Selecionar | A | Enter |
 | Voltar | B | Esc |
-| Trocar aba (Início → Biblioteca → Retrô) | LB / RB | Q / E |
-| Buscar (Biblioteca) | Y | F |
-| PC ⇄ Retrô | View | M |
+| Trocar aba | LB ou RB | Q ou E |
+| Buscar na Biblioteca | Y | F |
+| Alternar PC e Retrô | View | M |
+| Capturar uma partida detectada | — | F11 |
 
-O mouse também funciona: mexer o mouse mostra o cursor; usar o controle ou o teclado o esconde.
-Os ícones dos botões mudam sozinhos para Xbox, PlayStation, Nintendo ou teclado.
+![Estante Retrô com jogos fictícios](docs/capturas/retro.png)
 
-## Como funciona
+## Contas e chaves opcionais
 
-- **Sem chave de API:** jogos instalados, horas jogadas e última sessão vêm dos arquivos locais da Steam
-  (`libraryfolders.vdf`, `appmanifest_*.acf`, `localconfig.vdf`).
-- **Artes:** capas 600×900 do CDN da Steam (guardadas em cache), herói e logo do cache local da Steam.
-- **Jogar:** abre `steam://rungameid/<id>`; o launcher acompanha o jogo e, quando ele fecha, atualiza as horas
-  e volta ao foco.
+A biblioteca local da Steam funciona sem chave. O launcher guarda as credenciais informadas nas configurações com a proteção do Windows.
+
+- **Steam Web API** — Entre na sua conta e registre uma chave pessoal. No launcher, use o campo **Steam Web API** em Configurações para conquistas e recursos da conta. [Registrar a chave na Steam](https://steamcommunity.com/dev/apikey)
+- **SteamGridDB** — Entre na sua conta, gere a chave nas preferências da API e informe-a em **Configurações → SteamGridDB** para escolher capas, heróis e logos. [Preferências da API do SteamGridDB](https://www.steamgriddb.com/profile/preferences/api)
+- **ScreenScraper** — Crie sua conta. A documentação do serviço orienta solicitar as credenciais de desenvolvedor pelo fórum. Informe os dados autorizados em **Retrô → Consoles, Emuladores e Jogos → Fontes**. [Cadastro](https://www.screenscraper.fr/membreinscription.php) · [Documentação da API](https://www.screenscraper.fr/webapi2.php)
+- **RetroAchievements** — Obtenha a Web API Key nas configurações da sua conta. Informe usuário e chave em **Retrô → Consoles, Emuladores e Jogos → Fontes**. [Guia do RetroAchievements](https://api-docs.retroachievements.org/getting-started)
+
+Use suas próprias ROMs, BIOS e instalações de emuladores. O launcher não baixa esses arquivos.
 
 ## Desenvolvimento
 
-Arquitetura, regras do projeto e estrutura do código: [CLAUDE.md](CLAUDE.md). Especificação completa: [docs/especificacao.md](docs/especificacao.md).
+Requer Node.js 22.12 ou mais recente e npm. Execute os comandos na raiz do repositório.
 
-## Verificação visual
+```sh
+npm install
+npm run dev
+npx tsc -p .
+npm run build
+node --test --test-concurrency=1 tests/*.cjs
+npm run dist
+```
 
-`npm run capture` abre o app fora da tela (sem roubar o foco) e salva capturas de cada tela em `.captures/`.
-Passos personalizados: `CAPTURE_STEPS="home,move-right,library" npm run capture`.
+`npm run dist` gera os dois executáveis e os metadados do atualizador em `release/`. Para capturar telas fora da área de trabalho, use `npm run capture`. Os resultados ficam em `.captures/`. Use `CAPTURE_PORTRAIT=1` para retrato.
 
-## Créditos e inspiração
+Depois do build, rode o ensaio de desempenho e os 50 ciclos de telas com PowerShell.
 
-- [Boxshelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0): referência para a estante do modo Retrô.
-- [Emufii](https://github.com/jojodogm-ctrl/emufii): inspiração de ideias e visual do modo Retrô (sem uso de código).
+```powershell
+$env:PERF_VALIDATION = '1'
+node --test tests/performance.cjs
+```
 
-Nenhuma ROM, BIOS ou arte de jogo é distribuída com este projeto.
+[Arquitetura e testes físicos](CLAUDE.md) · [Especificação](docs/especificacao.md) · [Roadmap](docs/roadmap.md)
+
+## CHANGELOG
+
+### 1.0.0
+
+- Instalador por usuário, edição portátil e atualização via GitHub Releases, com opção de voltar à versão anterior.
+- Modo seguro, diagnóstico, logs rotativos com dados sensíveis ocultados e restauração de padrões por área.
+- Validação com bibliotecas sintéticas, rolagem da grade virtual e ciclos de abertura e fechamento de telas. A estante libera recursos ao fechar, e o monitoramento de pastas reaproveita apenas os observadores ativos.
+
+## English summary
+
+GameModeLauncher is a controller-friendly Windows launcher for Steam, optional local Epic and GOG libraries, and retro games with your own emulators. It offers an installer, a portable edition, safe mode and local diagnostic export. ROMs, BIOS files and emulators are supplied by the user.
+
+## Créditos e licença
+
+- [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô.
+- [Emufii](https://github.com/jojodogm-ctrl/emufii) — inspiração visual para o modo Retrô.
+
+GameModeLauncher é licenciado em [GPL-3.0-or-later](LICENSE). As capturas acima usam bibliotecas fictícias e artes de demonstração.

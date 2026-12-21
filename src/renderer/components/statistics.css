@@ -1,0 +1,25 @@
+/* O diálogo ocupa a área útil e empilha os cartões em retrato. */
+.folder-dialog:has(.stats-page){width:min(76rem,94vw);max-height:92vh}
+.stats-page .social-tabs{margin-top:.4rem}
+.stats-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:.9rem}
+.stats-column{display:grid;gap:.9rem}
+.stats-card{min-width:0;scroll-margin:1rem;border:1px solid #a0bfd638;border-radius:.9rem;
+  background:#132434;padding:1rem 1.15rem}
+.stats-card:focus{outline:2px solid var(--accent);outline-offset:2px}
+.stats-card h3,.stats-summary h3{margin:0 0 .6rem}
+.stats-card p{margin:.65rem 0 0;font-size:1rem}
+.stats-bars{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}
+.stats-bars li{display:grid;grid-template-columns:minmax(5rem,1fr) minmax(2rem,1fr) minmax(4.5rem,auto);
+  align-items:center;gap:.6rem;font-size:.92rem;min-height:1.25rem}
+.stats-bars span{overflow-wrap:anywhere}
+.stats-bars strong{text-align:right}
+.stats-bars svg{display:block;width:100%;height:.43rem}
+.stats-track{fill:#50748a55}
+.stats-fill{fill:var(--accent)}
+.stats-number,.stats-summary strong{font-size:2.25rem;color:var(--accent)}
+.stats-summary{margin:.6rem 0 1rem;padding:1rem 1.2rem;border-radius:.8rem;background:#22364c}
+.stats-summary p{margin:.25rem 0}
+.stats-values{display:grid;gap:.55rem;margin:0}
+.stats-values div{display:flex;justify-content:space-between;gap:.8rem}
+.stats-values dd{margin:0;font-weight:600}
+@media(orientation:portrait){.stats-grid{grid-template-columns:1fr}.stats-bars li{font-size:1rem}}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Avatar, Game, Profile, RecentGame } from '../../shared/types';
 import { cleanName, img, playtime } from '../lib/format';
+import { FriendsPanel } from './SocialPanels';
 import { AvatarPicker } from './AvatarPicker';
 import { Modal, nav } from './Modal';
 
@@ -11,16 +12,18 @@ const hours = (ms: number) => {
 };
 
 /** Painel aberto pela bolinha do Header: avatar, nome e últimos jogos da conta atual. */
-export function ProfilePanel({ avatar, profile, games, close, choose, open, toast }: {
+export function ProfilePanel({ avatar, profile, games, close, choose, open, toast, player, onSettings, onStatistics, initialFriends = false, returnFromStats = false }: {
+  player?: string | null; onSettings:()=>void; onStatistics:()=>void; initialFriends?:boolean; returnFromStats?:boolean;
   avatar: Avatar; profile: Profile | null; games: Game[]; close: () => void;
   choose: (a: Avatar) => void; open: (g: Game) => void; toast: (t: string, tone?: 'info' | 'ok' | 'warn') => void;
 }) {
+  const [friends,setFriends]=useState(initialFriends);
   const [recent, setRecent] = useState<RecentGame[]>();
   useEffect(() => {
     let active = true;
     void window.api.recentGames().then(r => { if (active) setRecent(r); }).catch(() => { if (active) setRecent([]); });
     return () => { active = false; };
-  }, []);
+  }, [player]);
   const byId = new Map(games.map(g => [g.appId, g]));
   const fromSessions = (recent ?? []).flatMap(r => byId.has(r.appId) ? [{ game: byId.get(r.appId)!, info: r }] : []);
   // Sem histórico do launcher ainda: usar a ordem de "jogado por último" da Steam.
@@ -28,9 +31,14 @@ export function ProfilePanel({ avatar, profile, games, close, choose, open, toas
     : [...games].filter(g => g.lastPlayed > 0).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 6).map(game => ({ game, info: undefined }));
   const last = list[0]?.game;
 
-  return <Modal initial={`pick-${avatar}`} close={close}>
+  return <Modal initial={returnFromStats?'profile-statistics':initialFriends?'profile-friends':`pick-${avatar}`} close={close}>
     <div className="profile-panel">
       <h2 id="folder-title">{profile?.name || 'Jogador'}</h2>
+      <div className="social-tabs" aria-label="Seções do perfil">
+        <button {...nav('profile-activity')} aria-pressed={!friends} onClick={()=>setFriends(false)}>Atividade</button>
+        <button {...nav('profile-friends')} aria-pressed={friends} onClick={()=>setFriends(true)}>Amigos</button>
+      </div>
+      {friends?<FriendsPanel key={player??''} player={player} onSettings={onSettings}/>:<>
       <p>{last ? `Último jogo: ${cleanName(last.name)} · ${playtime(last)} no total` : 'Nenhum jogo jogado ainda.'}</p>
       <AvatarPicker value={avatar} profile={profile} toast={toast} choose={async a => {
         try { await window.api.saveAvatar(a); choose(a); }
@@ -46,7 +54,8 @@ export function ProfilePanel({ avatar, profile, games, close, choose, open, toas
                 <small>{info ? `${hours(info.totalMs)} pelo launcher · ${when.format(info.lastEnd)}` : playtime(game)}</small></span>
             </button>)}
         </div>}
-      <footer><button {...nav('profile-close')} className="folder-primary" onClick={close}>Voltar</button></footer>
+      </>}
+      <footer><button {...nav('profile-statistics')} onClick={onStatistics}>Estatísticas</button><button {...nav('profile-close')} className="folder-primary" onClick={close}>Voltar</button></footer>
     </div>
   </Modal>;
 }

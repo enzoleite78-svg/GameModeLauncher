@@ -191,6 +191,41 @@ export class RetroSaves {
     return { folder, value };
   }
 
+  // A limpeza usa a mesma fila da restauração. Só oferece pastas inteiras reconhecidas,
+  // sem arquivos extras, e preserva a geração automática mais recente de cada jogo.
+  cleanup(work: () => Promise<void>) {
+    return this.exclusive(work);
+  }
+
+  async inventory(id: string, only?: string) {
+    if (!gameKey(id)) throw new Error('Jogo inválido.');
+    const dir = await this.historyRoot(id);
+    if (!dir) return [];
+    // A ordem do identificador começa pelo instante de criação. Se a cópia mais
+    // nova estiver danificada, conserva também a primeira automática íntegra.
+    const entries = await fs.readdir(dir,{withFileTypes:true});
+    const list = entries.filter(e=>e.isDirectory() && BACKUP_ID.test(e.name)).sort((a,b)=>b.name.localeCompare(a.name));
+    let latest:number|undefined;
+    const result = [];
+    for (const item of list) {
+      if (only && latest !== undefined && item.name !== only) continue;
+      const record = await this.manifest(dir,id,item.name).catch(()=>null);
+      if (!record) continue;
+      const { folder, value } = record;
+      const names = await fs.readdir(folder);
+      const files = ['manifest.json', ...value.files.map((_, i) => String(i))];
+      if (names.length !== files.length || !files.every(name => names.includes(name))) continue;
+      const stats = [];
+      for (const name of files) stats.push(await fs.lstat(path.join(folder, name)));
+      if (!stats.every((s,i) => s.isFile() && s.nlink === 1 && (!i || s.size === value.files[i-1].size))) continue;
+      if(value.reason==='automatic') latest ??= value.at;
+      if(only && item.name!==only) continue;
+      result.push({ file: folder, bytes: stats.reduce((n,s) => n+s.size,0), stamp: stats.map(stamp).join('/'),
+        old: value.reason === 'automatic' && latest!==undefined && value.at < latest });
+    }
+    return result;
+  }
+
   private async history(id: string): Promise<SaveBackup[]> {
     const dir = await this.historyRoot(id);
     if (!dir) return [];

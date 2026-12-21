@@ -1,0 +1,15 @@
+/* Mantém os filtros e a ação Voltar acessíveis com as listas roláveis. */
+.folder-dialog:has(.news-panel){width:min(68rem,92vw)}
+.social-heading{display:flex;align-items:start;justify-content:space-between;gap:1rem}
+.social-heading button{flex:none}
+.social-tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0}
+.social-tabs button[aria-pressed=true]{background:#5ce4ff2b;color:var(--accent)}
+.social-list{display:grid;gap:.55rem;max-height:45vh;overflow:auto;padding:.45rem;scrollbar-width:thin}
+.social-list .social-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%;min-width:0;
+  padding:.68rem .85rem;text-align:left;background:#708da91c;border:1px solid #95a8c42a;border-radius:.75rem}
+.social-list .social-row:has(.social-initial){justify-content:start}
+.social-row strong,.social-row small{display:block;overflow-wrap:anywhere}
+.social-row small,.social-muted{color:#b4c8da}
+.social-initial{display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;color:#afbed0;background:#324559;flex:none}
+.social-initial[data-online=true]{color:#96f1da;background:#245751}
+@media(orientation:portrait){.social-list{max-height:50vh}.social-tabs button{padding-inline:.65rem}}

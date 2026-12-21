@@ -1,3 +1,5 @@
+import { pcId, externalId } from './stores';
+
 export interface Guide { title: string; url: string }
 export interface Journal {
   rating: number | null;
@@ -44,14 +46,14 @@ export function validSession(s: PlaySession) {
     (s.partial === undefined || typeof s.partial === 'boolean');
 }
 
-export function gameId(appId: number) {
-  if (!Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
+export function gameId(appId: number | string) {
+  if (typeof appId === 'string' && externalId(appId)) return appId;
+  if (typeof appId !== 'number' || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
   return 'steam:' + appId;
 }
 
 export function validBacklogs(data: Record<string, Backlog>) {
   return !!data && typeof data === 'object' && !Array.isArray(data) &&
-    Object.entries(data).every(([key, entry]) => /^steam:[1-9]\d{0,9}$/.test(key) &&
-      Number(key.slice(6)) <= 0xffffffff && validJournal(entry) &&
+    Object.entries(data).every(([key, entry]) => pcId(key) && validJournal(entry) &&
       Array.isArray(entry.sessions) && entry.sessions.every(validSession));
 }

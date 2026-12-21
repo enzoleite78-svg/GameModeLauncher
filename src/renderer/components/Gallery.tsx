@@ -8,8 +8,10 @@ import { Modal, nav } from './Modal';
 const SHOWN = 6;
 const date = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
 // URLs diferentes no protocolo, mas o visualizador e a navegação são compartilhados.
+import { externalId } from '../../shared/stores';
+
 const src = (appId: number | string, file: string, thumb = false) =>
-  `gameimg://capture/${typeof appId === 'string' ? 'retro/' + appId : appId}/${encodeURIComponent(file)}${thumb ? '?thumb=1' : ''}`;
+  `gameimg://capture/${externalId(appId) ? 'pc/' + encodeURIComponent(appId) : typeof appId === 'string' ? 'retro/' + appId : appId}/${encodeURIComponent(file)}${thumb ? '?thumb=1' : ''}`;
 
 function Viewer({ appId, items, start, close, removed }: {
   appId: number | string; items: CaptureItem[]; start: number; close: () => void; removed: (file: string) => void;
@@ -85,7 +87,7 @@ export function Gallery({ appId, onToast }: { appId: number | string; onToast: (
       .catch(() => { if (active) setItems([]); });
     void load();
     window.addEventListener('focus', load);
-    const off = window.api.onGameState(s => { if (s.appId === appId && s.phase === 'stopped') void load(); });
+    const off = window.api.onGameState(s => { if ((s.gameId ?? s.appId) === appId && s.phase === 'stopped') void load(); });
     const offRetro = window.api.onRetroRun(s => { if (s.gameId === appId && s.phase === 'stopped') void load(); });
     return () => { active = false; window.removeEventListener('focus', load); off(); offRetro(); };
   }, [appId]);

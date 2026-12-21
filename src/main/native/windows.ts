@@ -105,19 +105,24 @@ export function insideGame(dir: string, file: string) {
     && /\.exe$/i.test(file) && path.basename(file).toLowerCase() !== 'steam.exe';
 }
 
-export async function steamTargets(dir: string) {
+// A leitura de processos é compartilhada. O filtro de encerramento Steam continua específico.
+export async function gameTargets(matches: (file: string) => boolean) {
   // Uma varredura parcial ou uma pasta não verificada não autoriza encerramento.
   const ids = Buffer.alloc(65536);
   const used = Buffer.alloc(4);
   const result: Target[] = [];
-  if (!await noLinks(dir) || !enumerate?.(ids, ids.length, used) || used.readUInt32LE() >= ids.length) return [];
+  if (!enumerate?.(ids, ids.length, used) || used.readUInt32LE() >= ids.length) return [];
   for (let i = 0; i < used.readUInt32LE(); i += 4) {
     const target = inspect(ids.readUInt32LE(i));
-    if (target && insideGame(dir, target.file) && await noLinks(target.file).catch(() => false)) result.push(target);
+    if (target && matches(target.file) && await noLinks(target.file).catch(() => false)) result.push(target);
     // Cede tempo à navegação e ao polling em máquinas com muitos processos.
     if (i % 128 === 124) await new Promise<void>(resolve => setImmediate(resolve));
   }
   return result;
+}
+
+export async function steamTargets(dir: string) {
+  return await noLinks(dir) ? gameTargets(file => insideGame(dir,file)) : [];
 }
 
 // Nunca usa /T na Steam. Revalida cada alvo da lista mostrada antes do comando.

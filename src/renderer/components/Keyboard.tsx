@@ -5,11 +5,11 @@ import { useSettings } from '../lib/settings';
 import { padMoving,type Action } from '../lib/input';
 import './keyboard.css';
 
-type Props={value:string;change:(s:string)=>void;cancel:()=>void;pad?:'hex'|'name'|'secret'|'note'|'args'|'url';masked?:boolean;external?:(token:string)=>void;theme?:string};
+type Props={value:string;change:(s:string)=>void;cancel:()=>void;pad?:'hex'|'name'|'secret'|'note'|'args'|'url';masked?:boolean;native?:boolean;external?:(token:string)=>void;theme?:string};
 const accents:Record<string,string>={'´':'\u0301','~':'\u0303','^':'\u0302','`':'\u0300'};
 
 // O cursor usa caracteres Unicode inteiros. Em campos secretos o visor só recebe pontos.
-export function Keyboard({value,change,cancel,pad='name',masked,external,theme}:Props){
+export function Keyboard({value,change,cancel,pad='name',masked,native,external,theme}:Props){
  const settings=useSettings();
  const [upper,shift]=useState(!['args','url','secret'].includes(pad));
  const [symbols,page]=useState(false),[accent,dead]=useState('');
@@ -31,7 +31,7 @@ export function Keyboard({value,change,cancel,pad='name',masked,external,theme}:
  useLayoutEffect(()=>{
    const handler=(e:Event)=>{e.preventDefault();action((e as CustomEvent<Action>).detail);};
    window.addEventListener('keyboard-action',handler);
-   const off=external?window.api.onPauseAction(action):undefined;
+   const off=(external||native)?window.api.onPauseAction(action):undefined;
    return ()=>{window.removeEventListener('keyboard-action',handler);off?.();};
  });
  useLayoutEffect(()=>{focusByKey('key-0',false);},[]);

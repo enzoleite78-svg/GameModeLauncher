@@ -1,0 +1,16 @@
+/* O menu de rede compartilha as linhas do Sistema e amplia o teclado de senha. */
+.wireless-groups{display:grid;grid-template-columns:1.2fr 1fr;gap:1rem;margin-top:.8rem;align-items:start}
+.wireless-compact .wireless-groups{grid-template-columns:1fr}
+.wireless-connection{color:#82e5f0}
+.wireless nav{display:flex;gap:.45rem;margin:.5rem 0}
+.wireless nav button{background:#23364c;border:1px solid #ffffff24;border-radius:.45rem;padding:.5rem .7rem}
+.wireless nav button[aria-current=true]{color:#7deaff;border-color:#78e5ff80}
+.wireless nav button:focus{outline:2px solid var(--accent)}
+.wireless-profile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem}
+.wireless-devices{list-style:none;padding:0;margin:.6rem 0}
+.wireless-devices li{display:flex;justify-content:space-between;gap:.8rem;padding:.6rem;border-bottom:1px solid #ffffff24}
+.wireless-devices b{color:#a4dbe9;font-size:.9em;text-align:right}
+.system-page [data-nav-key=wireless-back]{width:auto;flex:none}
+.system-confirm.wireless-keyboard{width:min(70rem,94vw);max-width:94vw}
+.wireless-confirm .wide-keys{margin-top:.5rem}
+@media(orientation:portrait){.wireless-groups{grid-template-columns:1fr}}

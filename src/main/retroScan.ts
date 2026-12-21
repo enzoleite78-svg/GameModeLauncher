@@ -118,6 +118,8 @@ export async function groupGames(root: string, files: FileInfo[], images: Map<st
     if (hit && hit.mtime === f.mtime) return hit.refs;
     const refs = await references(f.path, reads);
     cache.set(f.path.toLowerCase(), { mtime: f.mtime, refs });
+    // Um diretório que recebe arquivos novos continuamente não faz o cache crescer sem limite.
+    if (cache.size > LIMITS.games) cache.delete(cache.keys().next().value!);
     return refs;
   };
   // 1) listas (.m3u primeiro: um .m3u pode citar .cue que por sua vez citam .bin)
@@ -264,15 +266,17 @@ export interface ScanReport { system: string; added: number; addedIds: string[];
 export class RetroScanner {
   private queue = Promise.resolve();
   private pending = new Set<string>();
-  private watchers = new Map<string, { w: FSWatcher | null; system: string }>();
+  private watchers = new Map<string, { w: FSWatcher | null; system: string; recursive: boolean }>();
   private timers = new Map<string, NodeJS.Timeout>();
   private retry: NodeJS.Timeout | null = null;
   private cache = new Map<string, { mtime: number; refs: string[] }>();
+  private cacheRoots = new Set<string>();
   private disposed = false;
 
   constructor(private catalog: CatalogStore, private report: (r: ScanReport) => void, private opts: ScanOptions = {}) {}
 
   start() {
+    if (this.disposed || this.retry) return this.queue;
     this.syncWatchers();
     this.retry = setInterval(() => this.reconnect(), 60000);
     this.retry.unref?.();
@@ -281,6 +285,7 @@ export class RetroScanner {
 
   /** Agenda a leitura de um console (ou de todos, com null) e resolve quando ela terminar. */
   scan(system: string | null): Promise<void> {
+    if (this.disposed) return this.queue;
     const systems = system ? [system] : Object.keys(this.catalog.retro.systems);
     const fresh = systems.filter(s => !this.pending.has(s));
     fresh.forEach(s => this.pending.add(s));
@@ -300,6 +305,7 @@ export class RetroScanner {
     const all = this.catalog.retro.games;
     const previous = all.filter(g => g.system === system && g.kind === 'rom');
     const result = await scanSystem(system, this.catalog.retroSystem(system), previous, this.cache, this.opts);
+    if (this.disposed) { this.cache.clear(); return; }
     // Relê o catálogo: o usuário pode ter ocultado/trocado emulador durante a leitura.
     const latest = this.catalog.retro.games;
     const byId = new Map(latest.map(g => [g.id, g]));
@@ -311,25 +317,52 @@ export class RetroScanner {
     const next = [...others, ...merged];
     const same = next.length === latest.length && JSON.stringify(next) === JSON.stringify(latest);
     if (!same) await this.catalog.saveRetroGames(next);
+    if (this.disposed) return;
     await this.opts.afterScan?.(next.filter(g => g.system === system), this.catalog.retroSystem(system));
+    if (this.disposed) return;
     this.report({ system, added: result.added.length, addedIds: result.added, truncated: result.truncated, unreachable: result.unreachable });
   }
 
   /** Um watcher por pasta cadastrada; fecha os de pastas que saíram da lista. */
   private syncWatchers() {
     if (this.disposed) return;
-    const wanted = new Map<string, string>();
-    for (const [system, cfg] of Object.entries(this.catalog.retro.systems)) for (const d of [...cfg.dirs, ...(cfg.artDir ? [cfg.artDir] : [])]) wanted.set(d, system);
-    for (const [dir, entry] of this.watchers) if (wanted.get(dir) !== entry.system) { entry.w?.close(); this.watchers.delete(dir); }
-    for (const [dir, system] of wanted) if (!this.watchers.has(dir)) this.watchers.set(dir, { w: this.watch(dir, system), system });
+    const wanted = new Map<string, { system: string; recursive: boolean }>();
+    const roots = new Set<string>();
+    for (const [system, cfg] of Object.entries(this.catalog.retro.systems)) {
+      for (const dir of cfg.dirs) roots.add(path.resolve(dir).toLowerCase());
+      for (const dir of [...cfg.dirs, ...(cfg.artDir ? [cfg.artDir] : [])]) {
+        wanted.set(dir, { system, recursive: cfg.recursive || cfg.artDir === dir });
+      }
+    }
+    for (const [dir, entry] of this.watchers) {
+      const next = wanted.get(dir);
+      if (next?.system === entry.system && next.recursive === entry.recursive) continue;
+      this.watchers.delete(dir);
+      entry.w?.close();
+    }
+    for (const [dir, next] of wanted) if (!this.watchers.has(dir)) {
+      this.watchers.set(dir, { ...next, w: this.watch(dir, next.system, next.recursive) });
+    }
+    if (roots.size === this.cacheRoots.size && [...roots].every(root => this.cacheRoots.has(root))) return;
+    this.cacheRoots = roots;
+    // Só percorre o cache quando as raízes mudam. Uma unidade cadastrada e desconectada mantém seus descritores.
+    for (const file of this.cache.keys()) {
+      let parent = path.dirname(file);
+      while (!roots.has(parent) && path.dirname(parent) !== parent) parent = path.dirname(parent);
+      if (!roots.has(parent)) this.cache.delete(file);
+    }
   }
 
-  private watch(dir: string, system: string): FSWatcher | null {
+  private watch(dir: string, system: string, recursive: boolean): FSWatcher | null {
     try {
-      const cfg = this.catalog.retroSystem(system);
-      const recursive = cfg.recursive || cfg.artDir === dir;
       const w = watch(dir, { recursive, persistent: false }, () => this.debounce(system));
-      w.on('error', () => { w.close(); const e = this.watchers.get(dir); if (e) e.w = null; this.debounce(system); });
+      w.on('error', () => {
+        w.close();
+        const entry = this.watchers.get(dir);
+        if (entry?.w !== w) return;
+        entry.w = null;
+        this.debounce(system);
+      });
       return w;
     } catch {
       return null; // pasta inacessível agora; reconnect() tenta de novo
@@ -337,6 +370,7 @@ export class RetroScanner {
   }
 
   private debounce(system: string) {
+    if (this.disposed) return;
     clearTimeout(this.timers.get(system));
     this.timers.set(system, setTimeout(() => { this.timers.delete(system); void this.scan(system); }, 2000));
   }
@@ -346,8 +380,8 @@ export class RetroScanner {
     for (const [dir, entry] of this.watchers) {
       if (entry.w) continue;
       void fs.stat(dir).then(st => {
-        if (!st.isDirectory() || this.disposed || entry.w) return;
-        entry.w = this.watch(dir, entry.system);
+        if (!st.isDirectory() || this.disposed || entry.w || this.watchers.get(dir) !== entry) return;
+        entry.w = this.watch(dir, entry.system, entry.recursive);
         if (entry.w) void this.scan(entry.system);
       }, () => {});
     }
@@ -356,8 +390,13 @@ export class RetroScanner {
   dispose() {
     this.disposed = true;
     if (this.retry) clearInterval(this.retry);
+    this.retry = null;
     for (const t of this.timers.values()) clearTimeout(t);
+    this.timers.clear();
     for (const e of this.watchers.values()) e.w?.close();
     this.watchers.clear();
+    this.pending.clear();
+    this.cache.clear();
+    this.cacheRoots.clear();
   }
 }

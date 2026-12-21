@@ -1,4 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { lowSpace } from '../../shared/storage';
+import { ModButtons } from './BackupControls';
+import { WirelessControls } from './WirelessControls';
+import { SystemControls,systemGroups,type SystemGroup } from './SystemControls';
 import { defaultShortcuts, gestureNames } from '../../shared/controllers';
 import { quickNames, type QuickAction, type QuickMetrics, type QuickModule } from '../../shared/quickPanel';
 import { defaultSettings, options, type Settings } from '../../shared/settings';
@@ -30,7 +34,7 @@ function Summary({data}: {data?:QuickMetrics}) {
 
 const padLevel = ['Vazia','Baixa','Média','Cheia'];
 const padType: Record<number,string> = {0:'Desconectado',1:'Com fio',2:'Pilhas',3:'Recarregável'};
-function readout(id:QuickModule, data?:QuickMetrics) {
+function readout(id:QuickModule, data:QuickMetrics|undefined, threshold:number) {
   switch(id) {
     case 'summary': return <Summary data={data}/>;
     case 'system': return <Rows items={[
@@ -47,7 +51,7 @@ function readout(id:QuickModule, data?:QuickMetrics) {
       ['Latência HTTPS',data?.network?.ms===undefined?unknown:data.network.ms+' ms'],
     ]}/>;
     case 'storage': return <Rows items={[
-      ...(data?.disks?.length ? data.disks.map(d=>[d.label, bytes(d.free)+' livres de '+bytes(d.total)+(d.free/d.total<.1?' · pouco espaço':'')] as [string,string]) :
+      ...(data?.disks?.length ? data.disks.map(d=>[d.label, bytes(d.free)+' livres de '+bytes(d.total)+(lowSpace(d,threshold)?' · pouco espaço':'')] as [string,string]) :
         [['Discos',data?.disks?'Nenhum disco disponível':'Consultando…']] as [string,string][]),
       ['Capturas',data?.folders?bytes(data.folders.captures):'Calculando…'],
       ['Backups de saves',data?.folders?bytes(data.folders.saves):'Calculando…'],
@@ -114,6 +118,7 @@ export function QuickPanel({ external, close, deviceMode }: {
     const toggle=()=>leave();
     window.addEventListener('quick-close',toggle);
     const act=(a:Action)=>{
+      if(document.querySelector('.system-confirm[open]'))return false;
       if(a==='back')leave();
       else if(a==='accept')activate();
       else if(a==='up'||a==='down'||a==='left'||a==='right')move(a);
@@ -138,24 +143,29 @@ export function QuickPanel({ external, close, deviceMode }: {
     } catch { setError('Não foi possível aplicar a ação.'); }
     finally{busy.current=false;}
   }
+  const visible=settings.quickLayout.order.filter(id=>!settings.quickLayout.hidden.includes(id) && (id!=='battery'||data?.battery));
+  const groups=visible.filter(id=>Object.hasOwn(systemGroups,id)) as SystemGroup[];
+  const other=(id:string)=>id==='wireless' ? <section key={id} data-quick-module="wireless">
+      <h2>Wi-Fi e Bluetooth</h2><WirelessControls compact external={external}/>
+    </section> : <section key={id} data-quick-module={id} data-nav={id==='actions'?undefined:''}
+      data-nav-key={id==='actions'?undefined:'quick-read-'+id} tabIndex={id==='actions'?undefined:-1}>
+      <h2>{quickNames[id as QuickModule]}</h2>
+      {id==='actions'?<><div className="quick-buttons">{actions.map(([action,label])=>{
+        // O painel dentro do launcher continua disponível em modo seguro.
+        if (window.api.safeMode && (action === 'hud' || action === 'mouse' || action === 'keyboard')) return null;
+        const pressed=action==='hud'?hud:action==='dnd'?settings.doNotDisturb:undefined;
+        return <button key={action} data-nav data-nav-key={'quick-'+action} aria-pressed={pressed}
+          disabled={(action==='capture'||action==='hud')&&!data?.game} onClick={()=>void run(action)}>
+          {label}{pressed!==undefined&&<small>{pressed?'Ligado':'Desligado'}</small>}
+        </button>;
+      })}</div><ModButtons scope="quick"/></>:readout(id as QuickModule,data,settings.diskWarning)}
+    </section>;
   return <dialog ref={dialog} className="quick-drawer" data-nav-layer data-leaving={leaving}
     data-dim={settings.quickDim} aria-labelledby="quick-title" onCancel={e=>{e.preventDefault();leave();}}
     onClick={e=>{if(e.target===e.currentTarget)leave();}} style={{'--panel-opacity':settings.quickOpacity+'%'} as React.CSSProperties}>
     <header><h1 id="quick-title">Acesso rápido</h1><button data-nav data-nav-key="quick-back" onClick={leave}>Voltar</button></header>
     {error && <p className="quick-error" role="alert">{error}</p>}
-    {settings.quickLayout.order.filter(id=>!settings.quickLayout.hidden.includes(id) && (id!=='battery'||data?.battery)).map(id=>
-      // Módulos informativos também recebem foco para que o controle role até o fim.
-      <section key={id} data-quick-module={id} data-nav={id==='actions'?undefined:''}
-        data-nav-key={id==='actions'?undefined:'quick-read-'+id} tabIndex={id==='actions'?undefined:-1}>
-        <h2>{quickNames[id]}</h2>
-        {id==='actions'?<div className="quick-buttons">{actions.map(([action,label])=>{
-          const pressed=action==='hud'?hud:action==='dnd'?settings.doNotDisturb:undefined;
-          return <button key={action} data-nav data-nav-key={'quick-'+action} aria-pressed={pressed}
-            disabled={(action==='capture'||action==='hud')&&!data?.game} onClick={()=>void run(action)}>
-            {label}{pressed!==undefined&&<small>{pressed?'Ligado':'Desligado'}</small>}
-          </button>;
-        })}</div>:readout(id,data)}
-      </section>)}
+    {groups.length ? <SystemControls groups={groups} external={external} layout={visible} other={other}/> : visible.map(other)}
   </dialog>;
 }
 

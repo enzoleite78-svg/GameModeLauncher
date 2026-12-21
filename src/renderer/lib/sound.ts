@@ -104,6 +104,7 @@ function userSound(pack: string, name: PackSound) {
 
 let lastMove = 0;
 function play(name: PackSound | 'error') {
+  if (window.api.safeMode) return;
   const s = getSettings();
   if (!s.sound || s.volume === 0) return;
   const pack = s.soundPack;
@@ -131,5 +132,5 @@ export const sfx = {
   capture() { play('capture'); pulse('capture'); },
   mode() { play('mode'); },
   error() { play('error'); },
-  get enabled() { return getSettings().sound; },
+  get enabled() { return !window.api.safeMode && getSettings().sound; },
 };

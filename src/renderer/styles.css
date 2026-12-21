@@ -402,6 +402,9 @@ img {
   letter-spacing: 0.08em;
   font-size: 1rem;
 }
+/* Etiqueta da loja local: ocupa só o canto do card ou da linha de lista. */
+.card-store { display:inline-block; border-radius:.35rem; padding:.24rem .48rem; background:#121c2a; color:#cbd8e7; font-size:.78rem; }
+.card .card-store { position:absolute; right:.4rem; top:.4rem; }
 .store-badge.small {
   height: 2.1rem;
   padding: 0 0.8rem;
@@ -893,6 +896,11 @@ img {
 .gp-cover {
   perspective: 1200px;
 }
+/* Jogos locais têm uma capa tipográfica quando a loja não fornece arte ao launcher. */
+.gp-store-cover { display:flex; flex-direction:column; justify-content:end; gap:1rem; min-height:16rem;
+  padding:1.5rem; border:1px solid #ffffff24; border-radius:1rem; background:linear-gradient(145deg,#253f58,#141d2e);
+  overflow-wrap:anywhere; font-size:1.65rem; }
+.gp-store-cover span { font-size:1rem; color:#a9c6df; }
 .gp-cover img {
   display: block;
   width: 100%;
@@ -1592,6 +1600,11 @@ html[data-mode='retro'] #root {
 .series-order [aria-disabled=true] { color: var(--muted); }
 
 /* SteamGridDB */
+/* Contas fica no início da tela para que os interruptores sejam fáceis de alcançar. */
+.store-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem 1.1rem; margin:0 0 1.75rem; }
+.store-settings h2,.store-settings p { grid-column:1/-1; margin:0; }
+.store-settings p { color:#c3cedb; }
+.store-settings .setup-line { width:100%; }
 .api-keys { display: grid; grid-template-columns: 1.1fr 1fr; gap: 2.5rem; }
 .api-keys .key-box { display: flex; flex-direction: column; }
 .api-keys p { flex: 1; font-size: 1.05rem; }

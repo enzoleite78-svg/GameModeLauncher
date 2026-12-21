@@ -14,22 +14,42 @@ export function setRetroState(s: RetroState | null) {
 }
 
 let loading: Promise<void> | null = null;
+let invalidated = false;
 /** Pede o estado ao main (agrupa pedidos simultâneos). */
 export function refreshRetro() {
-  loading ??= window.api.retroState().then(setRetroState).catch(() => {}).finally(() => { loading = null; });
+  loading ??= window.api.retroState().then(setRetroState).catch(() => {}).finally(() => {
+    loading = null;
+    if (invalidated && listeners.size) {
+      invalidated = false;
+      void refreshRetro();
+    }
+  });
   return loading;
 }
 
-let subscribed = false;
+let unsubscribe: (() => void) | undefined;
 /** Hook: estado retrô atual (null até a primeira resposta). */
 export function useRetro() {
   const [state, setState] = useState(current);
   useEffect(() => {
     listeners.add(setState);
-    if (!subscribed) { subscribed = true; window.api.onRetroChanged(() => void refreshRetro()); }
-    if (!current) void refreshRetro();
-    else setState(current);
-    return () => { listeners.delete(setState); };
+    if (!unsubscribe) {
+      // Nenhuma transferência de catálogo em segundo plano fora das telas que o usam.
+      unsubscribe = window.api.onRetroChanged(() => {
+        if (loading) invalidated = true;
+        else void refreshRetro();
+      });
+      invalidated = !!loading;
+      void refreshRetro();
+    }
+    if (current) setState(current);
+    return () => {
+      listeners.delete(setState);
+      if (listeners.size) return;
+      unsubscribe?.();
+      unsubscribe = undefined;
+      invalidated = false;
+    };
   }, []);
   return state;
 }

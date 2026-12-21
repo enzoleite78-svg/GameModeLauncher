@@ -6,7 +6,7 @@ import { closeRetro, closeSteam, previousWindow, shutdown, steamTargets, suspend
 import type { PauseInfo, PauseReply } from '../shared/pause';
 
 export interface RunningGame extends PauseInfo {
-  target: number | { retro: string };
+  target: number | string | { retro: string };
   dir?: string;
   pid?: number;
 }
@@ -105,7 +105,7 @@ export class Overlay {
 
   private sameGame() {
     const now = this.current();
-    return !!now && (typeof now.target !== 'number' || now.target === this.game?.target) && now.start === this.game?.start && now.source === this.game.source &&
+    return !!now && (typeof now.target === 'object' || now.target === this.game?.target) && now.start === this.game?.start && now.source === this.game.source &&
       now.pid === this.game.pid && now.dir === this.game.dir;
   }
 
@@ -118,6 +118,7 @@ export class Overlay {
   private async prepareClose(win: BrowserWindow, game: RunningGame): Promise<PauseReply> {
     const title = 'Fechar ' + game.title + '?';
     if (this.demo) return this.ask(title, 'Jogo.exe · Motor.exe', 'Fechar jogo', async () => unavailable);
+    if(typeof game.target==='string')return {error:'Feche o jogo pela janela dele para encerrar a sessão.'};
     if (typeof game.target === 'number') {
       const dir = game.dir;
       const targets = dir ? await steamTargets(dir) : [];

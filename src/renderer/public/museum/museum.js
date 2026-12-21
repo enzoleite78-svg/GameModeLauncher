@@ -9,6 +9,7 @@ window.Museum = (() => {
   const DEG = Math.PI / 180;
   let renderer, scene, camera, canvas, env, wall, raf = 0, active = false, failed = false, paused = false, fillL = null; const pauseWhy = new Set();
   let rows = [], rowI = 0, colI = 0, hooks = {}, tex = new Map(), camP = { x: 0, y: 0, z: 8 }, lastT = 0, seen = new Set();
+  let closeTimer;
   let spot = null, spotAt = null, spotK = 0, wide = false; // wide: stepped back to see the whole wall (B from a row)
   // Lighting scenes (Room menu / Settings → Museum, or L in the museum). Ids are the old moods' ids, so a saved choice
   // carries over: gallery = Classic (the original look, unchanged), night = Evening (was After hours), neon = Neon night.
@@ -429,7 +430,18 @@ window.Museum = (() => {
     // scanline pictures) free their own textures first; whatever is left goes with the wall below
     disposeRack(); closeFan(true); disposeTV();
     const keep = new Set([...tex.values(), ...roomTex.values()]); roomObj = null;
-    wall.traverse(o => { if (o.userData.shared) return; /* a 3D console: its geometry, materials and textures belong to the cached model, kept for the next visit */ if (o.geometry) o.geometry.dispose(); const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : []; ms.forEach(m => { if (m.map && !keep.has(m.map)) m.map.dispose(); if (m.emissiveMap && m.emissiveMap !== m.map && !keep.has(m.emissiveMap)) m.emissiveMap.dispose(); m.dispose(); }); if (o.isLight && o.shadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; } });
+    // Launcher (alteração): centenas de caixas da mesma prateleira compartilham geometria e materiais.
+    const geometry = new Set(), materials = new Set(), maps = new Set();
+    wall.traverse(o => {
+      if (o.userData.shared) return;
+      if (o.geometry) geometry.add(o.geometry);
+      if (Array.isArray(o.material)) o.material.forEach(m => materials.add(m));
+      else if (o.material) materials.add(o.material);
+      if (o.isLight && o.shadow && o.shadow.map) { o.shadow.map.dispose(); o.shadow.map = null; }
+    });
+    materials.forEach(m => { if (m.map && !keep.has(m.map)) maps.add(m.map); if (m.emissiveMap && !keep.has(m.emissiveMap)) maps.add(m.emissiveMap); m.dispose(); });
+    maps.forEach(map => map.dispose());
+    geometry.forEach(item => item.dispose());
     wall.clear();
   }
   // ---- mail: new games arrive as one delivery. Their places on the shelf stay closed up, and as the walk-in ends a
@@ -1002,7 +1014,9 @@ window.Museum = (() => {
   function primeTv(r0) { const THREE = T(), M = tvMats(); ['plastic', 'dark', 'metal', 'pale', 'led', 'clock', 'screen', 'screenV', 'shade', 'glow'].forEach(k => {
     const g = new THREE.PlaneGeometry(.004, .004); if (k === 'led') g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(12).fill(1), 3)); const m = new THREE.Mesh(g, M[k]); m.position.set(wallW / 2, r0 ? r0.y : 0, DEPTH / 2 + .3); m.renderOrder = 4; scene.add(m); primeKeep.push(m); }); }
   function open(data, h) {
-    if (!ensure()) return false; makeEnv(); const THREE = T(); lastOpen = { data, h };
+    if (!ensure()) return false;
+    clearTimeout(closeTimer); closeTimer = undefined;
+    makeEnv(); const THREE = T(); lastOpen = { data, h };
     hooks = h || {}; active = true; paused = false; pauseWhy.clear(); resize();
     try { seen = new Set(JSON.parse(localStorage.getItem('museum-seen') || '[]')); } catch { seen = new Set(); }
     // Mail: games that are new since your last visit (and ones you haven't opened yet) wait on the shelf as parcels
@@ -1058,7 +1072,25 @@ window.Museum = (() => {
     hooks.onReady && hooks.onReady(Math.round(performance.now() - t0));
     return true;
   }
-  function close() { lastOpen = null; endPeek(); if (tv) tvOff(); tvView = false; if (delivery) dropDelivery(); opening = null; active = false; if (sparks) { try { sparks.parent.remove(sparks); sparks.geometry.dispose(); } catch {} sparks = null; } /* an unboxing's sparkle cut short */ cancelAnimationFrame(raf); raf = 0; if (canvas) canvas.classList.remove('on'); setTimeout(() => { if (!active && wall) { disposeWall(); rows = []; work = []; dust = []; card = null; dropQueued(); tex.forEach(t => { try { t.dispose(); } catch {} }); trimTex(24); if (renderer) renderer.setSize(8, 8, false); /* (beta.8) the full-screen drawing buffers go too (open() sizes them again first) */ if (rebuildGL) { rebuildGL = false; teardown(); } } }, 700); } // GPU copies only: the decoded images stay, so reopening re-uploads instead of re-downloading
+  function close() {
+    lastOpen = null; endPeek(); if (tv) tvOff(); tvView = false; if (delivery) dropDelivery(); opening = null; active = false;
+    if (sparks) { try { sparks.parent.remove(sparks); sparks.geometry.dispose(); } catch {} sparks = null; }
+    cancelAnimationFrame(raf); raf = 0; if (canvas) canvas.classList.remove('on');
+    // Launcher (alteração): solta callbacks e seleção da tela desmontada, inclusive ao fechar durante a preparação.
+    hooks = {}; prep = null; holding = heldCase = libHeld = libPending = null;
+    unprime();
+    clearTimeout(closeTimer);
+    if (!wall) { closeTimer = undefined; return; }
+    closeTimer = setTimeout(() => {
+      closeTimer = undefined;
+      if (active || !wall) return;
+      wallGen++;
+      disposeWall(); rows = []; work = []; dust = []; card = null; wideFrame = null;
+      dropQueued(); tex.forEach(t => { try { t.dispose(); } catch {} }); trimTex(24);
+      if (renderer) { renderer.renderLists.dispose(); renderer.setSize(8, 8, false); }
+      if (rebuildGL) { rebuildGL = false; teardown(); }
+    }, 700);
+  }
   // the walk-in ends on the whole room (the overview, a gold frame on the shelf you were last on) instead of zooming into a shelf
   function endIntro() { intro.on = false; rows.forEach(r => { r.lampOn = 1; r.lamp.intensity = LAMP(); }); if (!wide && rows.length) { wide = true; wideSel = Math.max(0, Math.min(rows.length - 1, rowI)); hooks.onSelect && hooks.onSelect(current()); } }
   function skipFill() { if (!intro.on) return false; endIntro(); return true; }

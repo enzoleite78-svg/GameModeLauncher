@@ -1,0 +1,4 @@
+/* Os comandos quebram linha em retrato sem cortar os rótulos nem os anéis de foco. */
+.update-card{margin-bottom:1.2rem}
+.update-actions{flex-wrap:wrap}
+.update-actions .system-row{width:auto;min-height:2.75rem}
