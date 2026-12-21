@@ -40,7 +40,8 @@ export class Releases {
   }
 
   // O instante é salvo antes da rede para manter o limite mesmo quando ela falha.
-  start() {
+  // `force` ignora o intervalo de seis horas (botão "Procurar agora").
+  start(force = false) {
     const source = this.source;
     if (!source || this.task) return this.task;
     let cached: UpdateState | undefined;
@@ -50,7 +51,7 @@ export class Releases {
       const offered = await source.offered();
       if (newer(offered, source.installed)) cached = { phase: source.portable ? 'release' : 'ready', version: offered, previous };
       this.current = { phase: 'idle', previous };
-      if (checked > 0 && checked <= now && now - checked < sixHours) {
+      if (!force && checked > 0 && checked <= now && now - checked < sixHours) {
         if (cached) this.current = cached;
         return;
       }
@@ -74,6 +75,11 @@ export class Releases {
   async command(action: unknown) {
     const source = this.source;
     if (!source || this.applying) throw new Error('Atualização indisponível.');
+    if (action === 'check') {
+      // Consulta manual, inclusive com a atualização automática desligada.
+      if (!['checking', 'downloading', 'ready', 'release'].includes(this.current.phase)) await this.start(true);
+      return;
+    }
     if (action === 'release' && this.current.phase === 'release' && this.current.version) {
       return source.viewRelease(this.current.version);
     }

@@ -70,13 +70,21 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/main/stores.ts` e `src/shared/stores.ts` — leitura local e opcional de Epic/GOG, IDs por loja e abertura de jogos com validação no processo principal.
 - `src/main/social.ts` e `src/renderer/components/SocialPanels.tsx` — lista de amigos da Steam e centro de notificações com consultas sob demanda e caches em memória.
 - `src/main/statistics.ts` e `src/renderer/components/Statistics.tsx` — agregação local de sessões por fuso e período, retrospectivas e leitura de conquistas já em cache.
-- `src/main/backup.ts`, `src/main/modApps.ts` e `src/renderer/components/BackupControls.tsx` — pasta portátil `.launcher-backup`, revisão de importação, cópia de segurança anterior à restauração e atalhos Game Mod Sync/Hub.
+- `src/main/backup.ts`, `src/main/modApps.ts` e `src/renderer/components/BackupControls.tsx` — pasta portátil `.launcher-backup`, revisão de importação, cópia de segurança anterior à restauração e atalhos GameModeSync/GameModeOn.
 
+- `src/main/steamQuiet.ts` — Steam silenciosa: `steam.exe -silent` ao jogar com a Steam fechada, minimiza só janelas passivas dela (nunca fecha) e avisa quando um diálogo pede ação.
+- `src/main/achievements.ts` e `achievementPopup.ts` — pop-up de conquistas durante a partida (Steam 30 s, RA 15 s, base no início), janela sem foco num dos 4 cantos, sons sintetizados.
+- `src/main/discord.ts` — Discord Rich Presence pelo pipe local `discord-ipc-N`, sem dependência. Jogos ocultos nunca aparecem. `DISCORD_CLIENT_ID` é público.
+- `src/main/hubSetup.ts` — `hub-setup.json` gravado pelo GameModeHub: lido uma vez antes do onboarding, campo a campo, depois renomeado. Nunca traz chaves.
 - `scripts/distribution.mjs`, `src/main/portableProfile.ts`, `releases.ts`, `updateRuntime.ts` e `build/updates.nsh` — distribuição, perfil `dados`, consulta a GitHub Releases, aplicação explícita e cópia do instalador por versão.
 - `src/main/safeBoot.ts`, `native/startupButtons.ts`, `diagnosticLog.ts`, `maintenance.ts` e `src/renderer/screens/Maintenance.tsx` — modo seguro, logs rotativos redigidos, diagnóstico local e cópias das preferências por área antes de restaurar padrões.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 
-## Estado atual (v1.0 — implementação concluída)
+## Estado atual (v1.1 — em andamento)
+
+C1–C7 prontas (Steam silenciosa, pop-up de conquistas, Discord, atalhos só na partida, escolhas do GameModeHub, nomes GameModeSync/GameModeOn, controle na Steam e teste do Guide). Falta o ID do app do Discord e as etapas X1/X2 do Codex. Detalhes em PLAN.md.
+
+## Estado anterior (v1.0 — implementação concluída)
 
 O GameModeLauncher gera instalador por usuário e edição portátil. O atualizador da edição instalada baixa em segundo plano e pede confirmação com os jogos fechados. O portátil mantém o perfil em `dados` e abre a página da nova versão. A primeira distribuição está configurada sem assinatura de código.
 
@@ -97,7 +105,7 @@ O modo PC inclui Epic Games e GOG opcionais, com leitura local. O Perfil exibe a
 
 Configurações exporta e importa pastas com sufixo `.launcher-backup`. A cópia inclui catálogo portátil, configurações, avatar, sons, artes do Retrô, manuais escolhidos e capturas quando solicitadas. Chaves, ROMs, BIOS e saves ficam fora. A importação exige revisão, cria um ponto de restauração em `userData/restore-points` e reinicia o launcher. Os caminhos de instalação, emuladores, saves e executáveis de integração continuam vinculados ao computador de destino.
 
-Game Mod Sync e Game Mod Hub podem ser abertos pela página do jogo e pelo painel rápido após a seleção de um executável nas Configurações. O contrato de comunicação entre os aplicativos continua pendente.
+GameModeSync e GameModeOn podem ser abertos pela página do jogo e pelo painel rápido após a seleção de um executável nas Configurações. O contrato de comunicação entre os aplicativos continua pendente.
 
 **Testes físicos pendentes da v0.9**
 
@@ -105,7 +113,7 @@ Game Mod Sync e Game Mod Hub podem ser abertos pela página do jogo e pelo paine
 - Conferir presença, lista privada e notícias com uma conta Steam real, incluindo anúncios de DLC.
 - Usar controle físico e históricos extensos reais nas estatísticas e retrospectivas.
 - Exportar e importar um perfil entre computadores, incluindo manual CBZ e muitas capturas. Conferir o reinício, a cópia anterior e o remapeamento de pastas locais do Retrô.
-- Abrir Game Mod Sync e Game Mod Hub reais pelas páginas PC e Retrô e pelo painel durante uma partida.
+- Abrir GameModeSync e GameModeOn reais pelas páginas PC e Retrô e pelo painel durante uma partida.
 
 ## Estado anterior (v0.8 — concluída, validação física pendente)
 

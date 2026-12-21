@@ -1,4 +1,7 @@
 const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const {EventEmitter}=require('node:events');
 let quickShortcut;
 let pauseShortcut;
 
@@ -13,6 +16,12 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   }
   const shown=()=>js("!!document.querySelector('.quick-drawer[open]')");
   const sections=()=>js("Array.from(document.querySelectorAll('[data-quick-module]'),e=>e.dataset.quickModule)");
+  // v1.1: os atalhos globais só existem durante uma partida. Um emulador fictício a inicia.
+  assert.equal(quickShortcut,undefined);
+  let id;
+  for(let i=0;i<50&&!id;i++){id=await js('window.api.retroState().then(s=>s.data.games[0]?.id)');if(!id)await wait(100);}
+  await js('window.api.retroLaunch('+JSON.stringify(id)+')');
+  await until(()=>typeof quickShortcut==='function'&&typeof pauseShortcut==='function','Atalhos durante a partida');
   await js("window.__debug.go('home')");await wait(250);
   const previous=await key();
   main.focus();quickShortcut();
@@ -48,8 +57,25 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   overlay.webContents.send('pause:action','back');
   await until(()=>run("!document.querySelector('.quick-drawer')"),'Voltar no overlay');
   assert.equal(await run('document.activeElement.dataset.navKey'),'pause-panel');
-},()=>{
+},dir=>{
   const {globalShortcut}=require('electron');
+  const roms=path.join(dir,'roms');
+  fs.mkdirSync(roms);
+  fs.writeFileSync(path.join(roms,'Aurora.sfc'),'Teste');
+  const emulator={id:'emu-retroarc',preset:'retroarch',name:'RetroArch',exe:path.join(dir,'retroarch.exe'),args:['{rom}'],workdir:null,systems:['snes']};
+  fs.writeFileSync(emulator.exe,'');
+  fs.writeFileSync(path.join(dir,'catalog.json'),JSON.stringify({
+    version:1,library:null,onboardingDone:true,migrated:true,userData:{favorites:[],progress:{}},
+    retro:{emulators:[emulator],games:[],play:{},systems:{snes:{dirs:[roms],recursive:false,emulator:emulator.id,alt:null}}},
+  }));
+  const cp=require('node:child_process');
+  const spawn=cp.spawn;
+  cp.spawn=(exe,...args)=>{
+    if(exe!==emulator.exe)return spawn(exe,...args);
+    const child=Object.assign(new EventEmitter(),{pid:99999999,exitCode:null});
+    setImmediate(()=>child.emit('spawn'));
+    return child;
+  };
   globalShortcut.register=(key,fn)=>{
     if(key==='Control+Shift+End')quickShortcut=fn;
     if(key==='Control+Shift+Home')pauseShortcut=fn;

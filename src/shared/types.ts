@@ -216,6 +216,10 @@ export interface LauncherApi {
   retroModelRemove(system: string, part: ModelPart): Promise<RetroState>;
   retroModelOptions(system: string, options: ModelOptions): Promise<RetroState>;
   onRetroReport(cb: (r: RetroReport) => void): () => void;
+  showSteamAttention(): Promise<boolean>;
+  guideTest(): Promise<'ok' | 'no-pad' | 'captured' | 'missed' | 'unavailable'>;
+  steamControllerConfig(appId: number): Promise<void>;
+  onSteamAttention(cb: (title: string) => void): () => void;
   showDetails(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
   hideDetails(): Promise<void>;
   detailsCommand(cmd: 'back' | 'forward' | 'reload' | 'scroll', amount?: number): Promise<void>;
@@ -232,7 +236,8 @@ export interface LauncherApi {
   backupExport(captures:boolean): Promise<import('./backup').BackupSummary|null>;
   updateState(): Promise<import('./updates').UpdateState>;
   updateCommand(action: import('./updates').UpdateAction): Promise<void>;
-  backupReview(): Promise<import('./backup').BackupReview|null>;
+  backupReview(fromHub?: boolean): Promise<import('./backup').BackupReview|null>;
+  backupHubSuggested(): Promise<boolean>;
   backupConfirm(token:string): Promise<void>;
   backupCancel(): Promise<void>;
   modStatus(): Promise<import('./backup').ModStatus>;

@@ -40,6 +40,8 @@ export interface Catalog {
   prefsMigrated?: boolean;
   capturesDir?: string;
   modApps?: Partial<Record<ModApp,string>>;
+  /** v1.1: pastas sugeridas pelo GameModeHub. Só mudam onde os diálogos abrem. */
+  hubSuggestions?: { romFolder?: string; importBackup?: string };
   customAvatar?: string;
   soundPacks?: SoundPack[];
   /** Modo Retrô (v0.5): consoles, emuladores, jogos e uso. Ver src/shared/retro.ts. */
@@ -72,6 +74,11 @@ function validMods(value:unknown) {
     validModApp(id)&&typeof file==='string'&&file.length<=1024&&path.isAbsolute(file)&&/\.exe$/i.test(file));
 }
 
+function validSuggestions(value:unknown){
+  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.entries(value).every(([key,dir])=>
+    (key==='romFolder'||key==='importBackup')&&typeof dir==='string'&&dir.length<=1024&&path.isAbsolute(dir));
+}
+
 export function validateCatalog(raw:unknown):Catalog {
     const data=raw as Catalog;
     if (data?.version !== 1 || (data.homeMotion !== undefined && typeof data.homeMotion !== 'boolean') ||
@@ -92,6 +99,7 @@ export function validateCatalog(raw:unknown):Catalog {
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
+    if(data.hubSuggestions!==undefined&&!validSuggestions(data.hubSuggestions))throw new Error('Catálogo incompatível');
     return data;
 }
 
@@ -133,6 +141,14 @@ export class CatalogStore {
   backupState() { return structuredClone(this.data); }
   backupRevision() { return this.revision; }
   get modApps() { return this.data.modApps??{}; }
+  get hubSuggestions() { return this.data.hubSuggestions??{}; }
+
+  saveHubSuggestions(value:{romFolder?:string;importBackup?:string}) {
+    const clean=Object.fromEntries(Object.entries(value).filter(([,dir])=>dir!==undefined));
+    if(!Object.keys(clean).length)return Promise.resolve();
+    if(!validSuggestions(clean))throw new Error('Sugestão inválida.');
+    return this.update(current=>({...current,hubSuggestions:{...current.hubSuggestions,...clean}}));
+  }
 
   saveModApp(id:ModApp, file?:string) {
     if(!validModApp(id)||file!==undefined&&!validMods({[id]:file}))throw new Error('Aplicativo inválido.');
@@ -151,7 +167,7 @@ export class CatalogStore {
       const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
         // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
         games:local.games,ignored:local.ignored,profiles:local.profiles,manuals:{...local.manuals,...manuals}} : current.retro;
-      return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,
+      return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,
         encryptedSteamKey:current.encryptedSteamKey,encryptedGridKey:current.encryptedGridKey,
         encryptedScreenCredentials:current.encryptedScreenCredentials,encryptedRaCredentials:current.encryptedRaCredentials,
         migrated:true,prefsMigrated:true});

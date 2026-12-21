@@ -71,7 +71,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Epic e GOG opcionais (4.7).
 - Amigos, atividade e notificações de updates e DLCs com filtros (4.8, 4.9).
 - Estatísticas e retrospectivas mensais e anuais (4.16).
-- Atalhos para Game Mod Sync e Game Mod Hub. Contrato de integração pendente (4.20).
+- Atalhos para GameModeSync e GameModeOn. Contrato de integração pendente (4.20).
 - Backups, exportação/importação e portabilidade (4.23).
 - [Testes físicos pendentes da v0.9](../CLAUDE.md#estado-anterior-v09--concluída-validação-física-pendente).
 

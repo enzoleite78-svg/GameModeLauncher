@@ -6,7 +6,7 @@ import './updates.css';
 
 const messages: Record<UpdateState['phase'], string> = {
   unavailable: 'Atualizações indisponíveis nesta edição.',
-  idle: 'A próxima consulta será feita ao abrir o launcher após o intervalo de seis horas.',
+  idle: 'Nenhuma consulta feita nesta abertura.',
   checking: 'Procurando uma nova versão…',
   current: 'O launcher está atualizado.',
   downloading: 'Baixando a nova versão em segundo plano…',
@@ -44,7 +44,8 @@ export function UpdateControls() {
     catch (failure) {
       const text = failure instanceof Error ? failure.message : '';
       setError(text.includes('Feche o jogo antes de atualizar.') ? 'Feche o jogo antes de atualizar.' :
-        action === 'release' ? 'Não foi possível abrir a página da versão.' : 'Não foi possível abrir o instalador.');
+        action === 'release' ? 'Não foi possível abrir a página da versão.' :
+        action === 'check' ? 'Não foi possível procurar atualizações agora.' : 'Não foi possível abrir o instalador.');
     } finally { setBusy(false); }
   }
   if (!state || state.phase === 'unavailable') return null;
@@ -56,6 +57,8 @@ export function UpdateControls() {
         onClick={() => { setError(''); setConfirm('install'); }}>Reiniciar e atualizar</button>}
       {state.previous && <button className="system-row" {...nav('update-rollback')}
         onClick={() => { setError(''); setConfirm('rollback'); }}>Voltar para a versão anterior</button>}
+      {['idle', 'current', 'error'].includes(state.phase) && <button className="system-row" {...nav('update-check')} disabled={busy}
+        onClick={() => void run('check')}>Procurar atualização agora</button>}
       {state.phase === 'release' && <button className="system-row" {...nav('update-release')} disabled={busy}
         onClick={() => void run('release')}>Abrir página da versão</button>}
     </div>

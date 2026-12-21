@@ -107,6 +107,14 @@ const api: LauncherApi = {
     ipcRenderer.on('retro:run', h);
     return () => ipcRenderer.removeListener('retro:run', h);
   },
+  guideTest: () => ipcRenderer.invoke('controller:guideTest'),
+  showSteamAttention: () => ipcRenderer.invoke('steam:showAttention'),
+  steamControllerConfig: appId => ipcRenderer.invoke('steam:controllerConfig', appId),
+  onSteamAttention(cb) {
+    const h = (_: unknown, title: string) => cb(typeof title === 'string' ? title : '');
+    ipcRenderer.on('steam:attention', h);
+    return () => ipcRenderer.removeListener('steam:attention', h);
+  },
   onRetroReport(cb) {
     const h = (_: unknown, r: RetroReport) => cb(r);
     ipcRenderer.on('retro:report', h);
@@ -145,7 +153,8 @@ const api: LauncherApi = {
   backupExport: include => ipcRenderer.invoke('backup:export',include),
   updateState: () => ipcRenderer.invoke('updates:state'),
   updateCommand: action => ipcRenderer.invoke('updates:command', action),
-  backupReview: () => ipcRenderer.invoke('backup:review'),
+  backupReview: (fromHub?: boolean) => ipcRenderer.invoke('backup:review', fromHub === true),
+  backupHubSuggested: () => ipcRenderer.invoke('backup:hubSuggested'),
   backupConfirm: token => ipcRenderer.invoke('backup:confirm',token),
   backupCancel: () => ipcRenderer.invoke('backup:cancel'),
   modStatus: () => ipcRenderer.invoke('mods:status'),

@@ -28,7 +28,7 @@ async function request(url: string, key?: string) {
   });
 }
 
-async function stats(method: string, params: string, key: string) {
+export async function stats(method: string, params: string, key: string) {
   const res = await request(`https://api.steampowered.com/ISteamUserStats/${method}/?l=brazilian&${params}`, key);
   const body = await res.text();
   // Nunca encaminhar uma resposta que reflita a credencial.
@@ -38,7 +38,7 @@ async function stats(method: string, params: string, key: string) {
   throw new Error();
 }
 
-function iconPath(id: number, src?: string) {
+export function iconPath(id: number, src?: string) {
   const file = src?.match(/\/([\w-]{1,128}\.jpg)(?:\?|$)/i)?.[1];
   return file ? `gameimg://achievement/${id}/${file}` : null;
 }

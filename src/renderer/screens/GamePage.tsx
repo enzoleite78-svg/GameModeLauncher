@@ -110,12 +110,17 @@ export function GamePage({
               data-nav
               data-nav-group="gp-actions"
               data-nav-key="game-steam"
-              data-nav-right="trailer-play"
               data-nav-down="achievement-0"
               onClick={() => onSteam(game)}
               onMouseEnter={hoverFocus}
             >
               <SteamIcon /> Abrir na Steam
+            </button>}
+            {/* v1.1: o Steam Input não tem API; a própria Steam abre o configurador deste jogo. */}
+            {steam&&<button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-controller"
+              data-nav-right="trailer-play" data-nav-down="achievement-0" onMouseEnter={hoverFocus}
+              onClick={() => void window.api.steamControllerConfig(game.appId).catch(() => {})}>
+              <SteamIcon /> Configurar controle
             </button>}
           </div>
 

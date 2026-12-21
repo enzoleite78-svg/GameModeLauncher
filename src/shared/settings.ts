@@ -5,6 +5,8 @@ import { quickLayout, validQuickLayout, quickOrder, type QuickLayout } from './q
 
 export const options = {
   diskWarning: [0,5,10,15,20],
+  // v1.1: canto do pop-up de conquistas.
+  achievementCorner: ['bottom-right','bottom-left','top-right','top-left'],
   quickInterval: [1,2,5],
   quickOpacity: [70,85,100],
   keyboardTheme: ['Vidro escuro','Neon','Retrô clássico','Pastel translúcido','Azul console','Roxo vapor'],
@@ -23,6 +25,12 @@ export const options = {
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
 
 export interface Settings {
+  // v1.1: atualização automática, Steam em segundo plano, Discord e pop-up de conquistas.
+  autoUpdate: boolean;
+  steamSilentStart: boolean;
+  discordPresence: boolean;
+  achievementPopup: boolean;
+  achievementCorner: Choice<'achievementCorner'>;
   epicLibrary: boolean;
   gogLibrary: boolean;
   returnAfterGame: boolean;
@@ -57,6 +65,7 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
+  autoUpdate:true, steamSilentStart:false, discordPresence:false, achievementPopup:true, achievementCorner:'bottom-right',
   epicLibrary:false, gogLibrary:false,
   returnAfterGame:true, shutdownOnMenuExit:false,
   diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
@@ -72,7 +81,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
+const booleans = ['autoUpdate','steamSilentStart','discordPresence','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

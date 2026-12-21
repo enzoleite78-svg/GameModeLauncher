@@ -1121,6 +1121,11 @@ img {
   gap: 2rem;
   animation: launch-pop 520ms var(--spring);
 }
+.steam-attention { background: rgba(8, 10, 14, .88); }
+.steam-attention h2 { margin: 0; font-size: 1.8rem; }
+.steam-attention p { max-width: 40rem; text-align: center; }
+.steam-attention-actions { display: flex; gap: 1rem; }
+.steam-attention-actions button { padding: .8rem 1.6rem; border-radius: .7rem; font-size: 1.05rem; }
 .launch-logo {
   max-width: 34rem;
   max-height: 14rem;
@@ -1430,13 +1435,13 @@ html[data-mode='retro'] #root {
 .preferences { display: grid; gap: 0.85rem; margin-bottom: 1.6rem; }
 .setup-line { justify-content: space-between; }
 .setup-line span { font-size: 1.15rem; }
-.preferences i {
+.preferences i, .store-settings .setup-line i {
   width: 3.3rem;
   border-radius: 2rem;
   background: #657284;
   padding: 0.24rem;
 }
-.preferences i::before {
+.preferences i::before, .store-settings .setup-line i::before {
   content: '';
   display: block;
   width: 1.35rem;
@@ -1445,8 +1450,8 @@ html[data-mode='retro'] #root {
   background: white;
   transition: transform 160ms var(--ease);
 }
-.preferences [aria-checked=true] i { background: var(--accent); }
-.preferences [aria-checked=true] i::before { transform: translateX(1.47rem); background: #09212c; }
+.preferences [aria-checked=true] i, .store-settings [aria-checked=true] i { background: var(--accent); }
+.preferences [aria-checked=true] i::before, .store-settings [aria-checked=true] i::before { transform: translateX(1.47rem); background: #09212c; }
 .key-box { text-align: left; padding: 1.8rem; border-radius: 1.4rem; font-size: 1.35rem; }
 .key-box input { flex: 1; min-width: 0; background: #0004; }
 .key-box [role=alert] { margin-top: 1rem; font-size: 1.15rem; color: #ffb89f; }

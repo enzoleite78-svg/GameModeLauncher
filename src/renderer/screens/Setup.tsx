@@ -414,6 +414,16 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
           <Toggle k="epicLibrary" label="Biblioteca Epic Games" toast={toast}/>
           <Toggle k="gogLibrary" label="Biblioteca GOG" toast={toast}/>
         </section>}
+        {settings && <section aria-label="Steam, Discord e conquistas" className="store-settings">
+          <h2>Steam, Discord e conquistas</h2>
+          <p>O pop-up de conquistas usa as chaves da Steam e do RetroAchievements já salvas.</p>
+          <Toggle k="discordPresence" label="Mostrar no Discord o que estou jogando" toast={toast}/>
+          <Toggle k="steamSilentStart" label="Abrir a Steam em segundo plano com o launcher" toast={toast}/>
+          <Toggle k="achievementPopup" label="Pop-up de conquistas" toast={toast}/>
+          <Cycle k="achievementCorner" label="Canto do pop-up" values={options.achievementCorner} toast={toast}
+            names={{'bottom-right':'Inferior direito','bottom-left':'Inferior esquerdo','top-right':'Superior direito','top-left':'Superior esquerdo'}}/>
+          <Toggle k="autoUpdate" label="Procurar atualizações ao abrir" toast={toast}/>
+        </section>}
         {settings&&<div className="backup-layout"><BackupControls/><ModSettings/></div>}
         {settings && <UpdateControls />}
         {settings && <div className="settings-columns">

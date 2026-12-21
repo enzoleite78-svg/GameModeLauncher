@@ -75,6 +75,10 @@ export function App() {
     const timeout = setTimeout(() => setLaunching(null), 9000);
     return () => clearTimeout(timeout);
   }, [launching]);
+  // v1.1: diálogo da Steam (atualização, Steam Cloud, login) que ficou aberto durante a abertura.
+  const [steamAttention, setSteamAttention] = useState<string | null>(null);
+  useEffect(() => window.api.onSteamAttention(title => { setLaunching(null); setSteamAttention(title || 'Steam'); }), []);
+  useLayoutEffect(() => { if (steamAttention) focusByKey('steam-show', false); }, [steamAttention]);
   const launchFocus = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     if (launching || !launchFocus.current) return;
@@ -179,8 +183,8 @@ export function App() {
   useEffect(() => window.api.onCapture(() => pulse('capture')), []);
 
   // refs para os tratadores registrados uma vez só
-  const st = useRef({ mode, stack, launching, games });
-  st.current = { mode, stack, launching, games };
+  const st = useRef({ mode, stack, launching, games, steamAttention });
+  st.current = { mode, stack, launching, games, steamAttention };
 
   const toast = useCallback((text: string, tone: ToastMsg['tone'] = 'info') => {
     if(getSettings().doNotDisturb)return;
@@ -325,7 +329,12 @@ export function App() {
   );
 
   const goBack = useCallback(() => {
-    const { stack, launching, mode } = st.current;
+    const { stack, launching, mode, steamAttention } = st.current;
+    if (steamAttention) {
+      setSteamAttention(null);
+      sfx.back();
+      return;
+    }
     if (launching) {
       setLaunching(null);
       sfx.back();
@@ -695,6 +704,21 @@ export function App() {
         avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
         open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}
         close={() => { setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
+      {steamAttention && (
+        <div className="launch-overlay steam-attention" data-nav-layer role="alertdialog" aria-labelledby="steam-attention-title">
+          <div className="launch-card">
+            <h2 id="steam-attention-title">A Steam precisa da sua atenção</h2>
+            <p>A janela “{steamAttention}” pede uma decisão antes de o jogo abrir.</p>
+            <div className="steam-attention-actions">
+              <button data-nav data-nav-key="steam-show" className="folder-primary" onClick={() => {
+                setSteamAttention(null);
+                void window.api.showSteamAttention().then(ok => { if (!ok) toast('A janela da Steam já foi fechada.', 'info'); }).catch(() => {});
+              }}>Mostrar a Steam</button>
+              <button data-nav data-nav-key="steam-dismiss" onClick={() => setSteamAttention(null)}>Fechar aviso</button>
+            </div>
+          </div>
+        </div>
+      )}
       {launching && (
         <div className="launch-overlay" data-nav-layer>
           <Backdrop game={launching} blur />

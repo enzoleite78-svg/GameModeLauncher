@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { EventEmitter } = require('node:events');
 let toggle;
+let game;
+const registered = new Set();
 
 require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   const { BrowserWindow } = require('electron');
@@ -35,22 +37,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
     }
     assert.fail('O overlay não abriu');
   }
-  // O documento do launcher não tem acesso ao canal privilegiado do pause.
-  await assert.rejects(js("window.api.pause('state')"));
-  const outside = await open();
-  assert.ok(await outside.run('document.querySelector("[data-nav-key=pause-close]").disabled'));
-  for (const id of ['suspend', 'shutdown']) {
-    // Clica no botão específico, sem depender do foco do Windows entre dois IPCs.
-    await outside.run('{const button=document.querySelector("[data-nav-key=pause-' + id + ']");button.focus();button.click();}');
-    for(let i=0;i<30&&await outside.key()!=='pause-cancel';i++)await wait(100);
-    assert.equal(await outside.key(),'pause-cancel');
-    await outside.action('back');
-    for(let i=0;i<30&&await outside.key()!=='pause-'+id;i++)await wait(100);
-    assert.equal(await outside.key(),'pause-'+id);
-  }
-  await outside.action('back');
-  assert.ok(outside.win.isDestroyed());
-
+  // v1.1: fora de uma partida, Ctrl+Shift+Home não fica registrado no Windows.
+  assert.ok(!registered.has('Control+Shift+Home'));
+  assert.ok(!registered.has('Control+Shift+End'));
   // O scanner lê uma ROM fictícia. O spawn abaixo é interceptado antes de iniciar o aplicativo.
   let id;
   for (let i = 0; i < 50 && !id; i++) {
@@ -59,7 +48,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   }
   assert.ok(id);
   await js('window.api.retroLaunch(' + JSON.stringify(id) + ')');
-  await wait(250);
+  for (let i = 0; i < 50 && !registered.has('Control+Shift+Home'); i++) await wait(100);
+  assert.ok(registered.has('Control+Shift+Home') && registered.has('Control+Shift+End'));
   const inside = await open();
   assert.match(await inside.run('document.querySelector("h1").textContent'), /Aurora/);
   await inside.action('right');
@@ -85,13 +75,37 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   for (let i = 0; i < 30 && await js('!!document.querySelector(".guide-tip")'); i++) await wait(100);
   assert.ok(home.win.isDestroyed());
   assert.ok(await js('!document.querySelector(".guide-tip")'));
+  // Ao fechar o emulador, os atalhos são devolvidos ao Windows.
+  game.exitCode = 0;
+  game.emit('exit', 0);
+  for (let i = 0; i < 50 && registered.has('Control+Shift+Home'); i++) await wait(100);
+  assert.ok(!registered.has('Control+Shift+Home') && !registered.has('Control+Shift+End'));
+  // O mesmo callback é o que o Guide usa fora da partida.
+  // O documento do launcher não tem acesso ao canal privilegiado do pause.
+  await assert.rejects(js("window.api.pause('state')"));
+  const outside = await open();
+  assert.ok(await outside.run('document.querySelector("[data-nav-key=pause-close]").disabled'));
+  for (const id of ['suspend', 'shutdown']) {
+    // Clica no botão específico, sem depender do foco do Windows entre dois IPCs.
+    await outside.run('{const button=document.querySelector("[data-nav-key=pause-' + id + ']");button.focus();button.click();}');
+    for(let i=0;i<30&&await outside.key()!=='pause-cancel';i++)await wait(100);
+    assert.equal(await outside.key(),'pause-cancel');
+    await outside.action('back');
+    for(let i=0;i<30&&await outside.key()!=='pause-'+id;i++)await wait(100);
+    assert.equal(await outside.key(),'pause-'+id);
+  }
+  await outside.action('back');
+  assert.ok(outside.win.isDestroyed());
+
   console.log('Pause dentro e fora da partida, canais, rotas, foco e Voltar OK');
 }, dir => {
   const { globalShortcut } = require('electron');
   globalShortcut.register = (key, cb) => {
     if (key === 'Control+Shift+Home') toggle = cb;
+    registered.add(key);
     return true;
   };
+  globalShortcut.unregister = key => { registered.delete(key); };
   const roms = path.join(dir, 'roms');
   fs.mkdirSync(roms);
   fs.writeFileSync(path.join(roms, 'Aurora.sfc'), 'Teste');
@@ -109,7 +123,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   cp.spawn = (exe, ...args) => {
     assert.doesNotMatch(exe, /(?:taskkill|shutdown)\.exe$/i);
     if (exe !== emulator.exe) return spawn(exe, ...args);
-    const child = Object.assign(new EventEmitter(), { pid: 99999999, exitCode: null });
+    const child = game = Object.assign(new EventEmitter(), { pid: 99999999, exitCode: null });
     setImmediate(() => child.emit('spawn'));
     return child;
   };

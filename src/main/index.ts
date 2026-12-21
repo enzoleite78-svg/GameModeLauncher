@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { homedir, tmpdir } from 'node:os';
 import { validCaptureStep, captureLibrary, captureGridSource, capturePcCount, captureRetroLibrary, capturePerformanceImage } from './captureLibrary';
 import { measureCapture } from './capturePerformance';
-import { app, BrowserWindow, dialog, globalShortcut, ipcMain, protocol, screen, shell } from 'electron';
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, net, protocol, screen, shell } from 'electron';
 import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, type Haptic } from '../shared/controllers';
 import { QuickPanelService } from './quickPanel';
 import { displayList, prepareDisplay } from './native/display';
@@ -19,7 +19,9 @@ import { listBluetooth } from './bluetooth';
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames } from '../shared/stores';
-import { gameTargets, pcBattery, shutdown, volume } from './native/windows';
+import { gameTargets, minimizeQuietly, pcBattery, processFiles, restoreWindow, shutdown, topWindows, volume } from './native/windows';
+import { SteamQuiet, steamProcess } from './steamQuiet';
+import { spawn as spawnProcess } from 'node:child_process';
 import { Overlay, type RunningGame } from './overlay';
 import { MouseMode } from './mouseMode';
 import { NativeInput, shortcut } from './native/input';
@@ -54,7 +56,10 @@ import type { StatGame, StatisticsReport } from '../shared/statistics';
 import { SteamFriends, SteamNews, newsGames } from './social';
 import type { FriendsResult, NewsResult } from '../shared/social';
 import { readSteamKey } from './steamKey';
-import { GameDetails } from './details';
+import { GameDetails, iconPath, stats } from './details';
+import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget } from './achievements';
+import { AchievementPopup } from './achievementPopup';
+import { download as raDownload } from './retroAchievements';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { currentUser, findSteamPath, getRunningAppId, scanSteam } from './steam';
@@ -65,6 +70,8 @@ import { DiagnosticLog } from './diagnosticLog';
 import { diagnosticText, gpuLabel, RestoreRequest, saveResetBackup, windowsVersion } from './maintenance';
 import type { DiagnosticSummary } from '../shared/maintenance';
 import { noLinks } from './realPath';
+import { consumeHubSetup } from './hubSetup';
+import { DiscordPresence, type Presence } from './discord';
 
 const args = process.argv.slice(1);
 const consoleStartup = args.includes('--console');
@@ -132,6 +139,8 @@ let avatarPath: string | null = null;
 let catalog: CatalogStore;
 const friends = new SteamFriends();
 let steamId64: string | null = simulated ? '76561197960265729' : null;
+// v1.1: definido em start(); o monitor da partida informa o jogo atual (ou null).
+let watchAchievements: ((target: AchievementTarget | null) => void) | undefined;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
 let captures: Captures;
@@ -140,20 +149,32 @@ let scanner: RetroScanner | undefined;
 // F11 global só enquanto um jogo confirmado estiver rodando; dentro do launcher não captura.
 // `shortcutApp`: appId da Steam ou 'retro:<id>' do jogo retrô armado (v0.5).
 let shortcutApp: number | string = 0;
+let f11 = false;
+// Ctrl+Shift+Home/End (v1.1): só existem com um jogo confirmado. Fora da partida a
+// combinação volta a ser dos outros programas (ex.: selecionar texto até o fim).
+let gameKeys: { on(): void; off(): void } | undefined;
 function armCapture(appId: number | string, retroTitle?: string) {
-  if (captureDir || shortcutApp === appId) return;
-  disarmCapture();
+  if (captureDir) return;
+  if (shortcutApp !== appId) {
+    disarmCapture();
+    shortcutApp = appId;
+    gameKeys?.on();
+  }
+  if (f11) return;
   const target = typeof appId === 'number' || externalId(appId) ? appId : { retro: retroTitle ?? 'Jogo' };
   try {
-    if (globalShortcut.register('F11', () => {
+    // Uma falha (F11 ocupado) é tentada de novo na próxima confirmação da partida.
+    f11 = globalShortcut.register('F11', () => {
       // Se o menu cobre a partida, retirá-lo antes de capturar o monitor.
       if (overlay?.window) void overlay.command('capture');
       else if (!win?.isFocused()) void captures.capture(target);
-    })) shortcutApp = appId;
+    });
   } catch { /* atalho em uso por outro programa */ }
 }
 function disarmCapture() {
-  if (shortcutApp) globalShortcut.unregister('F11');
+  if (f11) globalShortcut.unregister('F11');
+  f11 = false;
+  if (shortcutApp) gameKeys?.off();
   shortcutApp = 0;
 }
 
@@ -322,12 +343,36 @@ function sendState(s: GameState) {
   win?.webContents.send('game:state', s);
 }
 
+// Steam silenciosa (v1.1). Só lê processos e janelas da própria Steam; nunca fecha nada.
+let steamDir: string | null = null;
+const steamPids = () => steamDir ? new Set(processFiles(file => steamProcess(steamDir!, file)).map(p => p.pid)) : new Set<number>();
+const steamQuiet = new SteamQuiet({
+  steamPids,
+  windows: pids => topWindows(pids),
+  minimize: hwnd => { minimizeQuietly(hwnd); },
+  attention: title => win?.webContents.send('steam:attention', title),
+  now: () => Date.now(),
+});
+/** Abre a Steam em segundo plano. Com um jogo, a própria Steam o inicia ao terminar de abrir. */
+function startSteamSilently(appId?: number) {
+  if (!steamDir || captureDir || safeMode || steamPids().size) return false;
+  try {
+    const child = spawnProcess(path.join(steamDir, 'steam.exe'), ['-silent', ...(appId ? ['steam://rungameid/' + appId] : [])],
+      { shell: false, detached: true, stdio: 'ignore', windowsHide: false });
+    child.once('error', () => {});
+    child.unref();
+    return true;
+  } catch { return false; }
+}
+
 async function launch(appId: number) {
   if (session && (!session.running || session.appId === appId)) throw new Error('Já existe um jogo em execução ou iniciando.');
   const previous = session;
   session = { appId, running: false };
   try {
-    await shell.openExternal(`steam://rungameid/${appId}`);
+    // Durante a abertura, janelas passivas da Steam são minimizadas sem roubar o foco.
+    if (!captureDir && !safeMode) steamQuiet.watch(45_000);
+    if (!startSteamSilently(appId)) await shell.openExternal(`steam://rungameid/${appId}`);
     watchGame(appId);
   } catch {
     session = null;
@@ -773,6 +818,19 @@ async function start() {
   void logs.write(safeMode ? 'Launcher iniciado em modo seguro.' : 'Launcher iniciado.');
   catalog = new CatalogStore(app.getPath('userData'));
   await catalog.load();
+  // GameModeHub (v1.1): escolhas da instalação, aplicadas só num perfil que ainda não passou pelo onboarding.
+  let hubStartup: boolean | undefined;
+  if (!captureDir && !portableSmoke && !catalog.snapshot().readOnly) {
+    try {
+      const hub = await consumeHubSetup(app.getPath('userData'), !catalog.snapshot().onboardingDone);
+      if (hub) {
+        await catalog.saveSettings(hub.settings);
+        await catalog.saveHubSuggestions({ romFolder: hub.romFolder, importBackup: hub.importBackup });
+        hubStartup = hub.startup;
+        void logs.write('Escolhas do GameModeHub aplicadas.');
+      }
+    } catch { void logs.write('Escolhas do GameModeHub ignoradas.'); }
+  }
   if (portableSmoke) {
     if (await fs.lstat(path.join(app.getPath('userData'), 'catalog.json')).catch(() => undefined)) { app.exit(1); return; }
     await catalog.saveSettings({});
@@ -795,6 +853,11 @@ async function start() {
   const grid = new GridArt(catalog, images.cache, preview ? captureGridSource(images) : undefined);
   // Descobre a Steam já na abertura: as capas do catálogo salvo pedem imagens antes do primeiro scan.
   discovery = pcFixture ? Promise.resolve(null) : findSteamPath().then((p) => { images.setSteamPath(p); return p; }, () => null);
+  void discovery.then(dir => {
+    steamDir = dir;
+    // Opção "Abrir a Steam em segundo plano com o launcher" (desligada por padrão).
+    if (dir && catalog.settings.steamSilentStart && startSteamSilently()) steamQuiet.watch(60_000);
+  });
   // Confirmar o proprietário antes de mostrar as horas do catálogo na abertura.
   if (!simulated && catalog.snapshot().library?.steamId64) {
     const root = await discovery;
@@ -893,6 +956,49 @@ async function start() {
     return raUsernameMask(catalog);
   });
   handle('ra:progress', (_, id, refresh) => ra.forGame(id, refresh === true));
+  // Pop-up de conquistas (v1.1). Só consulta durante a partida, com as chaves do usuário.
+  const steamSchemas = new Map<number, unknown>();
+  const popup = new AchievementPopup({
+    corner: () => catalog.settings.achievementCorner,
+    // "Não perturbe" tira só o som; o pop-up continua aparecendo.
+    volume: () => catalog.settings.sound && !catalog.settings.doNotDisturb ? catalog.settings.volume / 100 : 0,
+    icon: async url => {
+      const response = await net.fetch(url);
+      if (!response.ok) return undefined;
+      const bytes = Buffer.from(await response.arrayBuffer());
+      if (bytes.length > 512 * 1024) return undefined;
+      const type = response.headers.get('content-type') ?? '';
+      return /^image\/(png|jpeg|gif|webp)$/.test(type) ? 'data:' + type + ';base64,' + bytes.toString('base64') : undefined;
+    },
+  });
+  const watcher = new AchievementWatcher({
+    steam: async appId => {
+      const key = await readSteamKey(catalog);
+      if (!key || !steamId64) return null;
+      if (!steamSchemas.has(appId)) steamSchemas.set(appId, await stats('GetSchemaForGame/v2', 'appid=' + appId, key));
+      const player = await stats('GetPlayerAchievements/v1', 'appid=' + appId + '&steamid=' + steamId64, key);
+      return parseSteamProgress(player, steamSchemas.get(appId), src => iconPath(appId, src));
+    },
+    retro: async () => {
+      const credentials = await readRaCredentials(catalog);
+      if (!credentials) return null;
+      // Host e endpoint fixos; redirecionamento recusado antes de reenviar a chave.
+      const url = new URL('https://retroachievements.org/API/API_GetUserRecentAchievements.php');
+      url.search = new URLSearchParams({ u: credentials.username, m: '120', y: credentials.key }).toString();
+      const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
+      return parseRecent(JSON.parse((await raDownload(response, 256 * 1024)).toString()));
+    },
+    show: unlock => {
+      const badge = unlock.icon?.match(/^gameimg:\/\/ra-badge\/(\d{1,12}\.png)$/)?.[1];
+      if (badge) ra.allowBadge(badge);
+      popup.push(unlock);
+    },
+  });
+  watchAchievements = target => {
+    if (!target || captureDir || safeMode || !catalog.settings.achievementPopup) watcher.stop();
+    else watcher.start(target);
+  };
+  app.once('will-quit', () => { watcher.stop(); popup.dispose(); });
   protocol.handle('gameimg', async (req) => {
     if (pcFixture) return capturePerformanceImage(new URL(req.url));
     const localArt = await ra.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
@@ -1193,7 +1299,11 @@ async function start() {
     if (await getRunningAppId()) return true;
     const targets = installations.size ? await gameTargets(file => !!processGame(installations, file)) : [];
     return targets.length > 0 || !!session || !!externalPending || !!externalRunning || !!runningRetro?.busy || saves.writing || backup.writing;
-  }).then(source => { releases = new Releases(source); void releases.start(); }).catch(() => {});
+  }).then(source => {
+    releases = new Releases(source);
+    // v1.1: com a atualização automática desligada, nada é consultado ao abrir.
+    if (catalog.settings.autoUpdate) void releases.start();
+  }).catch(() => {});
   handle('backup:export',async(_,includeCaptures)=>{
     if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
     if(typeof includeCaptures!=='boolean')throw new Error('Opção inválida.');
@@ -1204,12 +1314,17 @@ async function start() {
     try{return (await backup.export(picked.filePaths[0],includeCaptures)).summary;}
     catch{throw new Error('Não foi possível exportar. Confira os arquivos e o destino.');}
   });
-  handle('backup:review',async()=>{
+  // v1.1: a interface só sabe se existe um backup indicado pelo GameModeHub, nunca o caminho.
+  handle('backup:hubSuggested',()=>!!catalog.hubSuggestions.importBackup);
+  handle('backup:review',async(_,fromHub)=>{
     backup.cancel();
     if(backupDemo)return {...backupSummary,token:'demonstracao'};
     if(captureDir)throw new Error('Indisponível na captura.');
-    const picked=await dialog.showOpenDialog(needWin(),{title:'Selecione a pasta .launcher-backup',properties:['openDirectory']});
+    const hub=fromHub===true?catalog.hubSuggestions.importBackup:undefined;
+    const picked=hub?{canceled:false,filePaths:[hub]}:await dialog.showOpenDialog(needWin(),{title:'Selecione a pasta .launcher-backup',
+      defaultPath:catalog.hubSuggestions.importBackup,properties:['openDirectory']});
     if(picked.canceled||!picked.filePaths[0])return null;
+    // A revisão e a confirmação são as mesmas de uma importação escolhida à mão.
     try{return await backup.review(picked.filePaths[0]);}
     catch{throw new Error('Backup incompatível, incompleto ou alterado.');}
   });
@@ -1379,6 +1494,20 @@ async function start() {
     if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
     await shell.openExternal(`steam://nav/games/details/${appId}`);
   });
+  // v1.1: mostra o diálogo da Steam que pediu atenção durante a abertura.
+  handle('steam:showAttention', () => {
+    const hwnd = steamQuiet.attentionWindow;
+    if (hwnd === undefined) return false;
+    // Revalida que a janela continua sendo da Steam antes de trazê-la para a frente.
+    const live = topWindows(steamPids()).some(w => String(w.hwnd) === String(hwnd));
+    steamQuiet.attentionWindow = undefined;
+    return live && restoreWindow(hwnd);
+  });
+  // v1.1 (C7): configuração de controle do jogo no Steam Input. A Steam não tem API para isso.
+  handle('steam:controllerConfig', async (_e, appId: number) => {
+    if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
+    await shell.openExternal(`steam://controllerconfig/${appId}`);
+  });
   handle('app:quit', () => app.quit());
   handle('catalog:completeOnboarding', (_, avatar) => catalog.completeOnboarding(avatar));
   handle('grid:keySuffix', () => steamKeySuffix(catalog, 'grid'));
@@ -1433,6 +1562,10 @@ async function start() {
   const main = win!;
   // No desenvolvimento o executável do Electron também precisa do caminho do app.
   const login = () => ({path:process.execPath,args:app.isPackaged?['--console']:[app.getAppPath(),'--console']});
+  // Início com o Windows escolhido no GameModeHub. Só ligado num executável empacotado.
+  if (hubStartup !== undefined && app.isPackaged && process.platform === 'win32') {
+    try { app.setLoginItemSettings({ ...login(), openAtLogin: hubStartup }); } catch { /* fica nas Configurações */ }
+  }
   const startup = () => {
     if(captureDir)return false;
     if(process.platform!=='win32')return null;
@@ -1597,11 +1730,60 @@ async function start() {
     return { title, start, source: 'Steam', target: appId, dir: installed.get(appId),
       cover: 'gameimg://steam/' + appId + '/capsule' + (art ? '?art=' + art : '') };
   }
+  // Discord (v1.1): só lê o estado já conhecido; nenhuma consulta nova ao Windows.
+  // Jogos ocultos nunca aparecem. Fora de partida, a conexão com o Discord é fechada.
+  function presence(): Presence | null {
+    if (captureDir || safeMode || !catalog.settings.discordPresence) return null;
+    const hidden = new Set(catalog.snapshot().organization.hidden);
+    const retro = retroLauncher.pauseSession;
+    if (retro) {
+      if (retro.game.hidden) return null;
+      return { title: displayTitle(catalog.retro, retro.game), platform: systemById(retro.game.system)?.name ?? 'Retrô', start: retro.start };
+    }
+    const game = currentGame();
+    if (!game) return null;
+    if (typeof game.target === 'number') {
+      if (hidden.has('steam:' + game.target)) return null;
+      return { title: game.title, platform: 'Steam', start: game.start,
+        image: 'https://cdn.cloudflare.steamstatic.com/steam/apps/' + game.target + '/header.jpg' };
+    }
+    if (typeof game.target === 'string' && hidden.has(game.target)) return null;
+    return { title: game.title, platform: game.source, start: game.start };
+  }
+  const discord = new DiscordPresence();
+  let presenceKey = '';
+  const presenceTimer = setInterval(() => {
+    // Conquistas: só com a partida confirmada (Steam) ou o emulador aberto (Retrô).
+    const retroGame = retroLauncher.pauseSession;
+    watchAchievements?.(retroGame ? { kind: 'retro', game: displayTitle(catalog.retro, retroGame.game) }
+      : playing && !playing.awaitingConfirmation ? { kind: 'steam', appId: playing.appId, game: currentGame()?.title ?? '' } : null);
+    const next = presence();
+    const key = next ? JSON.stringify(next) : '';
+    if (key === presenceKey) return;
+    presenceKey = key;
+    discord.set(next);
+  }, 3000);
+  presenceTimer.unref();
+  main.once('closed', () => { clearInterval(presenceTimer); discord.dispose(); });
   // Em modo seguro o painel interno ainda abre, mas nenhuma janela de sobreposição é criada.
   const menu = overlay = safeMode ? undefined : new Overlay(main, rendererURL + '#overlay', currentGame,
     (target, display) => void captures.capture(target, display), !!captureDir, () => catalog.settings.keyboardTheme);
   handle('pause:command', (_, action, token) => menu?.command(action, token));
   const pads = captureDir || safeMode ? undefined : xinput();
+  // v1.1 (C7): o usuário aperta Guide em até 10 s. Se o XInput não vê o botão com a Steam aberta,
+  // o Steam Input o está capturando. Nada da configuração da Steam é lido ou alterado.
+  let guideTest: Promise<string> | undefined;
+  handle('controller:guideTest', () => guideTest ??= new Promise<string>(resolve => {
+    if (!pads) { resolve('unavailable'); return; }
+    const until = Date.now() + 10_000;
+    const timer = setInterval(() => {
+      const list = pads.read();
+      if (list.some(p => p.guide)) { clearInterval(timer); resolve('ok'); return; }
+      if (Date.now() < until) return;
+      clearInterval(timer);
+      resolve(!list.length ? 'no-pad' : steamPids().size ? 'captured' : 'missed');
+    }, 40);
+  }).finally(() => { guideTest = undefined; }));
   let vibrating: number | undefined;
   let stopVibration: NodeJS.Timeout | undefined;
   function resetVibration(){
@@ -1750,7 +1932,22 @@ async function start() {
   };
   if (!captureDir && menu) {
     const toggle = () => { if (!main.isDestroyed()) menu.toggle(); };
-    try { globalShortcut.register(shortcut, toggle); globalShortcut.register('Control+Shift+End',quickToggle); } catch { /* atalho ocupado */ }
+    let keys = false;
+    gameKeys = {
+      on() {
+        if (keys) return;
+        // Só marca como registrado se o Electron aceitou; atalho ocupado por outro app fica livre.
+        try { globalShortcut.register(shortcut, toggle); keys = true; globalShortcut.register('Control+Shift+End', quickToggle); }
+        catch { /* atalho ocupado */ }
+      },
+      off() {
+        if (!keys) return;
+        keys = false;
+        try { globalShortcut.unregister(shortcut); globalShortcut.unregister('Control+Shift+End'); } catch { /* já liberado */ }
+      },
+    };
+    // A janela pode ter sido recriada com uma partida já em andamento.
+    if (shortcutApp) gameKeys.on();
     if (pads) {
       menu.hasController = () => pads.read().length > 0;
       const mouse = new MouseMode();
@@ -1786,7 +1983,8 @@ async function start() {
     menu?.dismiss('quit');
     closeHud?.();
     sensors.close();
-    if (!captureDir && menu) { globalShortcut.unregister(shortcut); globalShortcut.unregister('Control+Shift+End'); }
+    gameKeys?.off();
+    gameKeys = undefined;
   });
 }
 

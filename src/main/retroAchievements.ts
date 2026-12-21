@@ -98,7 +98,7 @@ function cachedProgress(value: unknown, key: string): Progress | null {
     row.hardcore >= 0 && row.hardcore <= items.length ? row.hardcore : undefined };
 }
 
-async function download(response: Response, limit: number) {
+export async function download(response: Response, limit: number) {
   if (!response.ok) { await response.body?.cancel(); throw new Error('Resposta indisponível.'); }
   const reader = response.body?.getReader();
   if (!reader) throw new Error('Resposta vazia.');
@@ -256,6 +256,9 @@ export class RetroAchievements {
       return { status: 'ok', ...data };
     } catch { return { status: 'error' }; }
   }
+
+  /** Libera o ícone de uma conquista recebida pelo pop-up (v1.1). */
+  allowBadge(name: string) { if (badgeFile.test(name)) this.knownBadges.add(name); }
 
   async serve(url: URL) {
     if (url.hostname !== 'ra-badge') return null;

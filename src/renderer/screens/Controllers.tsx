@@ -140,6 +140,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
           {({6:'LT',7:'RT',10:'L3',11:'R3',12:'↑',13:'↓',14:'←',15:'→',16:'Guide'} as Record<number,string>)[i]??physicalLabel(raw?controllerFamily(raw.id):family,i)}
         </span>)}</div>
       <button data-nav data-nav-key="control-test-vibration" onClick={()=>pulse('select')}>Testar vibração</button>
+      <GuideTest/>
     </section>:<>
       <button className="control-family" data-nav data-nav-key="control-family" onClick={()=>setFamily(families[(families.indexOf(family)+1)%families.length])}>
         Perfil em edição <b>{labels[family]} ›</b>
@@ -192,4 +193,30 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       </div>}
     </>}
   </main>;
+}
+
+const guideResults = {
+  ok: 'O launcher recebeu o Guide. Tudo certo.',
+  'no-pad': 'Nenhum controle XInput conectado.',
+  missed: 'O Guide não chegou. Confira se o controle está no modo XInput e tente de novo.',
+  unavailable: 'Teste indisponível neste modo.',
+} as const;
+
+/** v1.1 (C7): verifica se o Steam Input está capturando o Guide e explica como liberar. */
+function GuideTest() {
+  const [state, setState] = useState<'idle' | 'waiting' | Awaited<ReturnType<typeof window.api.guideTest>>>('idle');
+  return <div className="guide-test" aria-live="polite">
+    <button data-nav data-nav-key="control-guide-test" disabled={state === 'waiting'}
+      onClick={() => { setState('waiting'); void window.api.guideTest().then(setState).catch(() => setState('unavailable')); }}>
+      {state === 'waiting' ? 'Aperte o Guide agora… (10 s)' : 'Testar o botão Guide'}
+    </button>
+    {state === 'captured' ? <div className="guide-help" role="alert">
+      <b>A Steam está capturando o Guide.</b>
+      <ol>
+        <li>Na Steam, abra Configurações → Controle.</li>
+        <li>Em "Botão Guide foca a Steam", desligue a opção (o nome pode variar conforme a versão).</li>
+        <li>Se preferir manter o Steam Input, use o atalho do controle configurado em Atalhos XInput para abrir o menu do launcher.</li>
+      </ol>
+    </div> : state !== 'idle' && state !== 'waiting' && <p>{guideResults[state]}</p>}
+  </div>;
 }

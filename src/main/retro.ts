@@ -118,7 +118,8 @@ export class RetroService {
   /** Adiciona uma pasta de jogos pelo diálogo nativo e já agenda a leitura dela. */
   async addDir(win: BrowserWindow, system: unknown) {
     const cfg = this.system(system);
-    const result = await dialog.showOpenDialog(win, { title: 'Pasta de jogos', properties: ['openDirectory'] });
+    // A pasta indicada no GameModeHub só é o ponto de partida do diálogo.
+    const result = await dialog.showOpenDialog(win, { title: 'Pasta de jogos', defaultPath: this.catalog.hubSuggestions.romFolder, properties: ['openDirectory'] });
     const dir = result.filePaths[0];
     if (result.canceled || !dir) return null;
     if (!absPath(dir)) throw new Error('Esse caminho não é aceito (use uma pasta local ou de rede).');

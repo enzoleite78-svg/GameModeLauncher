@@ -134,3 +134,48 @@ export async function closeSteam(dir: string, targets: Target[], sameGame: () =>
     return run('taskkill', ['/PID', String(t.pid)]);
   }))).every(Boolean);
 }
+
+// v1.1: lista síncrona e leve de processos (caminho do executável), sem conferir atalhos.
+// Usada só para reconhecer a Steam; nunca autoriza encerrar nada.
+export function processFiles(matches: (file: string) => boolean) {
+  const ids = Buffer.alloc(65536);
+  const used = Buffer.alloc(4);
+  const result: { pid: number; file: string }[] = [];
+  if (!enumerate?.(ids, ids.length, used) || used.readUInt32LE() >= ids.length) return result;
+  for (let i = 0; i < used.readUInt32LE(); i += 4) {
+    const target = inspect(ids.readUInt32LE(i));
+    if (target && matches(target.file)) result.push({ pid: target.pid, file: target.file });
+  }
+  return result;
+}
+
+// Janelas de nível superior por FindWindowExW, sem callback nativo.
+const findWindow = user?.('FindWindowExW', 'uintptr_t', 'uintptr_t', 'uintptr_t', 'void *', 'void *');
+const visible = user?.('IsWindowVisible', 'int', 'uintptr_t');
+const iconic = user?.('IsIconic', 'int', 'uintptr_t');
+const ownerWindow = user?.('GetWindow', 'uintptr_t', 'uintptr_t', 'uint32');
+const text = user?.('GetWindowTextW', 'int', 'uintptr_t', 'void *', 'int');
+const show = user?.('ShowWindow', 'int', 'uintptr_t', 'int');
+
+export interface TopWindow { hwnd: number | bigint; pid: number; title: string; owned: boolean }
+export function topWindows(pids: ReadonlySet<number>): TopWindow[] {
+  const found: TopWindow[] = [];
+  if (!findWindow || !owner || !visible || !pids.size) return found;
+  let hwnd: number | bigint = 0;
+  for (let n = 0; n < 4096; n++) {
+    hwnd = findWindow(0, hwnd, null, null);
+    if (!hwnd) break;
+    if (!visible(hwnd) || iconic?.(hwnd)) continue;
+    const pid = Buffer.alloc(4);
+    if (!owner(hwnd, pid) || !pids.has(pid.readUInt32LE())) continue;
+    const buffer = Buffer.alloc(512);
+    const length = text?.(hwnd, buffer, 256) ?? 0;
+    // GW_OWNER (4): diálogos têm dono; a janela principal da Steam não.
+    found.push({ hwnd, pid: pid.readUInt32LE(), title: buffer.toString('utf16le', 0, length * 2), owned: !!ownerWindow?.(hwnd, 4) });
+  }
+  return found;
+}
+/** SW_SHOWMINNOACTIVE: minimiza sem roubar o foco de quem está na frente. */
+export function minimizeQuietly(hwnd: number | bigint) { return !!show?.(hwnd, 7); }
+/** SW_RESTORE e traz para a frente (botão "Mostrar Steam"). */
+export function restoreWindow(hwnd: number | bigint) { return !!show?.(hwnd, 9) && !!activate?.(hwnd); }

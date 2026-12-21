@@ -16,15 +16,17 @@ export function BackupControls(){
   const [error,setError]=useState('');
   const [exported,setExported]=useState<BackupSummary>();
   // O diálogo do Windows escolhe a pasta no processo principal. Aqui só existe a opção de capturas.
-  async function run(action:'export'|'review'|'confirm'){
+  const [hubBackup,setHubBackup]=useState(false);
+  useEffect(()=>{void window.api.backupHubSuggested().then(setHubBackup).catch(()=>{});},[]);
+  async function run(action:'export'|'review'|'hub'|'confirm'){
     if(busy)return;
     setBusy(true);setError('');
     try{
       if(action==='export'){
         const value=await window.api.backupExport(include);
         if(value)setExported(value);
-      }else if(action==='review'){
-        const value=await window.api.backupReview();
+      }else if(action==='review'||action==='hub'){
+        const value=await window.api.backupReview(action==='hub');
         if(value)setReview(value);
       }else if(review){
         await window.api.backupConfirm(review.token);
@@ -32,7 +34,8 @@ export function BackupControls(){
       }
     }catch{
       setError(action==='export'?'Falha ao exportar. Confira os arquivos e a pasta de destino.':
-        action==='review'?'Selecione um backup íntegro do launcher.':'A importação foi interrompida. Feche os jogos e revise o backup novamente.');
+        action==='review'?'Selecione um backup íntegro do launcher.':
+        action==='hub'?'O backup indicado na instalação não está acessível ou está incompleto.':'A importação foi interrompida. Feche os jogos e revise o backup novamente.');
       if(action==='confirm'){
         setReview(undefined);
         requestAnimationFrame(()=>focusByKey('backup-import',false));
@@ -55,6 +58,8 @@ export function BackupControls(){
       <button className="system-row" {...nav('backup-export')} onClick={()=>void run('export')}>Exportar backup</button>
       <button className="system-row" {...nav('backup-import')} disabled={catalogReadOnly} onClick={()=>void run('review')}>Importar backup</button>
     </div>
+    {hubBackup&&<button className="system-row" {...nav('backup-hub')} disabled={catalogReadOnly} onClick={()=>void run('hub')}>
+      Revisar o backup indicado na instalação</button>}
     <p className="backup-help">Chaves, ROMs, BIOS e saves ficam fora da cópia. Os vínculos locais de executáveis são preservados ao importar.</p>
     {busy&&!review&&<p role="status">Processando o backup…</p>}
     {exported&&<p role="status">Backup criado na pasta escolhida · {exported.files} arquivos</p>}

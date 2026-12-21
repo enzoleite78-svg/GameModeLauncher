@@ -171,3 +171,15 @@ test('O executável portátil empacotado grava catalog.json ao lado do exe',
     const catalog = JSON.parse(await fs.readFile(path.join(dir, 'dados', 'catalog.json'), 'utf8'));
     assert.equal(catalog.version, 1);
   });
+
+test('Procurar agora ignora o intervalo de seis horas e não repete enquanto baixa', async () => {
+  const {source, calls} = fixture({offered: async () => undefined, check: async () => { calls.push('check'); return '1.2.0'; }});
+  const releases = new Releases(source, () => 100000000);
+  await releases.start();
+  assert.equal(releases.state().phase, 'current');
+  await releases.start();
+  assert.equal(calls.filter(c => c === 'check').length, 1);
+  await releases.command('check');
+  assert.equal(calls.filter(c => c === 'check').length, 2);
+  assert.equal(releases.applying, false);
+});
