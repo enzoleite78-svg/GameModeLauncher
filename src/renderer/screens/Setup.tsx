@@ -443,6 +443,7 @@ export function Setup({ motion, changeMotion, sections, changeSections, panel, g
           <h2>Steam, Discord e conquistas</h2>
           <p>O pop-up de conquistas usa as chaves da Steam e do RetroAchievements já salvas.</p>
           <Toggle k="discordPresence" label="Mostrar no Discord o que estou jogando" toast={toast}/>
+          {!window.api.safeMode&&<Toggle k="discordTab" label="Aba do Discord no launcher" toast={toast}/>}
           <Toggle k="steamSilentStart" label="Abrir a Steam em segundo plano com o launcher" toast={toast}/>
           <Toggle k="achievementPopup" label="Pop-up de conquistas" toast={toast}/>
           <Cycle k="achievementCorner" label="Canto do pop-up" values={options.achievementCorner} toast={toast}

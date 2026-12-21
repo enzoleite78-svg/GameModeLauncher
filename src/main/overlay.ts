@@ -81,7 +81,7 @@ export class Overlay {
     win.setIgnoreMouseEvents(mode==='mouse');
     this.main.webContents.send('pause:block',true);
   }
-  dismiss(destination?: 'home' | 'settings' | 'quit') {
+  dismiss(destination?: 'home' | 'settings' | 'discord' | 'quit') {
     const win = this.window;
     if (!win) return;
     const external = !!this.mode;
@@ -184,7 +184,7 @@ export class Overlay {
       if (action === 'cancel') return {};
       if (action === 'close' && this.game && this.sameGame()) return await this.prepareClose(win, this.game);
       if (this.demo) return unavailable;
-      if (action === 'home' || action === 'settings') { this.dismiss(action); return {}; }
+      if (action === 'home' || action === 'settings' || action === 'discord') { this.dismiss(action); return {}; }
       if (action === 'capture' && this.game && this.sameGame()) {
         const session = this.game;
         const target = session.target;

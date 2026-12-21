@@ -1801,6 +1801,11 @@ button.profile:focus { box-shadow: 0 0 0 .18rem var(--accent), 0 0 1.4rem #5ce4f
 .details-title, .details-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .details-title small { color: var(--muted); font-weight: 500; }
 .details-bar .spinner.small { width: 1.4rem; height: 1.4rem; margin-left: auto; border-width: 3px; }
+.discord-call { display: inline-flex; align-items: center; gap: .3rem; margin-right: .4rem; }
+.discord-call button { height: 2.4rem; padding: 0 .9rem; border-radius: 1.2rem; background: rgba(88,101,242,.22); border: 1px solid rgba(88,101,242,.6); font-weight: 600; display: inline-flex; align-items: center; gap: .5rem; }
+.discord-call button:last-child { width: 2.4rem; padding: 0; justify-content: center; }
+.discord-call i { width: .6rem; height: .6rem; border-radius: 50%; background: #3ba55d; box-shadow: 0 0 .5rem #3ba55d; }
+.discord-call button:focus { box-shadow: 0 0 0 .15rem var(--accent); }
 .details-area { flex: 1; min-height: 0; border-radius: 1rem; overflow: hidden; background: #07090d; display: grid; place-items: center; color: var(--muted); }
 .details-error { display: grid; gap: 1rem; justify-items: center; }
 .details-error .btn-ghost { height: 3rem; }

@@ -1,11 +1,13 @@
 import { useState } from 'react';
+import { useSettings } from '../lib/settings';
+import { useDiscordState } from '../lib/discord';
 import type { Avatar, Game, Profile } from '../../shared/types';
 import { cleanName } from '../lib/format';
 import { Clock, hoverFocus, useDevice } from './ui';
 import { useAvatarVersion } from '../lib/avatar';
 
 export type Mode = 'pc' | 'retro';
-export type Tab = 'home' | 'library' | 'details';
+export type Tab = 'home' | 'library' | 'details' | 'discord';
 
 const PAD_LABEL: Record<string, string> = {
   xbox: 'Controle Xbox',
@@ -64,6 +66,12 @@ export function Header({
   onTab: (t: Tab) => void;
 }) {
   const device = useDevice();
+  // v1.2: aba Discord e aviso de chamada em segundo plano.
+  const { discordTab } = useSettings();
+  const discordOn = discordTab && !window.api.safeMode;
+  const discord = useDiscordState();
+  const tabs: [Tab, string][] = [['home', 'Início'], ['library', 'Biblioteca'], ['details', 'Detalhes'], ...(discordOn ? [['discord', 'Discord'] as [Tab, string]] : [])];
+  const lastTab = tabs[tabs.length - 1][0];
   const name = profile?.name ?? 'Jogador';
 
   return (
@@ -103,19 +111,13 @@ export function Header({
         {mode === 'pc' && (
           <>
             <span className="topnav-sep" />
-            {(
-              [
-                ['home', 'Início'],
-                ['library', 'Biblioteca'],
-                ['details', 'Detalhes'],
-              ] as [Tab, string][]
-            ).map(([t, label]) => (
+            {tabs.map(([t, label], i) => (
               <button
                 key={t}
                 data-nav
                 data-nav-group="topnav"
                 data-nav-key={`tab-${t}`}
-                data-nav-right={t === 'home' ? 'tab-library' : t === 'library' ? 'tab-details' : 'tab-news'}
+                data-nav-right={i < tabs.length - 1 ? 'tab-' + tabs[i + 1][0] : discord.background && discord.call ? 'discord-call' : 'tab-news'}
                 className={`tab${tab === t ? ' active' : ''}`}
                 onClick={() => onTab(t)}
                 onMouseEnter={hoverFocus}
@@ -138,8 +140,16 @@ export function Header({
             </svg>
           </span>
         )}
+        {discord.background && discord.call && <span className="discord-call">
+          <button data-nav data-nav-key="discord-call" data-nav-group="topnav" onMouseEnter={hoverFocus}
+            data-nav-left={mode === 'pc' ? 'tab-' + lastTab : 'mode-retro'} data-nav-right="discord-call-end"
+            onClick={() => onTab('discord')} title="Voltar para o Discord"><i aria-hidden />Em chamada</button>
+          <button data-nav data-nav-key="discord-call-end" data-nav-group="topnav" onMouseEnter={hoverFocus}
+            data-nav-right="tab-news" aria-label="Encerrar a chamada e fechar o Discord" title="Encerrar"
+            onClick={() => void window.api.discordEnd()}>✕</button>
+        </span>}
         <button className="settings-link" data-nav data-nav-key="tab-news" data-nav-group="topnav"
-          data-nav-left={mode==='pc'?'tab-details':'mode-retro'} data-nav-right="tab-settings"
+          data-nav-left={discord.background && discord.call ? 'discord-call-end' : mode==='pc'?'tab-'+lastTab:'mode-retro'} data-nav-right="tab-settings"
           aria-label="Notificações" title="Notificações" onClick={onNews} onMouseEnter={hoverFocus}>
           <svg width="1.65em" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
             <path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3Zm5 3a2 2 0 0 0 4 0" />

@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { DetailsState, GameState, LauncherApi, LibraryPayload, RetroReport, RetroRun } from '../shared/types';
+import type { DetailsState, DiscordState, GameState, LauncherApi, LibraryPayload, RetroReport, RetroRun } from '../shared/types';
 
 // A mesma ponte atende as duas janelas. O main confere a origem por canal.
 function subscribe<T>(channel: string, cb: (value: T) => void) {
@@ -127,6 +127,19 @@ const api: LauncherApi = {
   },
   showDetails: rect => ipcRenderer.invoke('details:show', rect),
   hideDetails: () => ipcRenderer.invoke('details:hide'),
+  discordShow: rect => ipcRenderer.invoke('discord:show', rect),
+  discordHide: () => ipcRenderer.invoke('discord:hide'),
+  discordCover: () => ipcRenderer.invoke('discord:cover'),
+  discordEngage: () => ipcRenderer.invoke('discord:engage'),
+  discordRelease: () => ipcRenderer.invoke('discord:release'),
+  discordEnd: () => ipcRenderer.invoke('discord:end'),
+  discordState: () => ipcRenderer.invoke('discord:state'),
+  discordCommand: (cmd, amount) => ipcRenderer.invoke('discord:command', cmd, amount),
+  onDiscordState(cb) {
+    const h = (_: unknown, s: DiscordState) => cb(s);
+    ipcRenderer.on('discord:state', h);
+    return () => ipcRenderer.removeListener('discord:state', h);
+  },
   detailsCommand: (cmd, amount) => ipcRenderer.invoke('details:command', cmd, amount),
   onDetailsState(cb) {
     const h = (_: unknown, s: DetailsState) => cb(s);

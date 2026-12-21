@@ -123,6 +123,8 @@ export interface DetectCandidate { token: string; preset: string; name: string; 
 export interface RetroManualInfo { kind: 'pdf' | 'pages'; count: number; version: number; local: boolean }
 export interface CaptureItem { file: string; time: number }
 
+/** Aba Discord (v1.2). `background`: vista viva fora da aba (em chamada). */
+export interface DiscordState { phase: 'closed' | 'loading' | 'ready' | 'error'; focused: boolean; call: boolean; background: boolean; title: string }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
@@ -152,7 +154,7 @@ export interface LauncherApi {
   onInputBlock(cb:(on:boolean)=>void):()=>void;
   onGuide(cb:(held:boolean)=>void):()=>void;
   onPauseAction(cb: (action: import('../renderer/lib/input').Action) => void): () => void;
-  onPauseRoute(cb: (route: 'home' | 'settings') => void): () => void;
+  onPauseRoute(cb: (route: 'home' | 'settings' | 'discord') => void): () => void;
   raUsername(): Promise<string | null>;
   raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
   onRaChanged(cb: () => void): () => void;
@@ -225,6 +227,15 @@ export interface LauncherApi {
   hideDetails(): Promise<void>;
   detailsCommand(cmd: 'back' | 'forward' | 'reload' | 'scroll', amount?: number): Promise<void>;
   onDetailsState(cb: (s: DetailsState) => void): () => void;
+  discordShow(rect: { x: number; y: number; width: number; height: number }): Promise<boolean>;
+  discordHide(): Promise<void>;
+  discordCover(): Promise<void>;
+  discordEngage(): Promise<boolean>;
+  discordRelease(): Promise<void>;
+  discordEnd(): Promise<void>;
+  discordState(): Promise<DiscordState>;
+  discordCommand(cmd: 'reload' | 'scroll', amount?: number): Promise<void>;
+  onDiscordState(cb: (s: DiscordState) => void): () => void;
   onDetailsExit(cb: () => void): () => void;
   importSoundPack(): Promise<SoundPack | null>;
   importConsoleSound(id: string): Promise<RetroState | null>;

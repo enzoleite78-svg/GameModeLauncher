@@ -29,6 +29,8 @@ export interface Settings {
   autoUpdate: boolean;
   steamSilentStart: boolean;
   discordPresence: boolean;
+  // v1.2: aba do Discord no topo do modo PC.
+  discordTab: boolean;
   achievementPopup: boolean;
   achievementCorner: Choice<'achievementCorner'>;
   epicLibrary: boolean;
@@ -66,7 +68,7 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  autoUpdate:true, steamSilentStart:false, discordPresence:false, achievementPopup:true, achievementCorner:'bottom-right',
+  autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, achievementPopup:true, achievementCorner:'bottom-right',
   epicLibrary:false, gogLibrary:false,
   returnAfterGame:true, shutdownOnMenuExit:false,
   diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
@@ -82,7 +84,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['autoUpdate','steamSilentStart','discordPresence','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
+const booleans = ['autoUpdate','steamSilentStart','discordPresence','discordTab','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

@@ -62,7 +62,7 @@ function readout(id:QuickModule, data:QuickMetrics|undefined, threshold:number) 
 const actions: [QuickAction,string][] = [
   ['lower','Volume −'],['raise','Volume +'],['mute','Mudo'],['capture','Captura de tela'],
   ['keyboard','Teclado virtual'],['mouse','Modo mouse'],['home','Ir para a Home'],
-  ['settings','Configurações'],['dnd','Não perturbe'],['hud','HUD compacto'],
+  ['settings','Configurações'],['discord','Discord'],['dnd','Não perturbe'],['hud','HUD compacto'],
 ];
 
 export function QuickPanel({ external, close, deviceMode }: {
@@ -139,7 +139,7 @@ export function QuickPanel({ external, close, deviceMode }: {
       if(reply.error){setError(reply.error);return;}
       if(reply.settings)setSettings(reply.settings);
       if(reply.hud!==undefined)setHud(reply.hud);
-      if (['home','settings','capture','mouse','keyboard'].includes(action))close();
+      if (['home','settings','discord','capture','mouse','keyboard'].includes(action))close();
     } catch { setError('Não foi possível aplicar a ação.'); }
     finally{busy.current=false;}
   }
@@ -152,7 +152,8 @@ export function QuickPanel({ external, close, deviceMode }: {
       <h2>{quickNames[id as QuickModule]}</h2>
       {id==='actions'?<><div className="quick-buttons">{actions.map(([action,label])=>{
         // O painel dentro do launcher continua disponível em modo seguro.
-        if (window.api.safeMode && (action === 'hud' || action === 'mouse' || action === 'keyboard')) return null;
+        if (window.api.safeMode && (action === 'hud' || action === 'mouse' || action === 'keyboard' || action === 'discord')) return null;
+        if (action === 'discord' && !settings.discordTab) return null;
         const pressed=action==='hud'?hud:action==='dnd'?settings.doNotDisturb:undefined;
         return <button key={action} data-nav data-nav-key={'quick-'+action} aria-pressed={pressed}
           disabled={(action==='capture'||action==='hud')&&!data?.game} onClick={()=>void run(action)}>

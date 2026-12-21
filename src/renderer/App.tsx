@@ -34,13 +34,16 @@ import { pulse } from './lib/haptics';
 import { forceIdle, Rest } from './components/Rest';
 import type { Settings } from '../shared/settings';
 import { Details } from './screens/Details';
+import { Discord } from './screens/Discord';
 import { Maintenance } from './screens/Maintenance';
 
-type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'game'; id: string }
+type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'discord' } | { name: 'game'; id: string }
   | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
 
 /** Sequência percorrida com LB/RB: abas do PC e depois o ambiente Retrô. */
-const CYCLE = ['home', 'library', 'details', 'retro'] as const;
+// v1.2: a aba Discord some no modo seguro ou com a opção desligada.
+const discordTabOn = () => !window.api.safeMode && getSettings().discordTab;
+const CYCLE = ['home', 'library', 'details', 'discord', 'retro'] as const;
 
 const api = window.api;
 
@@ -298,7 +301,7 @@ export function App() {
     setStatsOpen(false);
     setNewsOpen(false);
     setLaunching(null);
-    setTab('home');
+    setTab(destination === 'discord' ? 'discord' : 'home');
     setControlTab(undefined);
     setSystemPage(false);
     setWirelessPage(false);
@@ -354,9 +357,11 @@ export function App() {
     (delta: number) => {
       const { mode, stack } = st.current;
       const cur = mode === 'retro' ? 'retro' : stack.some(r => r.name === 'library' || r.name === 'folder') ? 'library'
-        : stack[0].name === 'details' ? 'details' : 'home';
-      const i = CYCLE.indexOf(cur as (typeof CYCLE)[number]);
-      const next = CYCLE[Math.min(CYCLE.length - 1, Math.max(0, i + delta))];
+        : stack[0].name === 'details' ? 'details' : stack[0].name === 'discord' ? 'discord' : 'home';
+      // A aba Discord só entra no ciclo quando está habilitada (v1.2).
+      const cycleTabs = CYCLE.filter(t => t !== 'discord' || discordTabOn());
+      const i = cycleTabs.indexOf(cur as (typeof CYCLE)[number]);
+      const next = cycleTabs[Math.min(cycleTabs.length - 1, Math.max(0, i + delta))];
       if (next === cur && stack.length === 1) return;
       if (next === 'retro') setMode('retro');
       else setTab(next);
@@ -597,7 +602,7 @@ export function App() {
   );
 
   const current = route.name === 'game' ? all.find((g) => g.id === route.id) : null;
-  const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : route.name === 'details' ? 'details' : 'library';
+  const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : route.name === 'details' ? 'details' : route.name === 'discord' ? 'discord' : 'library';
 
   let screen;
   let hints: [Action, string][];
@@ -610,6 +615,9 @@ export function App() {
     hints = shelfOn
       ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
+  } else if (route.name === 'discord') {
+    screen = <Discord covered={profileOpen || statsOpen || newsOpen || !!launching || quick || !!steamAttention} exit={exitDetails} />;
+    hints = [['accept', 'Selecionar'], ['back', 'Sair']];
   } else if (route.name === 'details') {
     screen = <Details covered={profileOpen || statsOpen || newsOpen || !!launching || quick} onSettings={() => setPanel('settings')} exit={exitDetails} />;
     hints = settings.detailsURL ? [['lb', 'Página anterior'], ['rb', 'Avançar'], ['back', 'Sair']] : [['accept', 'Selecionar'], ['lb', 'Abas']];

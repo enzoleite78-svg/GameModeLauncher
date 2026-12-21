@@ -74,6 +74,7 @@ npm run dist       # NSIS por usuário e portátil em release/
 
 - `src/main/steamQuiet.ts` — Steam silenciosa: `steam.exe -silent` ao jogar com a Steam fechada, minimiza só janelas passivas dela (nunca fecha) e avisa quando um diálogo pede ação.
 - `src/main/achievements.ts` e `achievementPopup.ts` — pop-up de conquistas durante a partida (Steam 30 s, RA 15 s, base no início), janela sem foco num dos 4 cantos, sons sintetizados.
+- `src/main/discordView.ts` e `src/renderer/screens/Discord.tsx` — aba Discord (v1.2): site oficial em `persist:discord`, só microfone e notificações, navegação presa ao Discord, vista destruída ao sair exceto em chamada (aviso "Em chamada" no Header). Dentro do site o controle vira mouse; Esc ou B segurado devolve ao launcher.
 - `src/main/discord.ts` — Discord Rich Presence pelo pipe local `discord-ipc-N`, sem dependência. Jogos ocultos nunca aparecem. `DISCORD_CLIENT_ID` é público.
 - `src/main/hubSetup.ts` — `hub-setup.json` gravado pelo GameModeHub: lido uma vez antes do onboarding, campo a campo, depois renomeado. Nunca traz chaves.
 - `scripts/distribution.mjs`, `src/main/portableProfile.ts`, `releases.ts`, `updateRuntime.ts` e `build/updates.nsh` — distribuição, perfil `dados`, consulta a GitHub Releases, aplicação explícita e cópia do instalador por versão.

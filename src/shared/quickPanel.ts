@@ -27,4 +27,4 @@ export interface QuickMetrics {
   disks?: { label: string; total: number; free: number }[];
   folders?: { captures?: number; saves?: number };
 }
-export type QuickAction = 'lower'|'raise'|'mute'|'capture'|'keyboard'|'mouse'|'home'|'settings'|'dnd'|'hud';
+export type QuickAction = 'lower'|'raise'|'mute'|'capture'|'keyboard'|'mouse'|'home'|'settings'|'discord'|'dnd'|'hud';

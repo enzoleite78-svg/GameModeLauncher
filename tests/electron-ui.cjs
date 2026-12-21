@@ -11,8 +11,8 @@ async function exercise(win, test, file) {
   await js(`for (const type of ['mousemove', 'mouseover', 'mouseenter', 'pointermove', 'pointerover'])
     window.addEventListener(type, event => { if (event.isTrusted) event.stopImmediatePropagation(); }, true)`);
   // Como nas capturas, isola o controle simulado de outras janelas do Windows.
-  // Pause e Detalhes verificam a transferência real de foco entre janelas.
-  if (!['pause-ui.cjs', 'details-ui.cjs'].includes(path.basename(file))) {
+  // Pause, Detalhes e Discord verificam a transferência real de foco entre janelas.
+  if (!['pause-ui.cjs', 'details-ui.cjs', 'discord-ui.cjs'].includes(path.basename(file))) {
     const debug = win.webContents.debugger;
     if(!debug.isAttached())debug.attach('1.3');
     await debug.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });

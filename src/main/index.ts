@@ -25,7 +25,7 @@ import { spawn as spawnProcess } from 'node:child_process';
 import { Overlay, type RunningGame } from './overlay';
 import { MouseMode } from './mouseMode';
 import { NativeInput, shortcut } from './native/input';
-import { xinput } from './native/xinput';
+import { xinput, type Pad } from './native/xinput';
 import { Captures } from './captures';
 import { RetroManuals } from './retroManual';
 import { ScreenScraper } from './screenscraper';
@@ -33,6 +33,7 @@ import { RetroHashes } from './retroHash';
 import { RetroArtStore } from './retroArt';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
+import { DiscordView } from './discordView';
 import { SoundPacks } from './soundPacks';
 import { ConsoleSounds } from './consoleSounds';
 import { RetroModels } from './retroModels';
@@ -97,6 +98,8 @@ const privateHomes = [homedir(), process.env.USERPROFILE ?? ''];
 const logs = new DiagnosticLog(path.join(app.getPath('userData'), 'logs'), privateHomes);
 
 let overlay: Overlay | undefined;
+// v1.2: aba do Discord (criada em start(); o modo mouse dela roda no laço do XInput).
+let discordView: DiscordView | undefined;
 let input: NativeInput | undefined;
 let systemService: SystemService | undefined;
 let toggleHud: (()=>void) | undefined;
@@ -1177,6 +1180,20 @@ async function start() {
     return true;
   });
   handle('details:hide', () => detailsView.hide());
+  // v1.2 (C1): aba do Discord. A interface só manda o retângulo e comandos fixos.
+  discordView = new DiscordView(() => win, s => win?.webContents.send('discord:state', s));
+  const discordAllowed = () => !safeMode && !captureDir && catalog.settings.discordTab;
+  handle('discord:show', (_, rect) => {
+    if (!discordAllowed() || !validRect(rect)) return false;
+    return discordView!.show(rect);
+  });
+  handle('discord:hide', () => discordView!.hide());
+  handle('discord:cover', () => discordView!.cover());
+  handle('discord:engage', () => discordView!.engage());
+  handle('discord:release', () => discordView!.release());
+  handle('discord:end', () => discordView!.destroy());
+  handle('discord:state', () => discordView!.state());
+  handle('discord:command', (_, cmd, amount) => discordView!.command(cmd, amount));
   handle('details:command', (_, cmd, amount) => detailsView.command(cmd, amount));
   handle('sounds:import', async () => {
     if (safeMode || !win || captureDir) throw new Error('Indisponível.');
@@ -1462,6 +1479,7 @@ async function start() {
     const saved = await catalog.saveSettings(patch, migrate === true);
     overlay?.window?.webContents.send('quick:settings',saved);
     if (saved.detailsURL !== before) detailsView.reset();
+    if (!saved.discordTab) discordView?.destroy();
     if (saved.epicLibrary!==previous.epicLibrary || saved.gogLibrary!==previous.gogLibrary) {
       // Aguarda a leitura anterior e usa as opções já persistidas para evitar resultados obsoletos.
       if(refreshing)await refreshing;
@@ -1928,7 +1946,9 @@ async function start() {
     }
     if (captureDir) return {};
     if (action === 'lower' || action === 'raise' || action === 'mute') return volume(action) ? {} : { error:'Volume indisponível.' };
-    if (action === 'home' || action === 'settings') {
+    // v1.2: "discord" traz o launcher para a frente já na aba do Discord.
+    if (action === 'discord' && (safeMode || !catalog.settings.discordTab)) return { error: 'Discord desligado nas Configurações.' };
+    if (action === 'home' || action === 'settings' || action === 'discord') {
       if (external) menu?.dismiss(action);
       else main.webContents.send('pause:route',action);
       return {};
@@ -1977,7 +1997,23 @@ async function start() {
       const mouse = new MouseMode();
       let mousePlayer: number | undefined;
       main.once("closed",()=>mouse.stop());
-      input = new NativeInput(pads.read, () => !!menu.window, () => !menu.mode && main.isFocused(), toggle,
+      // Discord (v1.2): com o foco dentro do site, o analógico vira mouse; B segurado por 1 s devolve ao launcher.
+      const discordMouse = new MouseMode();
+      let discordPlayer: number | undefined;
+      main.once('closed', () => discordMouse.stop());
+      const discordPads = (list: Pad[], now: number) => {
+        if (!discordView?.focused || menu.mode) { if (discordPlayer !== undefined) { discordMouse.stop(); discordPlayer = undefined; } return false; }
+        discordPlayer ??= list[0]?.player;
+        const pad = list.find(p => p.player === discordPlayer);
+        const config = catalog.controllers;
+        if (pad && !discordMouse.tick(pad, now, config.profiles.xbox?.speed ?? catalog.settings.mouseSpeed, profileFor(config, 'xbox'))) {
+          discordMouse.stop();
+          discordPlayer = undefined;
+          discordView.release();
+        }
+        return true;
+      };
+      input = new NativeInput(pads.read, () => !!menu.window || !!discordView?.focused, () => !menu.mode && main.isFocused(), toggle,
         action => {
           menu.window?.webContents.send('pause:action',action);
           if(action==='accept')vibrate('select');
@@ -1987,6 +2023,7 @@ async function start() {
           void menu.mouseFromGuide();
         },
         (pads,now)=>{
+          if (discordPads(pads, now)) return true;
           if (menu.mode !== 'mouse') { mouse.stop(); mousePlayer = undefined; return false; }
           // Só emitir eventos depois que o indicador já estiver visível.
           if(!menu.window?.isVisible())return true;
