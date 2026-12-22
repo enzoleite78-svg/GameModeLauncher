@@ -62,6 +62,8 @@ import { GameDetails, iconPath, stats } from './details';
 import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget, type Unlock } from './achievements';
 import { Rpcs3Trophies } from './rpcs3Trophies';
 import { RetroArchCheevos } from './retroarchCheevos';
+import { HidPads, mergePads } from './hidPads';
+import { listHid, openHid } from './native/hid';
 import { AchievementShelfService } from './achievementShelf';
 import { AchievementPopup } from './achievementPopup';
 import { download as raDownload } from './retroAchievements';
@@ -1865,6 +1867,22 @@ async function start() {
     (target, display) => void captures.capture(target, display), !!captureDir, () => catalog.settings.keyboardTheme);
   handle('pause:command', (_, action, token) => menu?.command(action, token));
   const pads = captureDir || safeMode ? undefined : xinput();
+  // v1.2 (C2): DualSense e Switch Pro por HID, só com a opção ligada. Jogadores 5 a 8.
+  const hidPads = captureDir || safeMode ? undefined : new HidPads({ list: listHid, open: openHid },
+    () => catalog.settings.hidDirect, key => catalog.motionCalibration[key]);
+  main.once('closed', () => hidPads?.close());
+  handle('hid:status', () => hidPads?.info() ?? []);
+  handle('hid:calibrate', async (_, key) => {
+    if (typeof key !== 'string' || !hidPads) return { ok: false };
+    const bias = await hidPads.calibrate(key);
+    if (!bias) return { ok: false };
+    await catalog.saveMotionCalibration(key, bias);
+    return { ok: true };
+  });
+  handle('hid:forget', async (_, key) => {
+    if (typeof key === 'string' && key in catalog.motionCalibration) await catalog.saveMotionCalibration(key, null);
+    return true;
+  });
   // v1.1 (C7): o usuário aperta Guide em até 10 s. Se o XInput não vê o botão com a Steam aberta,
   // o Steam Input o está capturando. Nada da configuração da Steam é lido ou alterado.
   let guideTest: Promise<string> | undefined;
@@ -1889,6 +1907,8 @@ async function start() {
   function vibrate(kind:Haptic) {
     if(!pads || !catalog.settings.haptics)return;
     const connected=pads.read();
+    // Controles HID (jogador 5 em diante) não vibram: o DualSense fica só em leitura.
+    if((input?.activePlayer ?? 0) >= 5)return;
     const player=connected.find(p=>p.player===input?.activePlayer)?.player ?? connected[0]?.player;
     if(player===undefined)return;
     resetVibration();
@@ -2066,9 +2086,10 @@ async function start() {
         }
         return true;
       };
-      input = new NativeInput(pads.read, () => !!menu.window || !!discordView?.focused, () => !menu.mode && main.isFocused(), toggle,
+      input = new NativeInput(() => mergePads(pads.read(), hidPads?.read() ?? []), () => !!menu.window || !!discordView?.focused, () => !menu.mode && main.isFocused(), toggle,
         action => {
-          menu.window?.webContents.send('pause:action',action);
+          // O glyph segue o controle que agiu: PlayStation e Nintendo também pelo HID (v1.2).
+          menu.window?.webContents.send('pause:action',action,hidPads?.family(input?.activePlayer) ?? 'xbox');
           if(action==='accept')vibrate('select');
         },
         player => {
@@ -2088,6 +2109,8 @@ async function start() {
           return true;
         }, quickToggle, ()=>catalog.controllers, ()=>!!menu.mode,
         held => { if (!main.isDestroyed()) main.webContents.send('input:guide', held); });
+      // Com o pause focado, a Gamepad API dele já lê o DualSense e o Switch: o HID fica só no Guide e no modo mouse.
+      input.routeDirect = () => !menu.window?.isFocused();
       input.start();
     }
   }

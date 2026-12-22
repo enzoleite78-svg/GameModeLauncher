@@ -21,6 +21,8 @@ export class NativeInput {
     private guideChanged?:(held:boolean)=>void) {}
   // Avisa o launcher em foco que Guide está segurado: Guide + Y não vira Y avulso lá.
   private guideHeld=false;
+  /** v1.2: falso quando a janela focada já lê os controles HID pela Gamepad API (sem ação dobrada). */
+  routeDirect: () => boolean = () => true;
 
   get interval() { return this.open() ? 1000 / 60 : 100; }
 
@@ -77,8 +79,9 @@ export class NativeInput {
     // Seleciona o último controle com borda de ação. Soltar botões do outro não rouba prioridade.
     const oldPlayer=this.activePlayer;
     for(const player of this.signature.keys())if(!pads.some(p=>p.player===player))this.signature.delete(player);
-    if(!pads.some(p=>p.player===this.activePlayer))this.activePlayer=undefined;
-    for(const p of pads){
+    const routed=this.routeDirect()?pads:pads.filter(p=>!p.direct);
+    if(!routed.some(p=>p.player===this.activePlayer))this.activePlayer=undefined;
+    for(const p of routed){
       const movement=(p.x < -limit ? 1:0)|(p.x > limit ? 2:0)|(p.y < -limit ? 4:0)|(p.y > limit ? 8:0);
       const activity=(p.buttons??0)|(movement<<16)|((p.lt>profile.trigger?1:0)<<20)|((p.rt>profile.trigger?1:0)<<21)|((Math.hypot(p.rx,p.ry)>profile.stick?1:0)<<22);
       if(activity & ~(this.signature.get(p.player)??0))this.activePlayer=p.player;
@@ -91,7 +94,7 @@ export class NativeInput {
     }
     const active = new Set<Action>();
     if(oldPlayer!==this.activePlayer)this.held.clear();
-    for (const p of pads.filter(p=>p.player===this.activePlayer)) {
+    for (const p of routed.filter(p=>p.player===this.activePlayer)) {
       for (const [mask, action] of directions) if (p.buttons & mask) active.add(action);
       for(const action of actions)if(p.buttons & nativeButtons[(standard as readonly number[]).indexOf(physicalButton(profile,action))])active.add(action);
       if (Math.abs(p.x) > limit) active.add(p.x < 0 ? 'left' : 'right');

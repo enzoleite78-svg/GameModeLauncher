@@ -93,7 +93,7 @@ export function controllerGlyph(action:Action) {
   return physicalLabel(family,physicalButton(profileFor(controllerConfig,family),action as ButtonAction));
 }
 window.api?.onControllers?.(configureControllers);
-window.api?.onPauseAction?.(()=>{padFamily='xbox';setDevice('xbox');});
+window.api?.onPauseFamily?.(family=>{padFamily=family;setDevice(family);});
 // O overlay também recebe o perfil sem montar o aplicativo nem abrir o catálogo inteiro.
 window.api?.controllers?.().then(configureControllers).catch(()=>{});
 

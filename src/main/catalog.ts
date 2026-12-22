@@ -42,6 +42,8 @@ export interface Catalog {
   modApps?: Partial<Record<ModApp,string>>;
   /** v1.1: pastas sugeridas pelo GameModeHub. Só mudam onde os diálogos abrem. */
   hubSuggestions?: { romFolder?: string; importBackup?: string };
+  /** v1.2: desvio do giroscópio parado, por controle HID ("dualsense:<série>"). Vínculo deste PC. */
+  motionCalibration?: Record<string, [number, number, number]>;
   customAvatar?: string;
   soundPacks?: SoundPack[];
   /** Modo Retrô (v0.5): consoles, emuladores, jogos e uso. Ver src/shared/retro.ts. */
@@ -79,6 +81,12 @@ function validSuggestions(value:unknown){
     (key==='romFolder'||key==='importBackup')&&typeof dir==='string'&&dir.length<=1024&&path.isAbsolute(dir));
 }
 
+export function validCalibration(value:unknown){
+  return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length<=32&&
+    Object.entries(value).every(([key,bias])=>/^(dualsense|switch-pro):[\w:-]{1,64}$/.test(key)&&Array.isArray(bias)&&bias.length===3&&
+      bias.every(n=>typeof n==='number'&&Number.isFinite(n)&&Math.abs(n)<=40));
+}
+
 export function validateCatalog(raw:unknown):Catalog {
     const data=raw as Catalog;
     if (data?.version !== 1 || (data.homeMotion !== undefined && typeof data.homeMotion !== 'boolean') ||
@@ -100,6 +108,7 @@ export function validateCatalog(raw:unknown):Catalog {
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
     if(data.hubSuggestions!==undefined&&!validSuggestions(data.hubSuggestions))throw new Error('Catálogo incompatível');
+    if(data.motionCalibration!==undefined&&!validCalibration(data.motionCalibration))throw new Error('Catálogo incompatível');
     return data;
 }
 
@@ -143,6 +152,20 @@ export class CatalogStore {
   get modApps() { return this.data.modApps??{}; }
   get hubSuggestions() { return this.data.hubSuggestions??{}; }
 
+  get motionCalibration() { return this.data.motionCalibration??{}; }
+  /** Grava (ou apaga, com null) a calibração de um controle. Guarda no máximo 32. */
+  saveMotionCalibration(key:string,bias:[number,number,number]|null) {
+    return this.update(current=>{
+      const next={...current.motionCalibration};
+      delete next[key];
+      if(bias)next[key]=bias;
+      const entries=Object.entries(next).slice(-32);
+      const value=Object.fromEntries(entries);
+      if(!validCalibration(value))throw new Error('Calibração inválida.');
+      return {...current,motionCalibration:entries.length?value:undefined};
+    });
+  }
+
   saveHubSuggestions(value:{romFolder?:string;importBackup?:string}) {
     const clean=Object.fromEntries(Object.entries(value).filter(([,dir])=>dir!==undefined));
     if(!Object.keys(clean).length)return Promise.resolve();
@@ -167,7 +190,7 @@ export class CatalogStore {
       const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
         // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
         games:local.games,ignored:local.ignored,profiles:local.profiles,consoleSounds:local.consoleSounds,manuals:{...local.manuals,...manuals}} : current.retro;
-      return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,
+      return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,motionCalibration:current.motionCalibration,
         encryptedSteamKey:current.encryptedSteamKey,encryptedGridKey:current.encryptedGridKey,
         encryptedScreenCredentials:current.encryptedScreenCredentials,encryptedRaCredentials:current.encryptedRaCredentials,
         migrated:true,prefsMigrated:true});

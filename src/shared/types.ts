@@ -126,6 +126,11 @@ export interface DetectCandidate { token: string; preset: string; name: string; 
 export interface RetroManualInfo { kind: 'pdf' | 'pages'; count: number; version: number; local: boolean }
 export interface CaptureItem { file: string; time: number }
 
+/** Controle lido por HID (v1.2). Giroscópio em °/s (já sem o desvio calibrado) e acelerômetro em g. */
+export interface HidPadStatus {
+  key: string; kind: 'dualsense' | 'switch-pro'; name: string; player: number; bluetooth: boolean; calibrated: boolean;
+  motion?: { gyro: [number, number, number]; accel: [number, number, number] };
+}
 /** Aba Discord (v1.2). `background`: vista viva fora da aba (em chamada). */
 export interface DiscordState { phase: 'closed' | 'loading' | 'ready' | 'error'; focused: boolean; call: boolean; background: boolean; title: string }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
@@ -157,6 +162,8 @@ export interface LauncherApi {
   onInputBlock(cb:(on:boolean)=>void):()=>void;
   onGuide(cb:(held:boolean)=>void):()=>void;
   onPauseAction(cb: (action: import('../renderer/lib/input').Action) => void): () => void;
+  /** v1.2: família do controle que mandou a última ação do pause (glyphs). */
+  onPauseFamily(cb: (family: 'xbox' | 'playstation' | 'nintendo') => void): () => void;
   onPauseRoute(cb: (route: 'home' | 'settings' | 'discord') => void): () => void;
   raUsername(): Promise<string | null>;
   raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
@@ -244,6 +251,10 @@ export interface LauncherApi {
   onDiscordState(cb: (s: DiscordState) => void): () => void;
   /** v1.2: estante de conquistas (Steam, RetroAchievements e RPCS3), só de caches locais. */
   achievementShelf(): Promise<import('./achievementShelf').AchievementShelf>;
+  /** v1.2 (C2): controles lidos por HID, calibração do giroscópio. */
+  hidStatus(): Promise<HidPadStatus[]>;
+  hidCalibrate(key: string): Promise<{ ok: boolean }>;
+  hidForget(key: string): Promise<boolean>;
   achievementShelfGame(source: import('./achievementShelf').ShelfSource, key: string): Promise<import('./achievementShelf').ShelfEntry[] | null>;
   onDetailsExit(cb: () => void): () => void;
   importSoundPack(): Promise<SoundPack | null>;

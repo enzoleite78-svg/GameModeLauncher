@@ -5,6 +5,7 @@ import {
   type ControllerProfile, type Controllers as Configuration, type ControllerStatus, type Family, type Shortcuts,
 } from '../../shared/controllers';
 import { options } from '../../shared/settings';
+import type { HidPadStatus } from '../../shared/types';
 import { activeController, configureControllers } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { pulse } from '../lib/haptics';
@@ -128,7 +129,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       </button>;
     })}</div>
     {error&&<p role="alert" className="control-error">{error}</p>}
-    {tab==='tester'?<section className="control-card control-tester">
+    {tab==='tester'?<><section className="control-card control-tester">
       <h2>Testador · P{selected+1}</h2>
       <div className="control-sticks">
         <Stick title="Esquerdo" x={raw?.axes[0]??0} y={raw?.axes[1]??0} zone={tester.stick}/>
@@ -141,7 +142,8 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
         </span>)}</div>
       <button data-nav data-nav-key="control-test-vibration" onClick={()=>pulse('select')}>Testar vibração</button>
       <GuideTest/>
-    </section>:<>
+    </section>
+    <DirectSection demo={demo} toast={setError}/></>:<>
       <button className="control-family" data-nav data-nav-key="control-family" onClick={()=>setFamily(families[(families.indexOf(family)+1)%families.length])}>
         Perfil em edição <b>{labels[family]} ›</b>
       </button>
@@ -193,6 +195,68 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       </div>}
     </>}
   </main>;
+}
+
+const directNames={dualsense:'DualSense','switch-pro':'Switch Pro'};
+const demoDirect:HidPadStatus[]=[{key:'dualsense:demo',kind:'dualsense',name:'DualSense',player:5,bluetooth:true,calibrated:true,
+  motion:{gyro:[12.4,-3.1,0.6],accel:[0.18,-0.42,0.88]}}];
+
+/**
+ * v1.2 (C2): leitura direta de DualSense e Switch Pro. A inclinação vem do acelerômetro (gravidade);
+ * as barras mostram a rotação do giroscópio em °/s. "Calibrar" mede 2 s parado e guarda o desvio.
+ */
+function DirectSection({demo,toast}:{demo:boolean;toast:(text:string)=>void}) {
+  const {hidDirect}=useSettings();
+  const [list,setList]=useState<HidPadStatus[]>([]);
+  const [chosen,choose]=useState(0);
+  const [note,setNote]=useState('');
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>{
+    if(demo){setList(demoDirect);return;}
+    if(!hidDirect){setList([]);return;}
+    let live=true;
+    const read=async()=>{const value=await window.api.hidStatus().catch(()=>[]);if(live)setList(value);};
+    void read();
+    const timer=setInterval(()=>void read(),33);
+    return ()=>{live=false;clearInterval(timer);};
+  },[demo,hidDirect]);
+  const pad=list[Math.min(chosen,list.length-1)];
+  const m=pad?.motion;
+  const [ax,ay,az]=m?.accel??[0,0,1];
+  const pitch=Math.atan2(ay,Math.hypot(ax,az))*180/Math.PI, roll=Math.atan2(-ax,az)*180/Math.PI;
+  return <section className="control-card control-direct">
+    <h2>Leitura direta · DualSense e Switch Pro</h2>
+    <p>Com a opção ligada, esses controles abrem o pause e o painel por cima do jogo, como os de Xbox, e mostram o giroscópio aqui.
+      O Switch Pro recebe dois comandos para ligar os sensores; se a Steam também estiver usando o controle, desligue se algo estranhar.</p>
+    <Toggle k="hidDirect" label="Leitura direta de DualSense e Switch" toast={toast}/>
+    {(hidDirect||demo)&&(!list.length?<p className="control-direct-empty">Nenhum DualSense ou Switch Pro encontrado. Conecte por USB ou Bluetooth.</p>:<>
+      <div className="control-direct-pads">{list.map((p,i)=><button key={p.key} data-nav data-nav-key={'control-direct-'+i} aria-pressed={p===pad}
+        onClick={()=>{choose(i);setNote('');}}>
+        <strong>P{p.player} · {directNames[p.kind]}</strong><small>{p.bluetooth?'Bluetooth':'USB'}{p.calibrated?' · calibrado':''}</small></button>)}</div>
+      {m?<div className="control-motion">
+        <div className="control-tilt" aria-label={'Inclinação: frente '+Math.round(pitch)+'°, lado '+Math.round(roll)+'°'}>
+          <i style={{transform:`rotateX(${pitch.toFixed(1)}deg) rotateY(${roll.toFixed(1)}deg)`}}/>
+        </div>
+        <div className="control-gyro">{(['Inclinar','Girar','Rolar'] as const).map((label,i)=>{
+          const v=m.gyro[i];
+          return <div key={label}><span>{label}</span><b><i style={{width:Math.min(50,Math.abs(v)/4)+'%',[v<0?'right':'left']:'50%'}}/></b>
+            <small>{Math.round(v)} °/s</small></div>;
+        })}</div>
+        <p className="control-accel">Acelerômetro: {m.accel.map(v=>v.toFixed(2)).join(' · ')} g</p>
+      </div>:<p className="control-direct-empty">Este controle ainda não enviou dados dos sensores.</p>}
+      {pad&&<div className="control-direct-actions">
+        <button data-nav data-nav-key="control-calibrate" disabled={busy||!m||demo} onClick={async()=>{
+          setBusy(true);setNote('Deixe o controle parado numa mesa…');
+          const r=await window.api.hidCalibrate(pad.key).catch(()=>({ok:false}));
+          setBusy(false);
+          setNote(r.ok?'Giroscópio calibrado.':'O controle se mexeu ou parou de responder. Apoie numa mesa e tente de novo.');
+        }}>{busy?'Calibrando… (2 s)':'Calibrar giroscópio'}</button>
+        {pad.calibrated&&<button data-nav data-nav-key="control-calibrate-forget" disabled={busy||demo}
+          onClick={async()=>{await window.api.hidForget(pad.key).catch(()=>{});setNote('Calibração apagada.');}}>Apagar calibração</button>}
+        {note&&<p aria-live="polite">{note}</p>}
+      </div>}
+    </>)}
+  </section>;
 }
 
 const guideResults = {

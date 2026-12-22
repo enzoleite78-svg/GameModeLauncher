@@ -11,7 +11,8 @@ export function normalize(index: number, data: Buffer, extended: boolean) {
     x: axis(8), y: -axis(10), rx: axis(12), ry: -axis(14),
   };
 }
-export type Pad = ReturnType<typeof normalize>;
+/** `direct`: DualSense ou Switch Pro lido por HID (v1.2), jogador 5 em diante. */
+export type Pad = ReturnType<typeof normalize> & { direct?: boolean };
 
 export function xinput() {
   for (const name of ['xinput1_4', 'xinput9_1_0']) {

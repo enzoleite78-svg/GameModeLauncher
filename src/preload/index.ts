@@ -33,6 +33,13 @@ const api: LauncherApi = {
   onInputBlock: cb => subscribe('pause:block',cb),
   onGuide: cb => subscribe('input:guide',cb),
   onPauseAction: cb => subscribe('pause:action', cb),
+  onPauseFamily(cb) {
+    const listener = (_: unknown, _action: unknown, family: unknown) => {
+      if (family === 'xbox' || family === 'playstation' || family === 'nintendo') cb(family);
+    };
+    ipcRenderer.on('pause:action', listener);
+    return () => ipcRenderer.removeListener('pause:action', listener);
+  },
   onPauseRoute: cb => subscribe('pause:route', cb),
   // Retrô (v0.5): a interface só manda ids; caminhos vêm do diálogo nativo no main.
   raUsername: () => ipcRenderer.invoke('ra:username'),
@@ -130,6 +137,9 @@ const api: LauncherApi = {
   showDetails: rect => ipcRenderer.invoke('details:show', rect),
   hideDetails: () => ipcRenderer.invoke('details:hide'),
   achievementShelf: () => ipcRenderer.invoke('achievements:shelf'),
+  hidStatus: () => ipcRenderer.invoke('hid:status'),
+  hidCalibrate: key => ipcRenderer.invoke('hid:calibrate', key),
+  hidForget: key => ipcRenderer.invoke('hid:forget', key),
   achievementShelfGame: (source, key) => ipcRenderer.invoke('achievements:shelfGame', source, key),
   discordShow: rect => ipcRenderer.invoke('discord:show', rect),
   discordHide: () => ipcRenderer.invoke('discord:hide'),
