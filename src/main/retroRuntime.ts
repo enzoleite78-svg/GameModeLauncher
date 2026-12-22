@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { noLinks } from './realPath';
+import { noLinks, realEntry } from './realPath';
 import { createHash } from 'node:crypto';
 import { type BiosResult, type BiosSpec } from '../shared/bios';
 import { validArgs, validShader, type Emulator } from '../shared/retro';
@@ -41,8 +41,9 @@ export async function listShaders(emu: Emulator) {
     for await (const entry of handle) {
       if (++examined > 12000 || found.length >= 3000) return;
       const file = path.join(dir, entry.name);
-      if (entry.isDirectory() && depth < 3) await walk(file, depth + 1);
-      if (entry.isFile() && validShader(file) && validArgs(['--set-shader', file], 'retroarch', false)) {
+      const type = await realEntry(dir, entry);
+      if (type.isDirectory() && depth < 3) await walk(file, depth + 1);
+      if (type.isFile() && validShader(file) && validArgs(['--set-shader', file], 'retroarch', false)) {
         const label = path.relative(root, file);
         found.push({ token: createHash('sha256').update(file).digest('hex'), label, file });
       }
@@ -70,7 +71,7 @@ export async function checkBios(specs: readonly BiosSpec[], roots: readonly stri
         let count = 0;
         for await (const item of handle) {
           if (++count > 400) break;
-          if (item.isFile() && /\.bin$/i.test(item.name)) files.push(path.join(dir, item.name));
+          if (/\.bin$/i.test(item.name) && (await realEntry(dir, item)).isFile()) files.push(path.join(dir, item.name));
         }
       }
       for (const file of files) {

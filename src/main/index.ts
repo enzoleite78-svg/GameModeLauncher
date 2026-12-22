@@ -50,7 +50,7 @@ import { RetroScanner } from './retroScan';
 import { RetroSaves } from './retroSaves';
 import { RetroLauncher, tasklistAlive } from './retroLaunch';
 import { resumeView } from './retroResume';
-import { displayTitle, retroArtUrl, systemById } from '../shared/retro';
+import { displayTitle, retroArtUrl, presetById, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Game, GameState, LibraryPayload, OwnedResult, SavedLibrary } from '../shared/types';
@@ -78,7 +78,8 @@ import { AchievementPopup } from './achievementPopup';
 import { download as raDownload } from './retroAchievements';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
-import { currentUser, findSteamPath, getRunningAppId, scanSteam, steamAccounts } from './steam';
+import { currentUser, findSteamPath, getRunningAppId, regQuery, scanSteam, steamAccounts } from './steam';
+import { SaveHome } from './saveHome';
 import { configurePortableProfile } from './portableProfile';
 import { Profiles } from './profiles';
 import { MAIN_PROFILE, type ProfileInput, type ProfilesState } from '../shared/profiles';
@@ -350,6 +351,7 @@ async function scanLibrary(): Promise<LibraryPayload> {
 
 // ---- Acompanhamento do jogo em execução (via RunningAppID da Steam) ----
 let session: { appId: number; running: boolean } | null = null;
+let movingSaves = () => false;
 
 // O pedido de abertura não inicia uma partida. A Steam precisa confirmar o jogo.
 let playing: {
@@ -1243,6 +1245,7 @@ async function start() {
     const emu = catalog.retro.emulators.find(e => e.id === id);
     if (!emu) throw new Error('Emulador inválido.');
     if (configuring) throw new Error('Feche o emulador que já está aberto.');
+    await saveHome.ensureAvailable(emu);
     if (session || externalPending || externalRunning || runningRetro?.busy) throw new Error('Feche o jogo antes de configurar o emulador.');
     if (!(await fs.stat(emu.exe).catch(() => null))?.isFile()) throw new Error('Não encontrei ' + emu.exe + '.');
     configuring = emu.id;
@@ -1282,6 +1285,49 @@ async function start() {
   });
   handle('retro:cheevosReview', (_, id, hardcore) => cheevos.review(id, hardcore));
   handle('retro:cheevosApply', async (_, token) => { await cheevos.apply(token); return true; });
+  // v1.5: pasta única de saves. Copia, confere e só depois muda a opção do próprio emulador.
+  // Testes e capturas usam pastas do perfil descartável, nunca as dos emuladores reais.
+  const sandbox = captureDir || process.env.SAVE_HOME_SANDBOX ? app.getPath('userData') : null;
+  const saveHome = new SaveHome({
+    file: path.join(app.getPath('userData'), 'save-home.json'),
+    machine: {
+      documents: sandbox ? path.join(sandbox, 'Documents') : app.getPath('documents'),
+      roaming: sandbox ? path.join(sandbox, 'Roaming') : app.getPath('appData'),
+      local: sandbox ? path.join(sandbox, 'Local') : process.env.LOCALAPPDATA ?? path.join(app.getPath('home'), 'AppData', 'Local'),
+      registry: sandbox ? async () => null : regQuery,
+    },
+    emulators: () => catalog.retro.emulators,
+    roms: emu => catalog.retro.games.filter(g => g.kind === 'rom' && !g.missing && (g.emulator === emu.id
+      || catalog.retroSystem(g.system).emulator === emu.id || catalog.retroSystem(g.system).alt === emu.id)).flatMap(g => [...new Set([g.path, ...g.files])]),
+    running: emu => {
+      const names = new Set([path.basename(emu.exe).toLowerCase(), ...(presetById(emu.preset)?.exes ?? [])]);
+      return !!runningRetro?.busy || !!configuring || processFiles(file => names.has(path.basename(file).toLowerCase())).length > 0;
+    },
+    systems: () => catalog.retro.systems,
+    saveSystem: async (id, config) => { await catalog.saveRetroSystem(id, config); win?.webContents.send('retro:changed'); },
+    forbidden: () => [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], sandbox ? undefined : app.getPath('userData'), path.dirname(app.getPath('exe'))]
+      .filter((p): p is string => !!p),
+    progress: p => win?.webContents.send('retro:saveHomeProgress', p),
+    shortcut: (file, target) => shell.writeShortcutLink(file, { target }),
+  });
+  movingSaves = () => saveHome.busy;
+  const idle = () => {
+    if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
+    if (backup.writing || saves.writing) throw new Error('Aguarde a operação de saves terminar.');
+  };
+  handle('retro:saveHome', () => saveHome.state());
+  handle('retro:saveHomeChoose', async () => {
+    const result = await dialog.showOpenDialog(needWin(), { title: 'Pasta única dos saves', properties: ['openDirectory', 'createDirectory'] });
+    return result.canceled || !result.filePaths[0] ? null : saveHome.setRoot(result.filePaths[0]);
+  });
+  handle('retro:saveHomeReview', (_, id, undo) => saveHome.review(id, undo));
+  handle('retro:saveHomeApply', (_, token) => { idle(); return saveHome.apply(token); });
+  handle('retro:saveHomeLink', (_, id, on) => saveHome.link(id, on));
+  handle('retro:saveHomeCancel', () => { saveHome.cancel(); });
+  handle('retro:saveHomeOpen', async (_, id) => {
+    const failed = await shell.openPath(await saveHome.folder(id ?? null));
+    if (failed) throw new Error('Não foi possível abrir a pasta.');
+  });
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
   handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
@@ -1322,6 +1368,8 @@ async function start() {
 
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
   const retroLauncher = new RetroLauncher(catalog, {
+    ready: emu => saveHome.ensureAvailable(emu),
+    statesDir: emu => saveHome.statesDir(emu),
     state: s => win?.webContents.send('retro:run', s),
     running: game => {
       armCapture('retro:' + game.id, game.title);
@@ -1576,7 +1624,7 @@ async function start() {
       ...(catalog.snapshot().library?.games??[]).map(game=>game.appId),
       ...catalog.retro.games.map(game=>game.id),...installations.keys(),
     ]),
-    busy:()=>!!session||!!externalPending||!!externalRunning||!!runningRetro?.busy||saves.writing,
+    busy:()=>!!session||!!externalPending||!!externalRunning||!!runningRetro?.busy||saves.writing||movingSaves(),
   });
   // Consulta só depois da inicialização. Ações da interface nunca trazem URL ou caminho.
   const updateFixture = !!captureDir && process.env.CAPTURE_STEPS?.includes('updates-');
@@ -1584,10 +1632,10 @@ async function start() {
   handle('updates:command', (_, action) => releases.command(action));
   if (!captureDir) void createUpdateSource(portableMode, async () => {
     await catalog.flush();
-    if (session || externalPending || externalRunning || runningRetro?.busy || saves.writing || backup.writing) return true;
+    if (session || externalPending || externalRunning || runningRetro?.busy || saves.writing || backup.writing || movingSaves()) return true;
     if (await getRunningAppId()) return true;
     const targets = installations.size ? await gameTargets(file => !!processGame(installations, file)) : [];
-    return targets.length > 0 || !!session || !!externalPending || !!externalRunning || !!runningRetro?.busy || saves.writing || backup.writing;
+    return targets.length > 0 || !!session || !!externalPending || !!externalRunning || !!runningRetro?.busy || saves.writing || backup.writing || movingSaves();
   }).then(source => {
     releases = new Releases(source);
     // v1.1: com a atualização automática desligada, nada é consultado ao abrir.
@@ -1889,6 +1937,7 @@ async function start() {
   handle('profiles:switch', async (_, id) => {
     if (captureDir) throw new Error('Indisponível na captura.');
     if (session || runningRetro?.busy || externalRunning || externalPending) throw new Error('Feche o jogo antes de trocar de perfil.');
+    if (movingSaves()) throw new Error('Aguarde a cópia dos saves terminar.');
     if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
     if (id === profiles.activeId) return;
     await profiles.select(id);

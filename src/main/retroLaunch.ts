@@ -26,6 +26,10 @@ export interface LaunchHooks {
   beforeGame?(game: RetroGame): Promise<void>;
   afterGame?(game: RetroGame): Promise<void>;
   saveError?(): void;
+  /** Recusa abrir quando a pasta de saves do emulador não está disponível. */
+  ready?(emu: Emulator): Promise<void>;
+  /** Pasta de save states que o emulador usa hoje. */
+  statesDir?(emu: Emulator): Promise<string | null>;
   /** Ainda há processo com este nome de exe? Injetável para os testes; padrão usa `tasklist`. */
   alive?(exeName: string): Promise<boolean>;
   /** Intervalo da checagem de relançamento (padrão 2,5 s). */
@@ -117,6 +121,7 @@ export class RetroLauncher {
       shaderArgs = ['--set-shader', file];
       if (!validArgs([...shaderArgs, ...args], emu.preset)) throw new Error('Os argumentos com shader excedem o limite do emulador.');
     }
+    await this.hooks.ready?.(emu);
     return { game, exe: emu.exe, args: [...shaderArgs, ...buildArgs(args, game.path, core)], cwd: emu.workdir ?? path.dirname(emu.exe) };
   }
 
@@ -124,7 +129,9 @@ export class RetroLauncher {
   async resume(id: unknown) {
     const game = gameKey(id) ? this.catalog.retro.games.find(g => g.id === id) : undefined;
     if (!game) throw new Error('Jogo não encontrado na biblioteca.');
-    return findResume(game, this.resolveEmulator(game), this.catalog.retro.play[game.id]?.sessions ?? [], this.catalog.retroSystem(game.system).states);
+    const emu = this.resolveEmulator(game);
+    return findResume(game, emu, this.catalog.retro.play[game.id]?.sessions ?? [],
+      [this.catalog.retroSystem(game.system).states, emu && await this.hooks.statesDir?.(emu)]);
   }
 
   async launch(id: unknown, emulatorId?: unknown, resume = false) {

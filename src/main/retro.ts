@@ -13,6 +13,7 @@ import { dialog, shell, type BrowserWindow } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { realEntry } from './realPath';
 import type { CatalogStore } from './catalog';
 import type { RetroModels } from './retroModels';
 import { BIOS } from '../shared/bios';
@@ -341,14 +342,17 @@ export class RetroService {
     let seen = 0;
     const walk = async (dir: string, depth: number): Promise<void> => {
       const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => []);
+      const folders: string[] = [];
       for (const e of entries) {
-        if (++seen > 3000) return;
-        const full = path.join(dir, e.name);
-        if (e.isDirectory() && depth < 2 && !e.name.startsWith('.')) await walk(full, depth + 1);
-        const p = e.isFile() ? known.get(e.name.toLowerCase()) : undefined;
+        if (++seen > 20000) return;
+        const full = path.join(dir, e.name), type = await realEntry(dir, e);
+        if (type.isDirectory() && depth < 2 && !e.name.startsWith('.')) folders.push(full);
+        const p = type.isFile() ? known.get(e.name.toLowerCase()) : undefined;
         if (p && absPath(full) && !have.has(full.toLowerCase()))
           found.push({ token: randomBytes(8).toString('hex'), preset: p.id, name: p.name, file: path.relative(root, full), exe: full, at: Date.now() });
       }
+      // Os .exe da pasta vêm antes das subpastas: caches enormes não escondem o emulador.
+      for (const folder of folders) await walk(folder, depth + 1);
     };
     await walk(root, 0);
     this.detected.clear();

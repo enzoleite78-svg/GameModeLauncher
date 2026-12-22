@@ -102,10 +102,16 @@ npm run dist       # NSIS por usuário e portátil em release/
 - Caixa em 3D (v1.4): `Case` em `Picker.tsx` tem seis faces, com medidas e cores por console em `lib/boxShape.ts` (tabela do BoxShelf, GPL-3.0). `lib/boxPose.ts` gira a escolhida pelo analógico direito (`rightStick()` em `lib/input.ts`) ou arrastando, fora do React. A grade do Clássico e o PC usam capas planas; `pcBox3d` liga o 3D no PC. A caixa usa `--size` em `retroPicker.css`, com a barra de filtros e o título calculados a partir dela.
 - `menuPlace` (`top` | `side`): menu da Vitrine em cima (padrão) ou na barra lateral. O CSS da barra depende de `html[data-rail]`, não do layout.
 - `src/main/retroResume.ts` — "Continuar": save state mais novo do jogo (PCSX2, DuckStation, Dolphin, PPSSPP e mGBA), ligado pelo nome da ROM ou pelo horário de uma sessão. Só leitura; a interface manda só um booleano.
+- Pasta única de saves (v1.5): `src/main/saveLayouts.ts` sabe onde cada emulador guarda os saves e qual opção dele muda a pasta (PCSX2, DuckStation, RetroArch, mGBA, melonDS, Dolphin, Cemu, RPCS3, Azahar/Citra e PPSSPP, conferidos no código-fonte oficial). `src/main/saveHome.ts` revisa, copia, confere por hash e só então grava a opção, com cópia `.launcher-saves-bak`. Os originais nunca são movidos nem apagados, vale sempre o arquivo mais novo e o outro vai para "Versões anteriores". O que o emulador não deixa mudar entra como atalho (junção do Windows, ou `.lnk` onde o disco não aceita): save states de Dolphin, RPCS3 e Azahar/Citra, e os saves de Ryujinx, Xenia, Flycast, Vita3K, xemu, Mesen e Snes9x (`findLinks`). Tirar um atalho usa só `unlink`, nunca remoção recursiva. O registro fica em `userData/save-home.json`. Testes usam `SAVE_HOME_SANDBOX`, nunca as pastas reais.
+- Listagem de arquivos do usuário: use `realEntry()` de `realPath.ts`. O OneDrive marca arquivos comuns e o `Dirent` do Node os chama de atalho.
 - `syncStart` abre o GameModeSync com `--minimizado` junto com o launcher. A sincronização é toda dele.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
-## Estado atual (v1.4 — implementada, validação física pendente)
+## Em andamento (v1.5)
+
+Pasta única de saves pronta e testada com arquivos fictícios e com cópias de saves reais. Falta abrir cada emulador real depois da mudança e conferir o save dentro do jogo. A regra do Ryujinx (`bis/user/save`) não foi conferida no código oficial, que não estava acessível.
+
+## Estado atual (v1.4 — publicada, validação física pendente)
 
 Avatares, ícone novo, layouts e temas por modo, jogos não instalados, revistas e guias no Museu e montagem da caixa. Lista em PLAN.md.
 

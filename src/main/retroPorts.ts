@@ -14,6 +14,7 @@ import { dialog, type BrowserWindow } from 'electron';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { realEntry } from './realPath';
 import type { CatalogStore } from './catalog';
 import { gameIdFor } from './retroScan';
 import { PORT_IGNORE, PORT_IGNORE_DIR, LIMITS, absPath, parseTitle, splitArgs, validArgs, validSystem, type RetroGame } from '../shared/retro';
@@ -27,9 +28,9 @@ export async function findExes(root: string, max = 2000) {
     if (!entries) return;
     for (const e of entries) {
       if (out.length >= max) return;
-      const full = path.join(dir, e.name);
-      if (e.isFile() && /\.exe$/i.test(e.name) && !PORT_IGNORE.test(e.name)) out.push(full);
-      else if (e.isDirectory() && depth < 2 && !PORT_IGNORE_DIR.test(e.name)) await walk(full, depth + 1);
+      const full = path.join(dir, e.name), type = await realEntry(dir, e);
+      if (type.isFile() && /\.exe$/i.test(e.name) && !PORT_IGNORE.test(e.name)) out.push(full);
+      else if (type.isDirectory() && depth < 2 && !PORT_IGNORE_DIR.test(e.name)) await walk(full, depth + 1);
     }
   };
   await walk(root, 0);

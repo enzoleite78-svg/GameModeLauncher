@@ -1,6 +1,7 @@
 import { dialog, shell, type BrowserWindow } from 'electron';
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { realEntry } from './realPath';
 import { inflateRaw } from 'node:zlib';
 import { promisify } from 'node:util';
 import type { CatalogStore } from './catalog';
@@ -90,8 +91,10 @@ export async function zipPage(file: FileHandle, page: ZipPage) {
 
 export async function inspectManual(file: string, folder: boolean): Promise<ManualIndex> {
   if (folder) {
-    const pages = (await fs.readdir(file, { withFileTypes: true }))
-      .filter(e => e.isFile() && IMAGE.test(e.name)).map(e => e.name).sort(order.compare);
+    const pages: string[] = [];
+    for (const e of await fs.readdir(file, { withFileTypes: true }))
+      if (IMAGE.test(e.name) && (await realEntry(file, e)).isFile()) pages.push(e.name);
+    pages.sort(order.compare);
     if (!pages.length || pages.length > MAX_PAGES) throw new Error('A pasta deve ter entre 1 e 500 imagens.');
     let size = 0;
     for (const name of pages) {

@@ -145,7 +145,7 @@ module.exports = function run(file, test, prepare) {
   } else {
     const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'launcher-folders-ui-'));
     const child = require('node:child_process').spawn(electron, [file, '--windowed', '--user-data-dir=' + dir], {
-      stdio: 'inherit', env: { ...process.env, UI_PROFILE: dir, VITE_DEV_URL: '' },
+      stdio: 'inherit', env: { ...process.env, UI_PROFILE: dir, VITE_DEV_URL: '', SAVE_HOME_SANDBOX: '1' },
     });
     child.on('exit', code => { process.exitCode = code ?? 1; });
   }

@@ -201,6 +201,17 @@ export interface LauncherApi {
   /** v1.2 (C4): revisão e gravação das conquistas no retroarch.cfg. */
   retroCheevosReview(emulatorId: string, hardcore: boolean): Promise<import('./retro').CheevosReview>;
   retroCheevosApply(token: string): Promise<boolean>;
+  saveHome(): Promise<import('./saveHome').SaveHomeState>;
+  /** Abre o diálogo do Windows; null = cancelado. */
+  saveHomeChoose(): Promise<import('./saveHome').SaveHomeState | null>;
+  saveHomeReview(emulatorId: string, undo: boolean): Promise<import('./saveHome').SaveHomeReview>;
+  saveHomeApply(token: string): Promise<import('./saveHome').SaveHomeResult>;
+  /** Atalho para os saves de um emulador que não deixa mudar a pasta. */
+  saveHomeLink(emulatorId: string, on: boolean): Promise<import('./saveHome').SaveHomeState>;
+  saveHomeCancel(): Promise<void>;
+  /** null abre a pasta única. */
+  saveHomeOpen(emulatorId: string | null): Promise<void>;
+  onSaveHomeProgress(cb: (p: import('./saveHome').SaveHomeProgress) => void): () => void;
   retroDetect(): Promise<DetectCandidate[] | null>;
   retroAddDetected(tokens: string[]): Promise<RetroState>;
   onRetroChanged(cb: () => void): () => void;

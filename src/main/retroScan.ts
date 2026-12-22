@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import { watch, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { realEntry } from './realPath';
 import type { CatalogStore } from './catalog';
 import { LIMITS, parseTitle, systemById, type RetroGame, type SystemConfig } from '../shared/retro';
 
@@ -62,12 +63,13 @@ export async function listDir(dir: string, recursive: boolean, exts: Set<string>
         if (files.length >= max) { truncated = true; break; }
         if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
         const full = path.join(d, e.name);
-        if (e.isDirectory()) {
+        const type = await realEntry(d, e);
+        if (type.isDirectory()) {
           // `covers/` é lida mesmo sem subpastas: é onde ficam as capas.
           if ((recursive && depth < 12) || e.name.toLowerCase() === 'covers') await walk(full, depth + 1);
           continue;
         }
-        if (!e.isFile()) continue; // links e outros tipos ficam de fora
+        if (!type.isFile()) continue; // links e outros tipos ficam de fora
         const ext = path.extname(e.name).toLowerCase();
         if (IMAGES.has(ext)) {
           const owner = path.basename(d).toLowerCase() === 'covers' ? path.dirname(d) : d;

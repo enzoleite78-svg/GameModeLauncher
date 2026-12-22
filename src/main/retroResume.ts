@@ -22,11 +22,11 @@ const RESUMERS: Record<string, Resumer> = {
 export interface FoundState { file: string; at: number; args: string[] }
 
 /** O estado mais novo deste jogo no emulador que vai abrir, ou null. */
-export async function findResume(game: RetroGame, emu: Emulator | null, sessions: PlaySession[], configured?: string | null,
+export async function findResume(game: RetroGame, emu: Emulator | null, sessions: PlaySession[], configured?: string | null | (string | null | undefined)[],
   known = { documents: path.join(os.homedir(), 'Documents'), roaming: process.env.APPDATA ?? '', local: process.env.LOCALAPPDATA ?? '' }): Promise<FoundState | null> {
   const how = emu?.preset ? RESUMERS[emu.preset] : undefined;
   if (!emu || !how || game.kind !== 'rom') return null;
-  const folders = [...(configured ? [configured] : []), ...how.folders({ exe: path.dirname(emu.exe), rom: path.dirname(game.path), ...known })]
+  const folders = [...[configured].flat().filter((d): d is string => !!d), ...how.folders({ exe: path.dirname(emu.exe), rom: path.dirname(game.path), ...known })]
     .filter(path.isAbsolute);
   const states: { file: string; owner: string; at: number }[] = [];
   for (const folder of new Set(folders)) {

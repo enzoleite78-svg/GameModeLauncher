@@ -14,6 +14,8 @@ import { RetroAchievementSettings } from '../components/RetroAchievements';
 import { RetroSaveOptions } from '../components/RetroSaves';
 import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime';
 import { ArtEngine } from '../components/ArtFinder';
+import { SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
+import type { SaveHomeState } from '../../shared/saveHome';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
 import { Modal, TextPad, nav } from '../components/Modal';
@@ -30,6 +32,7 @@ type ModalState =
   | { kind: 'args'; id: string }
   | { kind: 'systems'; id: string }
   | { kind: 'cheevos'; id: string }
+  | { kind: 'saves'; id: string; undo: boolean }
   | { kind: 'detect'; list: DetectCandidate[] }
   | { kind: 'remove'; id: string };
 
@@ -58,6 +61,10 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
   const [sel, setSel] = useState(SYSTEMS[0].id);
   const [modal, setModal] = useState<ModalState | null>(null);
   const { call, busy } = useCall(toast);
+  const [home, setHome] = useState<SaveHomeState | null>(null);
+  const emulators = state?.data.emulators;
+  const loadHome = useCallback(() => { window.api.saveHome().then(setHome, () => setHome(null)); }, []);
+  useEffect(() => { if (view === 'emulators') loadHome(); }, [view, emulators, loadHome]);
 
   useLayoutEffect(() => { enterScreen('retro-setup-' + view, view === 'systems' ? 'rs-sys-' + SYSTEMS[0].id : view === 'emulators' ? 'rs-tab-emus' : 'rs-tab-sources'); }, [view, !!state]);
 
@@ -121,7 +128,9 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
       ) : (
         view === 'sources' ? <div className="rs-emus"><ArtEngine toast={toast} /><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
           {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
-          {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast}
+          <SaveHomePanel home={home} toast={toast} changed={setHome} />
+          {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast} home={home} changed={setHome}
+            saves={undo => setModal({ kind: 'saves', id: e.id, undo })}
             edit={kind => setModal({ kind, id: e.id })} />)}
         </div>
       )}
@@ -140,6 +149,8 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
         close={() => closeModal('rs-systems-' + modal.id)} />}
       {modal?.kind === 'cheevos' && <CheevosModal emu={emus.find(e => e.id === modal.id)!} call={call}
         close={() => closeModal('rs-cheevos-' + modal.id)} />}
+      {modal?.kind === 'saves' && <SaveHomeModal id={modal.id} undo={modal.undo} toast={toast}
+        close={() => { closeModal('rs-saves-' + modal.id); loadHome(); }} />}
       {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} />}
       {modal?.kind === 'remove' && (() => {
         const emu = emus.find(e => e.id === modal.id)!;
@@ -387,8 +398,8 @@ function ModelSection({ id, info, call, busy }: { id: string; info?: ModelInfo; 
 }
 
 /** Um emulador cadastrado: comando (prévia), consoles, pasta de trabalho, testar, remover. */
-function EmulatorCard({ emu, call, busy, toast, edit }: {
-  emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove' | 'cheevos') => void;
+function EmulatorCard({ emu, call, busy, toast, edit, home, saves, changed }: {
+  changed: (s: SaveHomeState) => void; home: SaveHomeState | null; saves: (undo: boolean) => void; emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove' | 'cheevos') => void;
 }) {
   const cheevosMenu = emu.preset ? CHEEVOS_MENUS[emu.preset] : undefined;
   const ro = catalogReadOnly || busy;
@@ -400,9 +411,11 @@ function EmulatorCard({ emu, call, busy, toast, edit }: {
       </div>
       <code title="Prévia do comando">{emu.exe} {joinArgs(emu.args)}</code>
       <p className="rs-note">Pasta de trabalho: {emu.workdir ?? 'a do emulador'}</p>
+      <SaveHomeNote home={home} id={emu.id} />
       {cheevosMenu && <p className="rs-note">RetroAchievements: ligue no próprio emulador em {cheevosMenu}.</p>}
       <div className="rs-actions">
         <ConfigureEmulator id={emu.id} nk={'rs-configure-' + emu.id} name={emu.name} toast={toast} />
+        <SaveHomeButtons home={home} id={emu.id} busy={ro} toast={toast} open={saves} changed={changed} />
         {emu.preset === 'retroarch' && <button {...nav('rs-cheevos-' + emu.id)} disabled={busy} onClick={() => edit('cheevos')}>Ligar conquistas no RetroArch</button>}
         <button {...nav('rs-args-' + emu.id)} disabled={ro} onClick={() => edit('args')}>Argumentos</button>
         <button {...nav('rs-systems-' + emu.id)} disabled={ro} onClick={() => edit('systems')}>Consoles</button>

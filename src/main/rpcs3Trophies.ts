@@ -3,6 +3,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { noLinks } from './realPath';
+import { rpcs3Root } from './saveLayouts';
 import { readLimited } from './retroArt';
 
 export type Grade = 'bronze' | 'silver' | 'gold' | 'platinum';
@@ -98,7 +99,7 @@ async function readFile(file: string, limit: number) {
 
 /** Pasta dev_hdd0 do RPCS3: vfs.yml (config/ nas versões novas) ou a padrão ao lado do .exe. */
 export async function hdd0(exe: string) {
-  const root = path.dirname(exe);
+  const root = await rpcs3Root(exe);
   for (const file of [path.join(root, 'config', 'vfs.yml'), path.join(root, 'vfs.yml')]) {
     let text: string;
     try { text = (await readFile(file, VFS_LIMIT)).toString('utf8'); } catch { continue; }

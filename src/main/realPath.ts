@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import type { Dirent } from 'node:fs';
 import path from 'node:path';
 
 // Confirma que nenhum trecho do caminho é atalho (symlink ou junction).
@@ -16,4 +17,12 @@ export async function noLinks(target: string): Promise<boolean> {
     if ((await fs.lstat(current)).isSymbolicLink()) return false;
   }
   return true;
+}
+
+/**
+ * Tipo verdadeiro de um item listado. O OneDrive marca arquivos comuns com um ponto de nova análise, e a listagem
+ * do Node os chama de atalho; o lstat distingue. Atalhos de verdade continuam sendo atalhos.
+ */
+export async function realEntry(dir: string, entry: Dirent): Promise<Pick<Dirent, 'isFile' | 'isDirectory' | 'isSymbolicLink'>> {
+  return entry.isSymbolicLink() ? await fs.lstat(path.join(dir, entry.name)).catch(() => entry) : entry;
 }

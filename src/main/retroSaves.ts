@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { noLinks } from './realPath';
+import { noLinks, realEntry } from './realPath';
 import { createHash, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import type { CatalogStore } from './catalog';
@@ -69,12 +69,13 @@ export async function findSaves(game: RetroGame, roots: Roots): Promise<LiveFile
     const handle = await fs.opendir(dir);
     for await (const entry of handle) {
       if (++scanned > 18000) throw new Error('A pasta de saves tem arquivos demais. Selecione uma pasta mais específica.');
-      if (entry.isSymbolicLink() || !relativeName(entry.name)) continue;
+      const type = await realEntry(dir, entry);
+      if (type.isSymbolicLink() || !relativeName(entry.name)) continue;
       const name = relative ? relative + '/' + entry.name : entry.name;
       const gameFolder = match.folder(entry.name);
-      if (entry.isDirectory() && (depth === 0 || depth === 1 && (gameFolder || inGameFolder)))
+      if (type.isDirectory() && (depth === 0 || depth === 1 && (gameFolder || inGameFolder)))
         await walk(kind, root, name, depth + 1, inGameFolder || gameFolder);
-      if (!entry.isFile() || !match.file(entry.name, inGameFolder)) continue;
+      if (!type.isFile() || !match.file(entry.name, inGameFolder)) continue;
       const file = path.join(root, name);
       const key = file.toLowerCase();
       if (unique.has(key)) continue;

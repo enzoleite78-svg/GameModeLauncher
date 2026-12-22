@@ -23,7 +23,7 @@ const EXCLUDED_NAME = /redistributable|proton|steam linux runtime|steamvr|dedica
 /** Jogo de verdade, e não ferramenta ou runtime. */
 export const playable = (appId: number, name: string) => !EXCLUDED_IDS.has(appId) && !EXCLUDED_NAME.test(name);
 
-function regQuery(key: string, value: string): Promise<string | null> {
+export function regQuery(key: string, value: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile('reg', ['query', key, '/v', value], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
       if (err) return resolve(null);
