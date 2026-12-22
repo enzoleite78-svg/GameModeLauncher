@@ -113,7 +113,8 @@ const api: LauncherApi = {
   retroModelImport: (system, part) => ipcRenderer.invoke('retro:modelImport', system, part),
   retroModelRemove: (system, part) => ipcRenderer.invoke('retro:modelRemove', system, part),
   retroModelOptions: (system, options) => ipcRenderer.invoke('retro:modelOptions', system, options),
-  retroLaunch: (gameId, emulatorId) => ipcRenderer.invoke('retro:launch', gameId, emulatorId ?? null),
+  retroLaunch: (gameId, emulatorId, resume) => ipcRenderer.invoke('retro:launch', gameId, emulatorId ?? null, resume === true),
+  retroResume: gameId => ipcRenderer.invoke('retro:resume', gameId),
   onRetroRun(cb) {
     const h = (_: unknown, r: RetroRun) => cb(r);
     ipcRenderer.on('retro:run', h);

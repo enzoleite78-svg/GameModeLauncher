@@ -519,3 +519,25 @@ test('modelos: bytes mágicos, tamanho, ids aceitos, ajustes, servir e remover',
   assert.ok(fs.existsSync(good));
   assert.ok(changed >= 5);
 });
+
+test('continuar: acha o estado pelo nome ou pela sessão, abre com o argumento do emulador e nunca usa o de outro jogo', async t => {
+  const { findResume, resumeView } = load('src/main/retroResume.ts', ['electron']);
+  const dir = tmp(t), emuDir = path.join(dir, 'PCSX2'), states = path.join(emuDir, 'sstates');
+  const known = { documents: path.join(dir, 'doc'), roaming: path.join(dir, 'roam'), local: path.join(dir, 'loc') };
+  const g = game({ id: 'r00000000000a', system: 'ps2', title: 'Corrida', path: path.join(dir, 'Corrida.iso'), files: [path.join(dir, 'Corrida.iso')] });
+  const pcsx2 = emu({ preset: 'pcsx2', exe: path.join(emuDir, 'pcsx2-qt.exe'), systems: ['ps2'] });
+  const put = (name, at) => { write(path.join(states, name), 'estado'); fs.utimesSync(path.join(states, name), at / 1000, at / 1000); return path.join(states, name); };
+  assert.equal(await findResume(g, pcsx2, [], null, known), null);
+  put('SLUS-00002 (BBBBBBBB).01.p2s', 9_000_000);
+  const sessions = [{ steamId64: null, start: 1_000_000, end: 2_000_000, durationMs: 1_000_000 }];
+  assert.equal(await findResume(g, pcsx2, sessions, null, known), null, 'estado de outro jogo fica de fora');
+  put('SLUS-00001 (AAAAAAAA).01.p2s', 1_500_000);
+  const newest = put('SLUS-00001 (AAAAAAAA).02.p2s', 3_000_000);
+  const found = await findResume(g, pcsx2, sessions, null, known);
+  assert.deepEqual(found, { file: newest, at: 3_000_000, args: ['-statefile', newest] });
+  assert.deepEqual(await resumeView(found), { at: 3_000_000, thumb: undefined });
+  const gba = game({ id: 'r00000000000b', system: 'gba', path: path.join(dir, 'Aventura.gba'), files: [] });
+  write(path.join(dir, 'Aventura.ss1'), 'x');
+  assert.equal((await findResume(gba, emu({ preset: 'mgba', exe: path.join(dir, 'mgba.exe') }), [], null, known)).args[0], '-t');
+  assert.equal(await findResume(gba, emu({ preset: 'retroarch', exe: path.join(dir, 'retroarch.exe') }), [], null, known), null);
+});

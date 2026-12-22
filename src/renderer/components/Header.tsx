@@ -70,13 +70,13 @@ export function Header({
 }) {
   const device = useDevice();
   // v1.2: aba Discord e aviso de chamada em segundo plano.
-  const { discordTab, pcLayout, retroLayout } = useSettings();
+  const { discordTab, pcLayout, retroLayout, menuPlace } = useSettings();
   const discordOn = discordTab && !window.api.safeMode;
   const discord = useDiscordState();
   const tabs: [Tab, string][] = [['home', 'Início'], ['library', 'Biblioteca'], ['details', 'Detalhes'], ...(discordOn ? [['discord', 'Discord'] as [Tab, string]] : [])];
   const lastTab = tabs[tabs.length - 1][0];
   const name = profile?.name ?? 'Jogador';
-  if ((mode === 'pc' ? pcLayout : retroLayout) === 'vitrine') return <Rail avatar={avatar} profile={profile} running={running} mode={mode}
+  if (menuPlace === 'side' && (mode === 'pc' ? pcLayout : retroLayout) === 'vitrine') return <Rail avatar={avatar} profile={profile} running={running} mode={mode}
     onMode={onMode} onProfile={onProfile} onMenu={onMenu} call={discord.background && discord.call ? () => onTab('discord') : undefined}
     items={mode === 'pc' ? tabs.map(([t, label]) => ({ key: 'tab-' + t, icon: t, label, active: tab === t, run: () => onTab(t) }))
       : ([['picker', 'games', 'Jogos'], ...(window.api.safeMode ? [] : [['museum', 'museum', 'Museu']]), ['setup', 'consoles', 'Consoles']] as [RetroPlace, RailItem['icon'], string][])

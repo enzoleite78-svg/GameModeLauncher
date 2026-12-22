@@ -206,7 +206,8 @@ export interface LauncherApi {
   onRetroChanged(cb: () => void): () => void;
   retroScan(system: string | null): Promise<RetroState>;
   /** Abre um jogo retrô (emulatorId = "Abrir com…"). Rejeita com a mensagem do problema. */
-  retroLaunch(gameId: string, emulatorId?: string | null): Promise<void>;
+  retroLaunch(gameId: string, emulatorId?: string | null, resume?: boolean): Promise<void>;
+  retroResume(gameId: string): Promise<import('./retro').RetroResume | null>;
   onRetroRun(cb: (r: RetroRun) => void): () => void;
   retroFavorite(gameId: string, on: boolean): Promise<RetroState>;
   retroHide(gameId: string, on: boolean): Promise<RetroState>;

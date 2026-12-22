@@ -19,6 +19,26 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   await wait(150);
   assert.equal(await title(), 'Jogo 30', 'repetição rápida passa da área montada');
   assert.match(await key(), /^rp-r/);
+  // Analógico direito gira a caixa; trocar de jogo devolve a pose da vitrine.
+  const stick = (x, y) => js(`navigator.getGamepads = () => [{ index: 0, id: 'Xbox', connected: true, axes: [0, 0, ${x}, ${y}], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }]; window.dispatchEvent(new Event('focus'))`);
+  const pose = () => js("document.querySelector('.rp-item[aria-current] .rp-case').style.transform");
+  assert.equal(await js("document.querySelectorAll('.rp-item[aria-current] .rp-face').length"), 6);
+  await capture('retro-box-rest');
+  await stick(1, 0); await wait(900);
+  await stick(0, 0); await wait(80);
+  const turned = Number(/rotateY\((-?[\d.]+)deg/.exec(await pose())[1]);
+  assert.ok(turned > 90, 'a caixa virou: ' + turned);
+  await capture('retro-box-back');
+  await stick(0, 1); await wait(500); await stick(0, 0); await wait(80);
+  assert.match(await pose(), /rotateX\(-\d/);
+  await capture('retro-box-top');
+  await stick(0, -1); await wait(1000); await stick(0, 0); await wait(80);
+  await capture('retro-box-bottom');
+  await send('ArrowLeft'); await wait(120);
+  assert.equal(await js("document.querySelectorAll('.is-held, .is-holding').length"), 0);
+  assert.equal(await pose(), '');
+  await send('ArrowRight');
+  await js('void (navigator.getGamepads = () => [])'); await wait(100);
   // RB filtra por console e mantém o foco na fileira.
   await send('e');
   await until("document.querySelector('.rp-filters [aria-current]').textContent.startsWith('Super Nintendo')", 'filtro do SNES');

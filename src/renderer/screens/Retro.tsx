@@ -10,7 +10,7 @@
 //   B = voltar dentro do Museu; na visão geral, sobe para o Header. Analógico direito gira o que está na mão.
 // LB/RB/Select continuam com o App (abas e PC/Retrô).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { SYSTEMS, displayTitle, systemById, retroArtUrl, shelfOf, recentRetroGames, type RetroData, type RetroGame } from '../../shared/retro';
+import { SYSTEMS, displayTitle, systemById, retroArtUrl, shelfOf, recentRetroGames, type RetroData, type RetroGame, type RetroResume } from '../../shared/retro';
 import type { RetroRun, RetroState } from '../../shared/types';
 import { manualPages } from '../components/RetroManualPanel';
 import { RetroGamePage } from './RetroGame';
@@ -40,7 +40,7 @@ export function Retro({ onToast, onSetup, run, onShelf, recent, clearRecent }: {
   const state = useRetro();
   const visible = state?.data.games.filter(g => !g.hidden) ?? [];
   if (state && recent && !recentRetroGames(visible, recent).length) return <EmptyRecent close={clearRecent} />;
-  if (state && visible.length) return <Shelf state={state} toast={onToast} run={run} onShelf={onShelf}
+  if (state && visible.length) return <Shelf state={state} toast={onToast} run={run} onShelf={onShelf} onSetup={onSetup}
     recent={recent} clearRecent={clearRecent} />;
   return <Intro state={state} onSetup={onSetup} />;
 }
@@ -90,7 +90,7 @@ function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => vo
 /** O que o Museu diz que está selecionado (hooks.onSelect → current()). */
 type Selection = { lib?: { title: string }; stack?: { series: string; n: number }; game?: { id: string }; row?: { id: string; name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
 
-function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (view: RetroView) => void }) {
+function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { onSetup: () => void; recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (view: RetroView) => void }) {
   const { fluidity, reduceMotion } = useSettings();
   const [mode, setMode] = useState<'picker' | 'loading' | 'museum' | 'grid'>(window.api.safeMode ? 'grid' : 'picker');
   const [museum, setMuseum] = useState(false);
@@ -338,7 +338,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
         </div>
       </>}
       {mode === 'picker' && <RetroPicker games={shownGames} data={state.data} open={openSheet} favorite={favorite}
-        details={id => { if (byId.has(id)) setPage(id); }} museum={openMuseum} reading={() => { sfx.accept(); setRoom('magazine'); }} active={!busy && !launching} consoleSound={consoleSound} />}
+        details={id => { if (byId.has(id)) setPage(id); }} museum={openMuseum} setup={onSetup} reading={() => { sfx.accept(); setRoom('magazine'); }} active={!busy && !launching} consoleSound={consoleSound} />}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
       {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} consoleSound={consoleSound} />}
       {sheet && byId.get(sheet) && <Modal initial="sheet-play" close={closeSheet}>
@@ -409,7 +409,13 @@ function Summary({ game, state, toast, close, details, art }: {
     } catch (err) { sfx.error(); toast(ipcMessage(err, 'Não foi possível concluir.'), 'warn'); }
     finally { setBusy(false); }
   }
-  const launch = (emu?: string) => act(() => window.api.retroLaunch(game.id, emu ?? null), () => { sfx.launch(); close(); });
+  const [saved, setSaved] = useState<RetroResume | null>(null);
+  useEffect(() => {
+    let on = true;
+    if (!port) void window.api.retroResume(game.id).then(s => { if (on) setSaved(s); }, () => {});
+    return () => { on = false; };
+  }, [game.id, game.emulator]);
+  const launch = (emu?: string, resume = false) => act(() => window.api.retroLaunch(game.id, emu ?? null, resume), () => { sfx.launch(); close(); });
 
   // Ficha e página compartilham os dados e as ações para manter o mesmo comportamento.
   return <div className="retro-sheet" style={{ '--hue': sys.hue } as CSSProperties}>
@@ -425,6 +431,8 @@ function Summary({ game, state, toast, close, details, art }: {
       </dl>
       <footer className="sheet-actions">
         <button {...nav('sheet-play')} className="folder-primary" disabled={busy || game.missing || (!port && !chosen)} onClick={() => launch()}>Jogar</button>
+        {saved && <button {...nav('sheet-resume')} className="sheet-resume" disabled={busy || game.missing} onClick={() => launch(undefined, true)}>
+          {saved.thumb && <img src={saved.thumb} alt="" />}<span>Continuar<small>{new Date(saved.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small></span></button>}
         {details && <button {...nav('sheet-details')} onClick={details}>Mais detalhes</button>}
         {art && <button {...nav('sheet-art')} disabled={busy || catalogReadOnly} onClick={art}>Montar a caixa</button>}
         {!port && others.map(e => <button key={e.id} {...nav('sheet-with-' + e.id)} disabled={busy || game.missing} onClick={() => launch(e.id)}>Abrir com {e.name}</button>)}

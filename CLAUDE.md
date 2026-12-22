@@ -99,7 +99,10 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/shared/avatars.ts`, `lib/avatarArt.ts` e `components/AvatarCreator.tsx` — 50 ícones prontos e criador de avatar.
 - `src/main/reading.ts`, `src/shared/reading.ts` e `components/ReadingRoom.tsx` — revistas, guias e manuais do Internet Archive: só itens abertos, redirecionamento preso a `archive.org`, páginas em `userData/reading/<id>`. Sem rede em testes e capturas (`READING_FIXTURE`).
 - Ports nos consoles (v1.4): `atOrigin` no jogo faz o port aparecer na estante do console de origem. Para agrupar ou desenhar a caixa use `shelfOf(game)`; `game.system` continua `ports` e diz como o jogo abre. A busca nas pastas de um console só roda a pedido.
-- Capas do PC na Vitrine são planas; `pcBox3d` liga as caixas em 3D. No Retrô a caixa usa `--size` em `retroPicker.css`, com a barra e o título calculados a partir dela.
+- Caixa em 3D (v1.4): `Case` em `Picker.tsx` tem seis faces, com medidas e cores por console em `lib/boxShape.ts` (tabela do BoxShelf, GPL-3.0). `lib/boxPose.ts` gira a escolhida pelo analógico direito (`rightStick()` em `lib/input.ts`) ou arrastando, fora do React. A grade do Clássico e o PC usam capas planas; `pcBox3d` liga o 3D no PC. A caixa usa `--size` em `retroPicker.css`, com a barra de filtros e o título calculados a partir dela.
+- `menuPlace` (`top` | `side`): menu da Vitrine em cima (padrão) ou na barra lateral. O CSS da barra depende de `html[data-rail]`, não do layout.
+- `src/main/retroResume.ts` — "Continuar": save state mais novo do jogo (PCSX2, DuckStation, Dolphin, PPSSPP e mGBA), ligado pelo nome da ROM ou pelo horário de uma sessão. Só leitura; a interface manda só um booleano.
+- `syncStart` abre o GameModeSync com `--minimizado` junto com o launcher. A sincronização é toda dele.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
 ## Estado atual (v1.4 — implementada, validação física pendente)
@@ -110,6 +113,7 @@ Avatares, ícone novo, layouts e temas por modo, jogos não instalados, revistas
 
 - Vitrine e modo claro na TV, com controle, em retrato e com texto ampliado.
 - Instalar um jogo pela Biblioteca com a conta real. Epic e GOG não listam o que não está instalado.
+- Girar a caixa com o analógico direito real. "Continuar" com save states reais de cada emulador. GameModeSync abrindo junto.
 - Baixar revista, guia e manual, cancelar no meio e ler no Museu.
 
 ## Estado anterior (v1.3 — validação física pendente)

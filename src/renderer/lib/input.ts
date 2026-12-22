@@ -191,8 +191,12 @@ let inputBlocked=false;
 window.api?.onInputBlock?.(on=>{inputBlocked=on;resume=true;});
 // Guide segurado em algum controle XInput (lido no processo principal a 10 Hz).
 let guideHeld=false;
+// Analógico direito do controle em uso, já sem a zona morta (giro da caixa na vitrine).
+let stickNow={x:0,y:0};
+export function rightStick(){return document.hasFocus()?stickNow:{x:0,y:0};}
 window.api?.onGuide?.(on=>{guideHeld=on;});
 function pollPads(now: number, resume: boolean) {
+  stickNow={x:0,y:0};
   if(inputBlocked)return;
   const pads = navigator.getGamepads();
   const dirNow = new Set<Action>();
@@ -231,6 +235,8 @@ function pollPads(now: number, resume: boolean) {
     const direction=dirs.join(',');
     const auxiliary = (Math.hypot(pad.axes[2]??0,pad.axes[3]??0)>profile.stick?1:0) |
       ((pad.buttons[6]?.value??0)>profile.trigger?2:0) | ((pad.buttons[7]?.value??0)>profile.trigger?4:0);
+    const reach=Math.hypot(pad.axes[2]??0,pad.axes[3]??0);
+    if(reach>profile.stick && reach>Math.hypot(stickNow.x,stickNow.y))stickNow={x:pad.axes[2]??0,y:pad.axes[3]??0};
     if(!resume && (pressedActions.length || direction && direction!==padDirections.get(pad.index) ||
         auxiliary & ~(padAuxiliary.get(pad.index)??0)))activeIndex=pad.index;
     padAuxiliary.set(pad.index,auxiliary);
@@ -276,6 +282,7 @@ function stopPolling() {
   padAuxiliary.clear();
   padSticks.clear();
   dirHeld.clear();
+  stickNow={x:0,y:0};
 }
 function loop(now: number) {
   frame = undefined;

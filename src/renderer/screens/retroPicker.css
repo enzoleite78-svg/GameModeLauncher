@@ -28,7 +28,6 @@
   transition: transform .22s cubic-bezier(.2, .8, .2, 1), opacity .22s; }
 .rp-item[aria-current] .rp-box { transform: scale(1); opacity: 1; }
 .rp-case { display: contents; }
-.rp-spine { display: none; }
 .rp-badge { position: absolute; z-index: 3; left: .5rem; bottom: .5rem; padding: .25rem .6rem; border-radius: .6rem; background: #0b0e16d9; color: #fff; font-style: normal; font-size: .85rem; font-weight: 700; }
 .rp-empty { position: absolute; inset: auto 0 14rem; text-align: center; color: var(--muted); font-size: 1.3rem; }
 .rp-cover, .rp-blank { position: relative; z-index: 1; max-width: 100%; max-height: 100%; border-radius: .5rem; box-shadow: 0 1rem 2.2rem -.6rem #000d; }
@@ -62,7 +61,7 @@
 .app:has(.retro-picker) .topbar .settings-link:not(:focus) { background: var(--pill); color: var(--pill-ink); }
 
 /* ---- Vitrine (v1.4): logo no centro, filtros numa pílula e caixas em pé ---- */
-.is-vitrine { --size: 12.6rem; --gap: 3.1rem; --edge: calc(var(--rail) + 2.6rem); }
+.is-vitrine { --size: 12.6rem; --gap: 3.1rem; --edge: calc(var(--rail, 0rem) + 2.6rem); }
 /* No Retrô a caixa é a estrela, com quase metade da altura da tela, como no BoxShelf. */
 .kind-retro:not(.is-grid) { --size: min(18rem, 27vh); --gap: 1.2rem; }
 .kind-retro.is-vitrine:not(.is-grid) { --size: min(20.5rem, 31vh); --gap: 3rem; }
@@ -85,15 +84,6 @@ html[data-theme=light] .is-vitrine .rp-filters button[aria-current] { background
 .is-vitrine .rp-bar > .rp-round { width: 3.3rem; padding: 0; justify-content: center; border-radius: 50%; }
 .rp-round svg { width: 1.5rem; }
 .is-vitrine .rp-view { left: var(--edge); right: 0; bottom: 6.4rem; height: calc(var(--size) * 1.36 + 2.6rem); }
-.is-vitrine .rp-box { overflow: visible; perspective: 60rem; transform: scale(.86); opacity: 1; }
-.is-vitrine .rp-case { position: relative; z-index: 1; display: block; max-height: 100%; transform-style: preserve-3d; transform: rotateY(27deg); transition: transform .3s cubic-bezier(.2, .8, .2, 1); }
-.is-vitrine .rp-item[aria-current] .rp-case { transform: rotateY(18deg); }
-.is-vitrine .rp-cover { max-width: var(--size); max-height: calc(var(--size) * 1.36); border-radius: .15rem .3rem .3rem .15rem; box-shadow: 1.2rem 1.2rem 1.8rem -1rem #0009; }
-.is-vitrine .rp-blank { width: calc(var(--size) * .9); height: calc(var(--size) * 1.28); border-radius: .15rem .3rem .3rem .15rem; }
-.is-vitrine .rp-spine { position: absolute; display: grid; place-items: center; left: 0; top: 0; bottom: 0; width: calc(var(--size) * .2); transform-origin: 0 50%; transform: rotateY(-90deg) translateX(-100%); overflow: hidden; border-radius: .1rem;
-  background: linear-gradient(90deg, #cfd3da, #f6f7f9 40%, #dfe2e8) center / 100% 100%; color: #1d1b29; }
-.is-vitrine .rp-spine b { writing-mode: vertical-rl; transform: rotate(180deg); font-size: .8rem; font-style: normal; white-space: nowrap; }
-.is-vitrine .rp-item:focus :is(.rp-cover, .rp-blank) { box-shadow: 0 0 0 .18rem var(--accent), 1.2rem 1.2rem 1.8rem -1rem #0009; }
 .is-vitrine .rp-item > small { display: none; }
 .is-vitrine:not(.is-grid) .rp-item::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: -1.5rem; height: .34rem; border-radius: 1rem; background: linear-gradient(90deg, #14998f, #3ecfbf); opacity: 0; transition: opacity .2s; }
 .is-vitrine:not(.is-grid) .rp-item[aria-current]::after { opacity: 1; }
@@ -109,7 +99,6 @@ html[data-theme=light] .is-vitrine .rp-filters button[aria-current] { background
 @media (orientation: portrait) {
   .is-vitrine .rp-facts { flex-wrap: wrap; justify-content: center; }
 }
-html[data-motion=reduced] .rp-case { transition: none; }
 .art-finder { display: grid; gap: .8rem; min-width: 0; }
 .art-finder .rs-tabs { flex-wrap: wrap; gap: .55rem; margin: 0; }
 .art-finder .rs-tabs button { height: 2.9rem; white-space: nowrap; }
@@ -123,10 +112,73 @@ html[data-motion=reduced] .rp-case { transition: none; }
 html[data-motion=reduced] :is(.rp-row, .rp-box, .rp-media) { transition: none; }
 html[data-motion=reduced] :is(.rp-backdrop img, .rp-info h1) { animation: none; }
 
-/* Capas planas: o padrão do PC. */
+
+/* Capas planas: o padrão do PC e a grade do Clássico. */
 .is-flat.is-vitrine:not(.is-grid) { --size: 13.4rem; --gap: 1.3rem; }
-.is-flat .rp-box { perspective: none; transform: scale(.88); transform-origin: 50% 100%; }
-.is-flat.is-vitrine .rp-case, .is-flat.is-vitrine .rp-item[aria-current] .rp-case { transform: none; }
-.is-flat.is-vitrine .rp-spine { display: none; }
-.is-flat.is-vitrine :is(.rp-cover, .rp-blank) { border-radius: .7rem; box-shadow: 0 1rem 2rem -.8rem #000a; }
-.is-flat.is-vitrine .rp-item:focus :is(.rp-cover, .rp-blank) { box-shadow: 0 0 0 .2rem var(--accent), 0 1rem 2rem -.8rem #000a; }
+.is-vitrine.is-flat .rp-box { transform: scale(.88); opacity: 1; }
+.is-vitrine.is-flat .rp-item[aria-current] .rp-box { transform: scale(1); }
+.is-vitrine.is-flat :is(.rp-cover, .rp-blank) { border-radius: .7rem; box-shadow: 0 1rem 2rem -.8rem #000a; }
+.is-vitrine.is-flat .rp-item:focus :is(.rp-cover, .rp-blank) { box-shadow: 0 0 0 .2rem var(--accent), 0 1rem 2rem -.8rem #000a; }
+
+/* ---- Caixa em 3D: seis faces, no molde do BoxShelf (GPL-3.0). boxPose.ts gira a escolhida ---- */
+.is-solid .rp-box { --h: min(calc(var(--size) * 1.36), calc(var(--size) * 1.12 / var(--ratio))); --w: calc(var(--h) * var(--ratio)); --d: calc(var(--w) * var(--depth));
+  perspective: 90rem; perspective-origin: 50% 40%; opacity: 1; transform: none; }
+.is-solid .rp-case { position: relative; z-index: 1; display: block; width: var(--w); height: var(--h); transform-style: preserve-3d; transform: translateZ(calc(var(--size) * -.7)) rotateY(52deg);
+  transition: transform .62s cubic-bezier(.25, 1.25, .35, 1); }
+.is-solid .rp-item[aria-current] ~ .rp-item .rp-case { transform: translateZ(calc(var(--size) * -.7)) rotateY(-52deg); }
+.is-solid .rp-item[aria-current] .rp-case { transform: rotateY(22deg); }
+.is-solid .rp-item.is-held .rp-case { transition: none; }
+.rp-face { position: absolute; overflow: hidden; backface-visibility: hidden; border-radius: calc(var(--w) * .012); background: var(--case); }
+.rp-face img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.is-solid :is(.is-front, .is-back) { inset: 0; padding: calc(var(--w) * var(--edge)); }
+.is-solid .is-front { transform: translateZ(calc(var(--d) / 2)); }
+.is-solid .is-back { transform: rotateY(180deg) translateZ(calc(var(--d) / 2)); }
+.is-solid .is-spine { top: 0; height: 100%; width: var(--d); left: calc(50% - var(--d) / 2); transform: rotateY(-90deg) translateZ(calc(var(--w) / 2)); display: flex; flex-direction: column; align-items: center; color: var(--ink); }
+.is-solid .is-far { transform: rotateY(90deg) translateZ(calc(var(--w) / 2)); }
+.is-solid .is-spine em { flex: none; display: grid; place-items: center; width: 100%; height: 9%; background: var(--band); color: var(--band-ink); font: 700 calc(var(--d) * .27)/1 inherit; font-style: normal; font-size: calc(var(--d) * .27); font-weight: 700; }
+.is-solid .is-spine b { flex: 1; min-height: 0; writing-mode: vertical-rl; padding: .6rem 0; font-size: calc(var(--d) * .46); line-height: 1; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.is-solid :is(.is-top, .is-bottom) { left: 0; width: 100%; height: var(--d); top: calc(50% - var(--d) / 2); background: linear-gradient(90deg, var(--side), var(--case) 50%, var(--side)); }
+.is-solid .is-top { transform: rotateX(90deg) translateZ(calc(var(--h) / 2)); }
+.is-solid .is-bottom { transform: rotateX(-90deg) translateZ(calc(var(--h) / 2)); }
+/* O encaixe do plástico, em cima e embaixo. */
+.is-solid :is(.is-top, .is-bottom)::before { content: ''; position: absolute; inset: 46% 3%; background: #0006; }
+.is-solid :is(.is-front, .is-back)::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, #ffffff29, #ffffff0a 18%, #fff0 34%), linear-gradient(90deg, #00000024, #0000 10%, #0000 88%, #0000002e); }
+.is-solid .is-spine::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, #00000040, #ffffff20 45%, #00000033); }
+.is-solid .rp-cover { max-width: none; max-height: none; border-radius: 0; box-shadow: none; }
+.is-solid .rp-blank { width: 100%; height: 100%; border-radius: 0; box-shadow: none; }
+.is-solid .rp-item:focus :is(.rp-cover, .rp-blank) { box-shadow: none; }
+.is-solid .rp-item:focus .is-front { box-shadow: 0 0 0 .18rem var(--accent); }
+.rp-blurb { display: flex; flex-direction: column; gap: .8rem; width: 100%; height: 100%; padding: 1.1rem; overflow: hidden; color: #fff; text-align: left; font-size: .92rem; line-height: 1.4; background: linear-gradient(200deg, hsl(var(--hue) 45% 30%), hsl(var(--hue) 45% 11%)); }
+.rp-blurb b { font-size: 1.2rem; line-height: 1.15; }
+.rp-blurb span { flex: 1; min-height: 0; overflow: hidden; }
+/* As vizinhas ficam na sombra; a escolhida chega com um brilho que cruza a capa. */
+.is-solid .rp-sheen { position: absolute; inset: 0; z-index: 1; background: #000; opacity: .34; transition: opacity .4s; }
+.is-solid .rp-item[aria-current] .rp-sheen { inset: -20% auto -20% -70%; width: 42%; background: linear-gradient(100deg, #fff0, #ffffff99, #fff0); opacity: 1; transition: none; transform: skewX(-14deg); animation: rp-sheen .85s .22s cubic-bezier(.3, .6, .3, 1) both; }
+@keyframes rp-sheen { to { transform: translateX(430%) skewX(-14deg); } }
+.rp-shadow { display: none; }
+.is-solid .rp-item[aria-current] .rp-shadow { display: block; position: absolute; z-index: 0; bottom: -1.1rem; left: 6%; right: 6%; height: 2rem; border-radius: 50%; background: radial-gradient(closest-side, #000b, #0000); animation: rp-fade .4s; }
+.is-solid .rp-item[aria-current] .rp-box { animation: rp-hop .5s cubic-bezier(.25, .9, .3, 1); }
+@keyframes rp-hop { 40% { transform: translateY(-1.1rem) scale(1.035); } }
+.is-solid .rp-item { transition: translate .42s cubic-bezier(.2, .85, .25, 1); }
+/* Na fileira, as caixas de lado ficam juntas e abrem espaço para a escolhida, que fica no meio na Vitrine. */
+.retro-picker.is-solid:is(.is-classic, .is-vitrine):not(.is-grid) { --gap: calc(var(--size) * -.42); }
+.is-solid:not(.is-grid) .rp-item { translate: calc(var(--size) * -.42) 0; }
+.is-solid:not(.is-grid) .rp-item[aria-current] { translate: 0 0; }
+.is-solid:not(.is-grid) .rp-item[aria-current] ~ .rp-item { translate: calc(var(--size) * .42) 0; }
+.is-solid:not(.is-grid) .rp-row { left: calc(var(--size) * 1.05); transition-duration: .42s; }
+.is-solid.is-vitrine:not(.is-grid) .rp-view { left: var(--rail, 0rem); }
+.is-solid.is-vitrine:not(.is-grid) .rp-row { left: calc(50% - var(--size) / 2); }
+.is-solid:not(.is-grid) .rp-item[aria-current] .rp-media { opacity: 1; }
+.is-solid.is-holding .rp-item[aria-current] .rp-media { opacity: 0; }
+.is-solid.is-holding .rp-item:not([aria-current]) .rp-sheen { opacity: .72; }
+.is-solid.is-grid :is(.rp-item, .rp-item[aria-current] ~ .rp-item) .rp-case { transform: rotateY(27deg); }
+.is-solid.is-grid .rp-item[aria-current] .rp-case { transform: rotateY(12deg); }
+.is-solid.is-grid .rp-box { transform: scale(.9); }
+html[data-motion=reduced] .is-solid :is(.rp-case, .rp-item) { transition: none; }
+html[data-motion=reduced] .is-solid .rp-item[aria-current] :is(.rp-box, .rp-sheen, .rp-shadow) { animation: none; }
+/* Vitrine com o menu em cima: a grade e as fichas começam abaixo dele. */
+html:not([data-rail]) .is-vitrine.is-grid .rp-bar { top: 7.6rem; right: 3rem; }
+html:not([data-rail]) .is-vitrine.is-grid .rp-view { top: 13rem; }
+html:not([data-rail]) .is-vitrine .rp-info { top: 7.4rem; }
+html:not([data-rail]) .is-vitrine { --edge: 3rem; }

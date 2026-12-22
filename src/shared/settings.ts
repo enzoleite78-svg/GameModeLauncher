@@ -27,6 +27,7 @@ export const options = {
   retroLayout: ['classic', 'vitrine'],
   pcTheme: ['dark', 'light'],
   retroTheme: ['dark', 'light'],
+  menuPlace: ['top', 'side'],
 } as const;
 
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
@@ -84,8 +85,12 @@ export interface Settings {
   retroLayout: Choice<'retroLayout'>;
   pcTheme: Choice<'pcTheme'>;
   retroTheme: Choice<'retroTheme'>;
+  /** Menu do layout Vitrine: em cima ou na lateral. O Clássico é sempre em cima. */
+  menuPlace: Choice<'menuPlace'>;
   /** Vitrine do PC com caixas em 3D. Desligado = capas planas. */
   pcBox3d: boolean;
+  /** Abrir o GameModeSync minimizado junto com o launcher. */
+  syncStart: boolean;
   detailsURL: string | null;
 }
 
@@ -98,7 +103,7 @@ export const defaultSettings: Settings = {
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
   sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
-  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', pcBox3d: false,
+  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', menuPlace: 'top', pcBox3d: false, syncStart: false,
   detailsURL: null,
 };
 
@@ -114,7 +119,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['pcBox3d','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

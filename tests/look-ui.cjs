@@ -18,6 +18,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture,
   await wait(600);
   assert.match(await key(), /^rp-(steam|epic|gog):/);
   assert.equal(await js("getComputedStyle(document.querySelector('.rp-item[aria-current] .rp-case')).transform"), 'none', 'capas planas por padrão');
+  assert.ok(await js("!!document.querySelector('.topbar') && !document.querySelector('.rail')"), 'menu em cima por padrão');
+  await shot('pc-light-top');
+  await js("window.__debug.settings({ menuPlace: 'side' })"); await wait(300);
+  await js("document.querySelector('.rp-item[aria-current]').focus()");
   await shot('pc-light');
   await js("window.__debug.settings({ pcBox3d: true })"); await wait(400);
   assert.match(await js("getComputedStyle(document.querySelector('.rp-item[aria-current] .rp-case')).transform"), /^matrix3d/);
@@ -54,6 +58,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture,
   await js("window.__debug.go('retro')");
   await until("!!document.querySelector('.kind-retro.is-vitrine .rp-item[aria-current]')", 'Vitrine do Retrô');
   await shot('retro-light');
+  await js("window.__debug.settings({ menuPlace: 'top' })"); await shot('retro-light-top');
+  await click('rp-view'); await shot('retro-grid-top'); await click('rp-view');
+  await js("window.__debug.settings({ menuPlace: 'side' })"); await wait(300);
+  await js("document.querySelector('.rp-item[aria-current]').focus()");
   await pad(3); await wait(300);
   await click('tab-setup');
   await until("!!document.querySelector('.retro-setup')", 'Consoles pela barra');

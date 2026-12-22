@@ -1940,6 +1940,9 @@ html[data-shelf] .mode-retro .toast { background: #0b0e16ee; color: #e8ecf5; }
 .retro-sheet dt { color: #8f9bb0; }
 .retro-sheet dd { margin: 0; overflow-wrap: anywhere; }
 .retro-sheet .sheet-path { font-family: ui-monospace, Consolas, monospace; font-size: .95rem; color: #bfccda; }
+.sheet-actions .sheet-resume { display: flex; align-items: center; gap: .8rem; text-align: left; }
+.sheet-resume img { height: 2.6rem; border-radius: .35rem; }
+.sheet-resume small { display: block; font-size: .8rem; font-weight: 500; opacity: .75; }
 .retro-sheet .sheet-actions { flex-wrap: wrap; justify-content: flex-start; }
 .retro-sheet [aria-pressed=true] { color: #ffd76a; }
 .retro-grid { position: absolute; inset: 0; padding: 9rem var(--pad-x) 7rem; }
@@ -2056,7 +2059,7 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 .look-vitrine b:nth-of-type(3) { left: 55%; height: 38%; width: 14%; background: #3ecfbf; } .look-vitrine b:nth-of-type(4) { left: 76%; }
 
 /* ---- Layout Vitrine (v1.4): barra lateral no lugar do topo ---- */
-html[data-layout=vitrine] { --rail: 7.2rem; }
+html[data-rail] { --rail: 7.2rem; }
 .rail { position: absolute; z-index: 21; left: 1.4rem; top: 1.4rem; bottom: 1.4rem; width: 5.8rem; display: flex; flex-direction: column; align-items: center; gap: .5rem; padding: 0 0 .9rem; border-radius: 1.4rem; overflow: hidden;
   background: #10141de8; color: #eef2f7; border: 1px solid #ffffff14; box-shadow: 0 1.2rem 3rem -1rem #0009; translate: var(--shift-x, 0) var(--shift-y, 0); }
 html[data-theme=light] .rail { background: #fffffff0; color: #1d1b29; border-color: #1d1b2912; box-shadow: 0 1.2rem 3rem -1rem #3c285a55; }
@@ -2080,13 +2083,13 @@ html[data-theme=light] .status-pill { background: #fffffff0; color: #1d1b29; box
 .status-pill button:focus { box-shadow: 0 0 0 .16rem var(--accent); }
 .status-pill .clock { font-size: 1.25rem; }
 /* O conteúdo começa depois da barra; o fundo do jogo continua em tela cheia. */
-html[data-layout=vitrine] .stage > .screen:not(.home-showcase, .retro-shelf) { left: var(--rail); }
-html[data-layout=vitrine] .stage > .screen:not(.home-showcase, .retro-shelf) > .backdrop { left: 0; }
-html[data-layout=vitrine] :is(.library, .game-page, .details, .discord, .retro-setup) { --pad-x: 3rem; }
-html[data-layout=vitrine] .app > .hints { left: var(--rail); }
-html[data-layout=vitrine] .retro-setup { top: 2rem; }
-html[data-layout=vitrine] .shelf-bar { left: calc(var(--rail) + 2rem); }
-html[data-layout=vitrine] .retro-game-page { left: var(--rail); }
+html[data-rail] .stage > .screen:not(.home-showcase, .retro-shelf) { left: var(--rail); }
+html[data-rail] .stage > .screen:not(.home-showcase, .retro-shelf) > .backdrop { left: 0; }
+html[data-rail] :is(.library, .game-page, .details, .discord, .retro-setup) { --pad-x: 3rem; }
+html[data-rail] .app > .hints { left: var(--rail); }
+html[data-rail] .retro-setup { top: 2rem; }
+html[data-rail] .shelf-bar { left: calc(var(--rail) + 2rem); }
+html[data-rail] .retro-game-page { left: var(--rail); }
 
 /* ---- Ajustes à mão do modo claro ---- */
 html[data-theme=light] .backdrop-shade { background: linear-gradient(0deg, var(--bg) 0%, rgb(var(--scrim) / .94) 34%, rgb(var(--scrim) / 0) 72%); }

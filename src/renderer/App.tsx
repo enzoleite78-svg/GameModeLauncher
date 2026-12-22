@@ -15,7 +15,7 @@ import { WirelessControls } from './components/WirelessControls';
 import { SystemControls } from './components/SystemControls';
 import { ControllerScreen, type ControlTab } from './screens/Controllers';
 import { QuickPanel, quickTab } from './components/QuickPanel';
-import { Backdrop, GameLogo, glyphText, Hints, Toasts, type ToastMsg } from './components/ui';
+import { Backdrop, GameLogo, glyphText, Hints, type Hint, Toasts, type ToastMsg } from './components/ui';
 import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
 import { activate, focusByKey, move } from './lib/nav';
@@ -686,14 +686,14 @@ export function App() {
   const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : route.name === 'details' ? 'details' : route.name === 'discord' ? 'discord' : 'library';
 
   let screen;
-  let hints: [Action, string][];
+  let hints: [Hint, string][];
   if (mode === 'retro' && retroView === 'setup') {
     screen = <RetroSetup key="retro-setup" toast={toast} exit={() => setRetroView('shelf')} />;
     hints = [['accept', 'Selecionar'], ['back', 'Voltar']];
   } else if (mode === 'retro') {
     screen = <Retro key="retro" recent={recentRetro} clearRecent={() => setRecentRetro(undefined)} onToast={toast} onSetup={() => setRetroView('setup')} run={retroRun} onShelf={setShelfOn} />;
     // Na estante: A pega/abre, X ficha, Y luz (ver screens/Retro.tsx).
-    hints = shelfOn === 'picker' ? [['accept', 'Abrir'], ['x', 'Detalhes'], ['y', 'Favorito'], ['lb', 'Consoles'], ['select', 'Modo PC']]
+    hints = shelfOn === 'picker' ? [['accept', 'Abrir'], ['stick', 'Girar a caixa'], ['x', 'Detalhes'], ['y', 'Favorito'], ['lb', 'Consoles'], ['select', 'Modo PC']]
       : shelfOn ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'discord') {
@@ -738,7 +738,7 @@ export function App() {
   } else if (settings.pcLayout === 'vitrine') {
     screen = <HomeShowcase key="home" games={games} folders={folders.filter(f => data.pinned.includes(f.id))} runningId={runningId}
       busy={!!launching || quick || !!steamAttention} onOpen={openGame} onPlay={play} />;
-    hints = [['accept', 'Abrir'], ['x', 'Jogar'], ['y', 'Favorito'], ['lb', 'Filtros'], ['select', 'PC / Retrô']];
+    hints = [['accept', 'Abrir'], ...(settings.pcBox3d ? [['stick', 'Girar a caixa'] as [Hint, string]] : []), ['x', 'Jogar'], ['y', 'Favorito'], ['lb', 'Filtros'], ['select', 'PC / Retrô']];
   } else {
     screen = (
       <Home motion={motion} launching={!!launching}

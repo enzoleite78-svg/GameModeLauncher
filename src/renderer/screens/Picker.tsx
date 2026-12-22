@@ -7,12 +7,16 @@ import { Glyph } from '../components/ui';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey, registerGridMove } from '../lib/nav';
 import { sfx } from '../lib/sound';
+import { boxPose } from '../lib/boxPose';
+import { boxShape } from '../lib/boxShape';
 import './retroPicker.css';
 
 export interface PickerFilter { id: string; name: string; count: number }
 /** O que a tela mostra de um jogo. Calculado só para as caixas à vista. */
 export interface PickerView {
-  title: string; platform: string; hue: number; cover?: string; media?: string; spine?: string;
+  title: string; platform: string; hue: number; cover?: string; media?: string; spine?: string; back?: string;
+  /** Console que dá o formato da caixa. */
+  shape?: string;
   hero?: string; logo?: string; facts: string[]; desc?: string; favorite?: boolean; missing?: string; badge?: string;
 }
 // A escolha sobrevive à troca de tela, separada por modo.
@@ -20,12 +24,39 @@ const memories = new Map<string, { filter: string; game: string; grid: boolean }
 const memoryOf = (kind: string, filter: string) => memories.get(kind) ?? memories.set(kind, { filter, game: '', grid: false }).get(kind)!;
 const NEAR = 9;
 
+/** Caixa em 3D com as seis faces, no molde do BoxShelf (GPL-3.0). A proporção vem da própria capa. */
+function Case({ view }: { view: PickerView }) {
+  const [bad, setBad] = useState<string[]>([]);
+  const [ratio, setRatio] = useState<number>();
+  const shape = boxShape(view.shape ?? 'pc');
+  const fail = (url: string) => setBad(list => [...list, url]);
+  const art = (url?: string) => url && !bad.includes(url) ? url : undefined;
+  const cover = art(view.cover), back = art(view.back), spine = art(view.spine);
+  const side = spine ? <img src={spine} alt="" draggable={false} onError={() => fail(spine)} /> : <><em>{shape.label}</em><b>{view.title}</b></>;
+  return <span className="rp-box" style={{ '--ratio': cover && ratio || shape.ratio, '--depth': shape.depth, '--edge': shape.edge, '--case': shape.color, '--side': shape.side,
+    '--ink': shape.ink, '--band': shape.band, '--band-ink': shape.bandInk } as CSSProperties}>
+    {view.media && <img className="rp-media" src={view.media} alt="" loading="lazy" />}
+    <i className="rp-shadow" />
+    <span className="rp-case">
+      <span className="rp-face is-front">{cover ? <img className="rp-cover" src={cover} alt="" draggable={false} onError={() => fail(cover)}
+        onLoad={e => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w && h) setRatio(Math.max(.5, Math.min(1.5, w / h))); }} />
+        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" /></span>
+      <span className="rp-face is-back">{back ? <img src={back} alt="" loading="lazy" draggable={false} onError={() => fail(back)} />
+        : <span className="rp-blurb"><b>{view.title}</b><span>{view.desc ?? view.facts.slice(1).join(' · ')}</span><small>{view.platform}</small></span>}</span>
+      <span className="rp-face is-spine">{side}</span>
+      <span className="rp-face is-spine is-far">{side}</span>
+      <span className="rp-face is-top" />
+      <span className="rp-face is-bottom" />
+    </span>
+    {view.badge && <em className="rp-badge">{view.badge}</em>}
+  </span>;
+}
+
 function Box({ view }: { view: PickerView }) {
   const [bad, setBad] = useState('');
   return <span className="rp-box">
     {view.media && <img className="rp-media" src={view.media} alt="" loading="lazy" />}
     <span className="rp-case">
-      <i className="rp-spine" style={view.spine ? { backgroundImage: `url("${view.spine}")` } : undefined}>{!view.spine && <b>{view.platform}</b>}</i>
       {view.cover && bad !== view.cover ? <img className="rp-cover" src={view.cover} alt="" draggable={false} onError={() => setBad(view.cover!)} />
         : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}
     </span>
@@ -60,6 +91,10 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   const columns = useRef(6);
   memory.filter = current; memory.grid = grid; if (game) memory.game = game.id;
   const vitrine = layout === 'vitrine';
+  // Na grade do Clássico as capas ficam planas, para caberem mais.
+  const solid = !flat && (vitrine || !grid);
+  const hasGames = !!game;
+  useEffect(() => { if (solid && active && hasGames) return boxPose(root.current!); }, [solid, active, hasGames]);
 
   useLayoutEffect(() => { enterScreen(kind === 'pc' ? 'home' : 'retro-picker', game ? 'rp-' + game.id : 'rp-filter-' + current); }, []);
   useEffect(() => { onFilter?.(current); }, [current]);
@@ -100,7 +135,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
     if (at < 0) return;
     const step = grid ? { left: -1, right: 1, up: -columns.current, down: columns.current }[dir] : { left: -1, right: 1, up: 0, down: 0 }[dir];
     // Na Vitrine, à esquerda da primeira caixa fica a barra lateral.
-    if (vitrine && dir === 'left' && (grid ? at % columns.current === 0 : at === 0)) return focusByKey('mode-' + kind);
+    if (vitrine && document.documentElement.hasAttribute('data-rail') && dir === 'left' && (grid ? at % columns.current === 0 : at === 0)) return focusByKey('mode-' + kind);
     if (!step || dir === 'up' && at + step < 0) return dir === 'down' ? false : undefined;
     if (grid && dir === 'left' && at % columns.current === 0) return false;
     const last = grid && dir === 'down' && Math.floor(at / columns.current) < Math.floor((list.length - 1) / columns.current);
@@ -131,7 +166,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   const from = grid ? Math.max(0, (line - 3) * cols) : Math.max(0, index - NEAR);
   const to = grid ? (line + 5) * cols : index + NEAR + 1;
   // Na Vitrine a caixa escolhida fica no meio, com as anteriores à vista.
-  const at = grid ? line : vitrine ? Math.max(0, index - 2) : index;
+  const at = grid ? line : solid ? index : vitrine ? Math.max(0, index - 2) : index;
 
   // O fundo só troca quando a pessoa para um instante: passar rápido não decodifica dezenas de imagens.
   const now = game && view(game);
@@ -147,7 +182,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
       onClick={() => choose(f.id)}>{f.name} <small>{f.count}</small></button>)}
   </div>;
   const changeGrid = () => { setGrid(!grid); requestAnimationFrame(() => focusByKey('rp-view', false)); };
-  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '') + (flat ? ' is-flat' : '')} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
+  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '') + (solid ? ' is-solid' : ' is-flat')} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
     <div className="rp-backdrop" aria-hidden="true">
       {shown.url && <img key={shown.url} className={shown.soft ? 'soft' : ''} src={shown.url} alt=""
         onError={() => setShown(s => s.back && s.back !== s.url ? { url: s.back, soft: true, back: undefined } : { ...s, url: undefined })} />}
@@ -170,9 +205,9 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
           {list.slice(from, to).map((g, i) => {
             const n = from + i, v = n === index ? now : view(g);
             return <button key={g.id} className="rp-item" data-nav data-nav-group="grid" data-nav-key={'rp-' + g.id} aria-label={v.title}
-              aria-current={n === index || undefined} style={{ '--i': grid ? n % cols : n, '--row': grid ? Math.floor(n / cols) : 0, '--hue': v.hue } as CSSProperties}
+              aria-current={n === index || undefined} style={{ '--i': grid ? n % cols : n, '--row': grid ? Math.floor(n / cols) : 0, '--hue': v.hue, zIndex: solid && !grid ? 50 - Math.abs(n - index) : undefined } as CSSProperties}
               onFocus={() => setSelected(g.id)} onClick={() => { if (g.id !== game.id) setSelected(g.id); open(g.id); }}>
-              <Box view={v} /><small>{v.title}</small>
+              {solid ? <Case view={v} /> : <Box view={v} />}<small>{v.title}</small>
             </button>;
           })}
         </div>

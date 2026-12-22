@@ -43,12 +43,19 @@ export function Glyph({ action }: { action: Action }) {
   );
 }
 
-export function Hints({ items }: { items: [Action, string][] }) {
+/** O analógico direito não é um botão remapeável: aparece só como dica. */
+export type Hint = Action | 'stick';
+function StickGlyph() {
+  const fam = useDevice(), mouse = fam === 'mouse' || fam === 'keyboard';
+  return <span className={`glyph glyph-${mouse ? 'keyboard' : fam}`} data-wide="">{mouse ? 'Arraste' : fam === 'xbox' ? 'RS' : 'R'}</span>;
+}
+
+export function Hints({ items }: { items: [Hint, string][] }) {
   return (
     <footer className="hints">
       {items.map(([a, label]) => (
         <span key={a + label} className="hint">
-          <Glyph action={a} />
+          {a === 'stick' ? <StickGlyph /> : <Glyph action={a} />}
           {label}
         </span>
       ))}

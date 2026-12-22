@@ -60,6 +60,7 @@ function apply() {
   const retro = root.dataset.mode === 'retro', overlay = location.hash === '#overlay' || location.hash === '#hud';
   root.dataset.theme = overlay ? 'dark' : retro ? s.retroTheme : s.pcTheme;
   root.dataset.layout = overlay ? 'classic' : retro ? s.retroLayout : s.pcLayout;
+  if (root.dataset.layout === 'vitrine' && s.menuPlace === 'side') root.dataset.rail = ''; else delete root.dataset.rail;
   root.style.setProperty('--text-scale', String(s.textScale / 100));
   const flag = (name: string, on: boolean, value = '') => on ? root.setAttribute(name, value) : root.removeAttribute(name);
   flag('data-contrast', s.contrast);

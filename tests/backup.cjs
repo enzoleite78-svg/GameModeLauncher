@@ -171,3 +171,9 @@ test('importação mantém os manuais locais de jogos que não estão no backup'
   assert.equal(b.catalog.retro.manuals[other],local);
   assert.equal((await fs.readFile(b.catalog.retro.manuals[game])).toString(),'%PDF-1.4\n');
 });
+
+test('GameModeSync junto com o launcher abre minimizado',async()=>{
+  let sent;
+  await openModApp({sync:process.execPath},'sync',(file,args)=>{sent=args;const c=new (require('node:events'))();c.unref=()=>{};setImmediate(()=>c.emit('spawn'));return c;},true);
+  assert.deepEqual(sent,['--minimizado']);
+});

@@ -116,6 +116,9 @@ export interface Emulator {
   systems: string[];
 }
 
+/** Último save state que o emulador consegue abrir direto. */
+export interface RetroResume { at: number; thumb?: string }
+
 export interface SystemConfig {
   /** Pastas de jogos (absolutas). Remover daqui nunca apaga arquivos. */
   dirs: string[];

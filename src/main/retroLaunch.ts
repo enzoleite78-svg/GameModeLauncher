@@ -11,6 +11,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
 import { statSafe } from './retro';
+import { findResume } from './retroResume';
 import { resolveShader } from './retroRuntime';
 import { RETROARCH_CORES, buildArgs, gameKey, validArgs, type Emulator, type RetroGame } from '../shared/retro';
 import type { RetroRun } from '../shared/types';
@@ -119,15 +120,27 @@ export class RetroLauncher {
     return { game, exe: emu.exe, args: [...shaderArgs, ...buildArgs(args, game.path, core)], cwd: emu.workdir ?? path.dirname(emu.exe) };
   }
 
-  async launch(id: unknown, emulatorId?: unknown) {
+  /** Save state mais novo do jogo no emulador que ele usa normalmente. */
+  async resume(id: unknown) {
+    const game = gameKey(id) ? this.catalog.retro.games.find(g => g.id === id) : undefined;
+    if (!game) throw new Error('Jogo não encontrado na biblioteca.');
+    return findResume(game, this.resolveEmulator(game), this.catalog.retro.play[game.id]?.sessions ?? [], this.catalog.retroSystem(game.system).states);
+  }
+
+  async launch(id: unknown, emulatorId?: unknown, resume = false) {
     if (this.busy) throw new Error('Já existe um jogo retrô aberto.');
     this.starting = true;
-    try { await this.spawnGame(id, emulatorId); }
+    try {
+      const state = resume ? await this.resume(id) : null;
+      if (resume && !state) throw new Error('O save state deste jogo não foi encontrado.');
+      await this.spawnGame(id, emulatorId, state?.args);
+    }
     finally { this.starting = false; }
   }
 
-  private async spawnGame(id: unknown, emulatorId: unknown) {
-    const { game, exe, args, cwd } = await this.command(id, emulatorId);
+  private async spawnGame(id: unknown, emulatorId: unknown, before: string[] = []) {
+    const { game, exe, args: usual, cwd } = await this.command(id, emulatorId);
+    const args = [...before, ...usual];
     this.hooks.state({ gameId: game.id, phase: 'launching' });
     await this.hooks.beforeGame?.(game).catch(() => this.hooks.saveError?.());
     const start = Date.now();

@@ -9,12 +9,12 @@ import { Picker, type PickerView } from './Picker';
 export const coverUrl = (data: RetroData, g: RetroGame) => retroArtUrl(data, g.id, 'front') ??
   (g.cover && !data.artHidden?.[g.id]?.includes('front') ? `gameimg://retro/${g.id}/cover?v=${g.mtime}` : undefined);
 
-export function RetroPicker({ games, data, open, details, favorite, museum, reading, active, consoleSound }: {
+export function RetroPicker({ games, data, open, details, favorite, museum, setup, reading, active, consoleSound }: {
   games: RetroGame[]; data: RetroData; open: (id: string) => void; details: (id: string) => void; favorite: (id: string) => void;
   /** Ausente quando a estante 3D não está disponível. */
-  museum?: () => void; reading: () => void; active: boolean; consoleSound: ConsoleSound;
+  museum?: () => void; setup: () => void; reading: () => void; active: boolean; consoleSound: ConsoleSound;
 }) {
-  const { retroLayout } = useSettings();
+  const { retroLayout, menuPlace } = useSettings();
   const fav = (g: RetroGame) => !!data.play[g.id]?.favorite;
   const filters = useMemo(() => [
     { id: 'all', name: 'Todos', count: games.length },
@@ -29,6 +29,7 @@ export function RetroPicker({ games, data, open, details, favorite, museum, read
     const time = played ? played >= 36e5 ? `${(played / 36e5).toFixed(1).replace('.', ',')} h jogadas` : `${Math.max(1, Math.round(played / 6e4))} min jogados` : null;
     return {
       title: g.title, platform: sys.name, hue: sys.hue, cover: coverUrl(data, g), media: retroArtUrl(data, g.id, 'media'), spine: retroArtUrl(data, g.id, 'spine'),
+      back: retroArtUrl(data, g.id, 'back'), shape: shelfOf(g),
       hero: retroArtUrl(data, g.id, 'hero') ?? retroArtUrl(data, g.id, 'shot'), logo: retroArtUrl(data, g.id, 'logo'), desc: meta?.desc,
       facts: [sys.name, g.kind === 'port' ? 'Port' : g.kind === 'recomp' ? 'Recomp' : null, meta?.year, meta?.genre, g.tags[0], time].flatMap(f => f ? [String(f)] : []), favorite: fav(g),
       missing: g.missing ? 'Arquivo indisponível agora' : undefined,
@@ -38,5 +39,6 @@ export function RetroPicker({ games, data, open, details, favorite, museum, read
     // Entrar em um console toca o som dele; "Todos" e "Favoritos" não têm som.
     onFilter={id => consoleSound.enter(systemById(id) ? id : null, !!data.consoleSounds?.[id])}
     tools={<><button {...nav('rp-reading')} data-nav-group="rp-tools" onClick={reading}>Revistas</button>
-      {museum && <button {...nav('rp-museum')} data-nav-group="rp-tools" className="rp-museum" onClick={museum}>Museu</button>}</>} />;
+      {museum && <button {...nav('rp-museum')} data-nav-group="rp-tools" className="rp-museum" onClick={museum}>Museu</button>}
+      {!(retroLayout === 'vitrine' && menuPlace === 'side') && <button {...nav('rp-setup')} data-nav-group="rp-tools" onClick={setup}>Consoles</button>}</>} />;
 }

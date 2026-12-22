@@ -49,6 +49,7 @@ import { RetroService } from './retro';
 import { RetroScanner } from './retroScan';
 import { RetroSaves } from './retroSaves';
 import { RetroLauncher, tasklistAlive } from './retroLaunch';
+import { resumeView } from './retroResume';
 import { displayTitle, retroArtUrl, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -939,6 +940,8 @@ async function start() {
     // Opção "Abrir a Steam em segundo plano com o launcher" (desligada por padrão).
     if (dir && catalog.settings.steamSilentStart && startSteamSilently()) steamQuiet.watch(60_000);
   });
+  // GameModeSync minimizado junto com o launcher: é ele que confere e envia os saves.
+  if (!captureDir && !safeMode && catalog.settings.syncStart && catalog.modApps.sync) void openModApp(catalog.modApps, 'sync', undefined, true).catch(() => {});
   // Confirmar o proprietário antes de mostrar as horas do catálogo na abertura.
   if (!simulated && catalog.snapshot().library?.steamId64) {
     const root = await discovery;
@@ -1345,7 +1348,8 @@ async function start() {
     const exe = retroLauncher.executable?.toLowerCase();
     return new Set(exe ? processFiles(file => file.toLowerCase() === exe).map(p => p.pid) : []);
   };
-  handle('retro:launch', async (_, id, emulatorId) => {
+  handle('retro:resume', async (_, id) => resumeView(await retroLauncher.resume(id)));
+  handle('retro:launch', async (_, id, emulatorId, resume) => {
     if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
     if (captureDir) throw new Error('Indisponível no modo captura.');
     if (backup.writing) throw new Error('Aguarde o backup.');
@@ -1354,7 +1358,7 @@ async function start() {
     if (session || externalPending || externalRunning) throw new Error('Feche o jogo de PC antes de abrir um jogo retrô.');
     if (configuring) throw new Error('Feche o emulador aberto para configuração antes de jogar.');
     if (saves.writing) throw new Error('Aguarde a operação de saves antes de jogar.');
-    await retroLauncher.launch(id, emulatorId);
+    await retroLauncher.launch(id, emulatorId, resume === true);
   });
   // "Escanear agora": um console (id) ou todos (null). Resolve quando a leitura termina.
   handle('retro:scan', async (_, system) => {

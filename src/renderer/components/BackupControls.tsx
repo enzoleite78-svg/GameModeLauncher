@@ -2,6 +2,7 @@ import { useEffect,useState } from 'react';
 import { modNames,type BackupReview,type BackupSummary,type ModApp,type ModStatus } from '../../shared/backup';
 import { catalogReadOnly } from '../lib/store';
 import { focusByKey } from '../lib/nav';
+import { updateSettings,useSettings } from '../lib/settings';
 import { Modal,nav } from './Modal';
 import './backup.css';
 
@@ -95,6 +96,7 @@ function useMods(){
 
 export function ModSettings(){
   const {status,setStatus}=useMods();
+  const {syncStart}=useSettings();
   const [error,setError]=useState('');
   const [busy,setBusy]=useState(false);
   async function choose(id:ModApp,remove=false){
@@ -115,6 +117,8 @@ export function ModSettings(){
       {status?.[id]&&status[id]!=='unset'&&<button className="system-row mod-forget" {...nav('mod-forget-'+id)}
         disabled={catalogReadOnly} onClick={()=>void choose(id,true)}>Remover</button>}
     </div>)}
+    {status?.sync==='ready'&&<button className="system-row" {...nav('sync-start')} disabled={catalogReadOnly} role="switch" aria-checked={syncStart}
+      onClick={()=>void updateSettings({syncStart:!syncStart}).catch(()=>setError('Não foi possível salvar a preferência.'))}>Abrir o GameModeSync com o launcher<b>{syncStart?'Ligado':'Desligado'}</b></button>}
     {error&&<p role="alert">{error}</p>}
   </section>;
 }
