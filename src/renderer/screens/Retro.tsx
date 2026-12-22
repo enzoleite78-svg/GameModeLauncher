@@ -10,7 +10,7 @@
 //   B = voltar dentro do Museu; na visão geral, sobe para o Header. Analógico direito gira o que está na mão.
 // LB/RB/Select continuam com o App (abas e PC/Retrô).
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { SYSTEMS, displayTitle, systemById, retroArtUrl, recentRetroGames, type RetroData, type RetroGame } from '../../shared/retro';
+import { SYSTEMS, displayTitle, systemById, retroArtUrl, shelfOf, recentRetroGames, type RetroData, type RetroGame } from '../../shared/retro';
 import type { RetroRun, RetroState } from '../../shared/types';
 import { manualPages } from '../components/RetroManualPanel';
 import { RetroGamePage } from './RetroGame';
@@ -138,7 +138,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
     [selectedGames, state.data.games, state.data.meta]);
   const shownGames = useMemo(() => games.filter(g => !g.hidden), [games]);
   // primeiro jogo na ordem da grade (SYSTEMS, depois título) — foco inicial da lista simples
-  const firstGrid = SYSTEMS.map(s => games.find(g => g.system === s.id && !g.hidden)).find(Boolean);
+  const firstGrid = SYSTEMS.map(s => games.find(g => shelfOf(g) === s.id && !g.hidden)).find(Boolean);
   // A página continua aberta se o usuário trocar a versão principal enquanto a consulta.
   // Guarda o jogo CRU (título do arquivo, usado no agrupamento de versões); para exibir, use displayTitle.
   const byId = useMemo(() => new Map(state.data.games.filter(g => !g.hidden).map(g => [g.id, g])), [state.data.games]);
@@ -146,7 +146,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
   const detailed = page ? byId.get(page) : undefined;
   useEffect(() => { if (page && !detailed) setPage(null); }, [page, detailed]);
   // Reconstruir a sala só se a composição das prateleiras ou os modelos mudarem.
-  const signature = useMemo(() => JSON.stringify([games.filter(g => !g.hidden).map(g => [g.id, g.system]), state.models]),
+  const signature = useMemo(() => JSON.stringify([games.filter(g => !g.hidden).map(g => [g.id, shelfOf(g)]), state.models]),
     [games, state.models]);
   // Título e artes mudam só na caixa afetada, conservando a prateleira e a seleção.
   const shownArt = useRef(new Map<string, string>());
@@ -174,7 +174,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
     void loadMuseum().then(async ok => {
       if (!alive) return;
       if (ok) {
-        const shown = [...new Set(latest.current.selectedGames.filter(g => !g.hidden).map(g => g.system))];
+        const shown = [...new Set(latest.current.selectedGames.filter(g => !g.hidden).map(shelfOf))];
         const failed = await preloadModels(latest.current.models, shown);
         await loadReading();
         if (!alive) return;
@@ -365,7 +365,7 @@ function CoverGrid({ games, data, open, consoleSound }: { games: RetroGame[]; da
     <div className="retro-grid scroll">
       {!window.api.safeMode && <p className="rs-note">A estante 3D precisa de aceleração gráfica (WebGL). Mostrando a lista simples.</p>}
       {SYSTEMS.map(s => {
-        const list = games.filter(g => g.system === s.id && !g.hidden);
+        const list = games.filter(g => shelfOf(g) === s.id && !g.hidden);
         if (!list.length) return null;
         // Na grade simples o foco em uma capa representa a entrada na seção.
         return <section key={s.id} onFocus={() => consoleSound.enter(s.id, !!data.consoleSounds?.[s.id])}>
@@ -388,7 +388,7 @@ function Summary({ game, state, toast, close, details, art }: {
   game: RetroGame; state: RetroState; toast: Toast; close: () => void; details?: () => void; art?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const sys = systemById(game.system)!;
+  const sys = systemById(shelfOf(game))!;
   const cfg = state.data.systems[game.system];
   const serving = state.data.emulators.filter(e => e.systems.includes(game.system));
   // mesma ordem do main (retroLaunch.resolveEmulator): do jogo → padrão → alternativo

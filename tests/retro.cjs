@@ -414,6 +414,26 @@ test('ports: filtro de exes, 2 níveis, revisão obrigatória, ignorar e tirar d
   assert.equal((await ports.candidates()).length, 3);
   assert.ok(changed >= 4);
 
+  // Port guardado na pasta de um console: aparece na estante dele e pode voltar para Ports e Recomps.
+  const ps2 = path.join(dir, 'PS2');
+  for (const f of ['Corrida/corrida.exe', 'pcsx2.exe', 'Outro.iso']) write(path.join(ps2, f));
+  await db.saveEmulator({ id: 'emu-0000000a', preset: 'pcsx2', name: 'PCSX2', exe: path.join(ps2, 'pcsx2.exe'), args: ['{rom}'], workdir: null, systems: ['ps2'] });
+  await db.saveRetroSystem('ps2', { dirs: [ps2], recursive: true, emulator: null, alt: null });
+  await assert.rejects(ports.candidates('inexistente'), /Console inválido/);
+  const [c, ...rest] = await ports.candidates('ps2');
+  assert.equal(rest.length, 0, 'o emulador junto das ROMs não é um port');
+  assert.deepEqual([c.title, c.origin], ['Corrida', 'ps2']);
+  await assert.rejects(ports.confirm(c.token, { ...ok, origin: 'ps2', atOrigin: 'sim' }), /onde o jogo aparece/);
+  const id = await ports.confirm(c.token, { title: 'Corrida', exe: 0, args: '', origin: 'ps2', kind: 'port', atOrigin: true });
+  const R = load('src/shared/retro.ts'), placed = () => db.retro.games.find(x => x.id === id);
+  assert.equal(placed().system, 'ports', 'continua abrindo como programa do Windows');
+  assert.equal(R.shelfOf(placed()), 'ps2');
+  const again = new CatalogStore(dir); await again.load();
+  assert.equal(again.retro.games.find(x => x.id === id).atOrigin, true, 'a escolha fica salva');
+  await ports.place(id, false);
+  assert.equal(R.shelfOf(placed()), 'ports');
+  await assert.rejects(ports.place('r000000000000', true), /não encontrado/);
+
   // o scanner só marca "missing" nos ports (nunca os cria)
   const S2 = load('src/main/retroScan.ts', ['electron']);
   const port = game({ id: 'r00000000000c', system: 'ports', origin: 'n64', kind: 'port', path: path.join(root, 'sumiu.exe'), files: [path.join(root, 'sumiu.exe')], args: [] });

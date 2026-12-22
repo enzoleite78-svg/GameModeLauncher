@@ -98,6 +98,8 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/main/ownedGames.ts` — jogos da conta Steam ainda não instalados (exige a chave) e instalação pela própria Steam.
 - `src/shared/avatars.ts`, `lib/avatarArt.ts` e `components/AvatarCreator.tsx` — 50 ícones prontos e criador de avatar.
 - `src/main/reading.ts`, `src/shared/reading.ts` e `components/ReadingRoom.tsx` — revistas, guias e manuais do Internet Archive: só itens abertos, redirecionamento preso a `archive.org`, páginas em `userData/reading/<id>`. Sem rede em testes e capturas (`READING_FIXTURE`).
+- Ports nos consoles (v1.4): `atOrigin` no jogo faz o port aparecer na estante do console de origem. Para agrupar ou desenhar a caixa use `shelfOf(game)`; `game.system` continua `ports` e diz como o jogo abre. A busca nas pastas de um console só roda a pedido.
+- Capas do PC na Vitrine são planas; `pcBox3d` liga as caixas em 3D. No Retrô a caixa usa `--size` em `retroPicker.css`, com a barra e o título calculados a partir dela.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
 ## Estado atual (v1.4 — implementada, validação física pendente)

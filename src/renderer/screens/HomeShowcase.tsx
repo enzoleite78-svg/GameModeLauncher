@@ -6,6 +6,7 @@ import type { Game } from '../../shared/types';
 import { nav } from '../components/Modal';
 import { Roulette } from '../components/Roulette';
 import { byRecent, cleanName, hasPlayed, img, lastPlayed, playtime } from '../lib/format';
+import { useSettings } from '../lib/settings';
 import { toggleFavorite, useUserData } from '../lib/store';
 import { DiskWarning } from './Storage';
 import { Picker, type PickerView } from './Picker';
@@ -15,7 +16,7 @@ const hue = (id: string) => [...id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) 
 export function HomeShowcase({ games, folders, runningId, busy, onOpen, onPlay }: {
   games: Game[]; folders: Folder[]; runningId: number | string; busy: boolean; onOpen: (g: Game) => void; onPlay: (g: Game) => void;
 }) {
-  const user = useUserData();
+  const user = useUserData(), { pcBox3d } = useSettings();
   const [roulette, setRoulette] = useState(false);
   const favorites = useMemo(() => new Set(user.favorites), [user.favorites]);
   const lists = useMemo(() => {
@@ -47,7 +48,7 @@ export function HomeShowcase({ games, folders, runningId, busy, onOpen, onPlay }
     };
   };
   return <div className="screen home-showcase">
-    <Picker kind="pc" layout="vitrine" filters={filters} select={select} view={view} active={!roulette && !busy} extraLabel="Jogar"
+    <Picker kind="pc" layout="vitrine" flat={!pcBox3d} filters={filters} select={select} view={view} active={!roulette && !busy} extraLabel="Jogar"
       open={id => onOpen(find(id))} extra={id => onPlay(find(id))} favorite={id => void toggleFavorite(id)}
       tools={<button {...nav('home-wheel')} data-nav-group="rp-tools" onClick={() => setRoulette(true)}>Sortear</button>} />
     <DiskWarning games={games.length} />

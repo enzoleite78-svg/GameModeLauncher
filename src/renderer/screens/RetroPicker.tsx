@@ -1,6 +1,6 @@
 // Tela inicial do Retrô: os jogos por console na vitrine (Picker.tsx). O Museu (estante 3D) abre pelo botão "Museu".
 import { useCallback, useMemo } from 'react';
-import { SYSTEMS, retroArtUrl, systemById, type RetroData, type RetroGame } from '../../shared/retro';
+import { SYSTEMS, retroArtUrl, shelfOf, systemById, type RetroData, type RetroGame } from '../../shared/retro';
 import { nav } from '../components/Modal';
 import type { ConsoleSound } from '../lib/consoleSound';
 import { useSettings } from '../lib/settings';
@@ -19,18 +19,18 @@ export function RetroPicker({ games, data, open, details, favorite, museum, read
   const filters = useMemo(() => [
     { id: 'all', name: 'Todos', count: games.length },
     ...(games.some(fav) ? [{ id: 'fav', name: 'Favoritos', count: games.filter(fav).length }] : []),
-    ...SYSTEMS.flatMap(s => { const count = games.filter(g => g.system === s.id).length; return count ? [{ id: s.id, name: s.name, count }] : []; }),
+    ...SYSTEMS.flatMap(s => { const count = games.filter(g => shelfOf(g) === s.id).length; return count ? [{ id: s.id, name: s.name, count }] : []; }),
   ], [games, data.play]);
-  const select = useCallback((id: string) => games.filter(g => id === 'all' || (id === 'fav' ? fav(g) : g.system === id))
+  const select = useCallback((id: string) => games.filter(g => id === 'all' || (id === 'fav' ? fav(g) : shelfOf(g) === id))
     .sort((a, b) => a.title.localeCompare(b.title, 'pt-BR', { numeric: true })), [games, data.play]);
   const view = (g: RetroGame): PickerView => {
-    const sys = systemById(g.system)!, meta = data.meta?.[g.id];
+    const sys = systemById(shelfOf(g))!, meta = data.meta?.[g.id];
     const played = data.play[g.id]?.sessions.reduce((n, s) => n + s.durationMs, 0) ?? 0;
     const time = played ? played >= 36e5 ? `${(played / 36e5).toFixed(1).replace('.', ',')} h jogadas` : `${Math.max(1, Math.round(played / 6e4))} min jogados` : null;
     return {
       title: g.title, platform: sys.name, hue: sys.hue, cover: coverUrl(data, g), media: retroArtUrl(data, g.id, 'media'), spine: retroArtUrl(data, g.id, 'spine'),
       hero: retroArtUrl(data, g.id, 'hero') ?? retroArtUrl(data, g.id, 'shot'), logo: retroArtUrl(data, g.id, 'logo'), desc: meta?.desc,
-      facts: [sys.name, meta?.year, meta?.genre, g.tags[0], time].flatMap(f => f ? [String(f)] : []), favorite: fav(g),
+      facts: [sys.name, g.kind === 'port' ? 'Port' : g.kind === 'recomp' ? 'Recomp' : null, meta?.year, meta?.genre, g.tags[0], time].flatMap(f => f ? [String(f)] : []), favorite: fav(g),
       missing: g.missing ? 'Arquivo indisponível agora' : undefined,
     };
   };

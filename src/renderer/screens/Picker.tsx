@@ -38,12 +38,14 @@ function Title({ view }: { view: PickerView }) {
   return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : view.title;
 }
 
-export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools }: {
+export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false }: {
   kind: 'pc' | 'retro'; layout: 'classic' | 'vitrine'; filters: PickerFilter[];
   /** Jogos do filtro, já em ordem. A referência só pode mudar quando os dados mudam. */
   select: (filter: string) => T[]; view: (item: T) => PickerView;
   open: (id: string) => void; extra: (id: string) => void; extraLabel: string; favorite: (id: string) => void;
   active: boolean; onFilter?: (id: string) => void; tools?: ReactNode;
+  /** Capas planas, sem lombada nem perspectiva. */
+  flat?: boolean;
 }) {
   const memory = memoryOf(kind, filters[0]?.id ?? 'all');
   const [filter, setFilter] = useState(memory.filter);
@@ -114,7 +116,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
     if (!el) return;
     const measure = () => {
       const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      columns.current = grid ? Math.max(2, Math.floor((el.clientWidth + size) / (11 * size))) : 1;
+      columns.current = grid ? Math.max(2, Math.floor((el.clientWidth + size) / ((kind === 'retro' ? 14 : 11) * size))) : 1;
       el.style.setProperty('--cols', String(columns.current));
       setTick(n => n + 1);
     };
@@ -145,7 +147,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
       onClick={() => choose(f.id)}>{f.name} <small>{f.count}</small></button>)}
   </div>;
   const changeGrid = () => { setGrid(!grid); requestAnimationFrame(() => focusByKey('rp-view', false)); };
-  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '')} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
+  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '') + (flat ? ' is-flat' : '')} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
     <div className="rp-backdrop" aria-hidden="true">
       {shown.url && <img key={shown.url} className={shown.soft ? 'soft' : ''} src={shown.url} alt=""
         onError={() => setShown(s => s.back && s.back !== s.url ? { url: s.back, soft: true, back: undefined } : { ...s, url: undefined })} />}

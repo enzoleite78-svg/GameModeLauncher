@@ -121,9 +121,9 @@ export type ModelPart = 'console' | 'controle';
 export interface ModelOptions { girar?: number; escala?: number; controle?: { girar?: number; escala?: number } }
 export interface ModelInfo { console?: number; controle?: number; options: ModelOptions }
 /** Port/recomp "a revisar" (retroPorts.ts). exes[0] = o chute do exe principal. A interface devolve o token. */
-export interface PortCandidate { token: string; title: string; folder: string; exes: string[] }
+export interface PortCandidate { token: string; title: string; folder: string; exes: string[]; origin?: string }
 /** O que o usuário confirma na revisão. `exe` = índice em PortCandidate.exes; `args` = texto (splitArgs no main). */
-export interface PortReview { title: string; exe: number; args: string; origin: string; kind: 'port' | 'recomp' }
+export interface PortReview { title: string; exe: number; args: string; origin: string; kind: 'port' | 'recomp'; atOrigin?: boolean }
 export interface RetroState { data: RetroData; status: Record<string, SystemStatus>; models: Record<string, ModelInfo>; hashes?: import('./retroVersions').RetroDigests }
 /** Emulador achado por "Detectar". A interface escolhe pelo token; o caminho real fica no main. */
 /** Resumo de uma leitura de pastas (vira toast "3 jogos novos no SNES"). */
@@ -233,8 +233,10 @@ export interface LauncherApi {
   retroGameEmulator(gameId: string, emulatorId: string | null): Promise<RetroState>;
   retroReveal(gameId: string): Promise<void>;
   retroModelImport(system: string, part: ModelPart): Promise<RetroState | null>;
-  retroPortCandidates(): Promise<PortCandidate[]>;
-  retroPortManual(): Promise<PortCandidate | null>;
+  /** Com um console, procura só nas pastas dele. */
+  retroPortCandidates(system?: string): Promise<PortCandidate[]>;
+  retroPortManual(system?: string): Promise<PortCandidate | null>;
+  retroPortPlace(gameId: string, atOrigin: boolean): Promise<RetroState>;
   retroPortConfirm(token: string, review: PortReview): Promise<RetroState>;
   retroPortIgnore(token: string): Promise<RetroState>;
   retroPortRemove(gameId: string): Promise<RetroState>;

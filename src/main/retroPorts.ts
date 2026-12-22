@@ -69,29 +69,39 @@ export async function groupPorts(root: string, exes: string[]) {
 
 export class RetroPorts {
   /** Candidatos da última busca e do cadastro manual, por token (válidos até a próxima busca). */
-  private tokens = new Map<string, { folder: string; exes: string[]; title: string; manual: boolean }>();
+  private tokens = new Map<string, { folder: string; exes: string[]; title: string; manual: boolean; origin?: string }>();
 
   constructor(private catalog: CatalogStore, private changed: () => void) {}
 
-  /** Varre as pastas de Ports e devolve o que falta revisar (nem cadastrado nem ignorado). */
-  async candidates(): Promise<PortCandidate[]> {
-    const r = this.catalog.retro;
-    const known = new Set([...r.games.filter(g => g.system === 'ports').map(g => g.path.toLowerCase()), ...(r.ignored ?? []).map(p => p.toLowerCase())]);
+  /** Console pedido pela interface. Ausente = a prateleira Ports e Recomps. */
+  private origin(system: unknown) {
+    if (system === undefined || system === 'ports') return undefined;
+    if (!validSystem(system)) throw new Error('Console inválido.');
+    return system;
+  }
+
+  /** Varre as pastas de Ports, ou as de um console, e devolve o que falta revisar (nem cadastrado nem ignorado). */
+  async candidates(system?: unknown): Promise<PortCandidate[]> {
+    const r = this.catalog.retro, origin = this.origin(system);
+    const known = new Set([...r.games.filter(g => g.system === 'ports').map(g => g.path.toLowerCase()), ...(r.ignored ?? []).map(p => p.toLowerCase()),
+      // Um emulador guardado junto das ROMs não é um port.
+      ...r.emulators.map(e => e.exe.toLowerCase())]);
     const manual = [...this.tokens].filter(([, c]) => c.manual && !c.exes.some(e => known.has(e.toLowerCase())));
     this.tokens = new Map(manual);
-    for (const dir of r.systems.ports?.dirs ?? []) {
+    for (const dir of r.systems[origin ?? 'ports']?.dirs ?? []) {
       for (const g of await groupPorts(dir, await findExes(dir))) {
         const exes = g.exes.filter(e => !known.has(e.toLowerCase()));
         // Grupo onde algum exe já virou jogo: a pasta já foi revisada (os outros exes são auxiliares)
         if (!exes.length || exes.length < g.exes.length && g.exes.some(e => r.games.some(x => x.path.toLowerCase() === e.toLowerCase()))) continue;
-        this.tokens.set(randomBytes(8).toString('hex'), { folder: g.folder, exes, title: g.title, manual: false });
+        this.tokens.set(randomBytes(8).toString('hex'), { folder: g.folder, exes, title: g.title, manual: false, origin });
       }
     }
-    return [...this.tokens].map(([token, c]) => ({ token, title: c.title, folder: c.folder, exes: c.exes }));
+    return [...this.tokens].map(([token, c]) => ({ token, title: c.title, folder: c.folder, exes: c.exes, origin: c.origin }));
   }
 
   /** Cadastro manual: diálogo nativo → candidato com um exe só. null = cancelou. */
-  async manual(win: BrowserWindow): Promise<PortCandidate | null> {
+  async manual(win: BrowserWindow, system?: unknown): Promise<PortCandidate | null> {
+    const origin = this.origin(system);
     const r = await dialog.showOpenDialog(win, { title: 'Executável do port ou recomp', properties: ['openFile'],
       filters: [{ name: 'Programa', extensions: ['exe'] }] });
     const exe = r.filePaths[0];
@@ -99,8 +109,8 @@ export class RetroPorts {
     if (!absPath(exe) || !/\.exe$/i.test(exe)) throw new Error('Escolha um arquivo .exe.');
     if (this.catalog.retro.games.some(g => g.path.toLowerCase() === exe.toLowerCase())) throw new Error('Esse executável já está na estante.');
     const token = randomBytes(8).toString('hex'), title = parseTitle(path.basename(exe)).title;
-    this.tokens.set(token, { folder: path.dirname(exe), exes: [exe], title, manual: true });
-    return { token, title, folder: path.dirname(exe), exes: [exe] };
+    this.tokens.set(token, { folder: path.dirname(exe), exes: [exe], title, manual: true, origin });
+    return { token, title, folder: path.dirname(exe), exes: [exe], origin };
   }
 
   /** Confirma a revisão: vira jogo na prateleira Ports e Recomps. */
@@ -115,16 +125,18 @@ export class RetroPorts {
     if (!exe) throw new Error('Escolha o executável principal.');
     if (!validSystem(v.origin) || v.origin === 'ports') throw new Error('Escolha o console de origem.');
     if (v.kind !== 'port' && v.kind !== 'recomp') throw new Error('Escolha se é port ou recomp.');
+    if (v.atOrigin !== undefined && typeof v.atOrigin !== 'boolean') throw new Error('Escolha onde o jogo aparece.');
     const args = typeof v.args === 'string' ? splitArgs(v.args) : null;
     if (!args || !validArgs(args, null, false)) throw new Error(`Argumentos inválidos (até ${LIMITS.args}, sem {rom}).`);
     const st = await fs.stat(exe).catch(() => null);
     if (!st?.isFile()) throw new Error('O executável não foi encontrado agora.');
-    const id = gameIdFor('ports', c.folder, exe);
+    // O id vem do caminho dentro da pasta: o console separa pastas com arquivos de mesmo nome.
+    const id = gameIdFor(c.origin ? 'ports-' + c.origin : 'ports', c.folder, exe);
     const games = this.catalog.retro.games;
     if (games.some(g => g.id === id || g.path.toLowerCase() === exe.toLowerCase())) throw new Error('Esse executável já está na estante.');
     const now = Date.now();
     const game: RetroGame = { id, system: 'ports', origin: v.origin, title, tags: [], path: exe, files: [exe],
-      size: st.size, mtime: Math.round(st.mtimeMs), added: now, missing: false, kind: v.kind, emulator: null, hidden: false, cover: null, args };
+      size: st.size, mtime: Math.round(st.mtimeMs), added: now, missing: false, kind: v.kind, emulator: null, hidden: false, cover: null, args, ...(v.atOrigin ? { atOrigin: true } : {}) };
     await this.catalog.saveRetroGames([...games, game]);
     this.tokens.delete(token as string);
     this.changed();
@@ -138,6 +150,14 @@ export class RetroPorts {
     const ignored = [...new Set([...(this.catalog.retro.ignored ?? []), ...c.exes])].slice(-LIMITS.ignored);
     await this.catalog.saveRetroIgnored(ignored);
     this.tokens.delete(token as string);
+    this.changed();
+  }
+
+  /** Move o port entre a prateleira do console de origem e a de Ports e Recomps. Nada muda no disco. */
+  async place(id: unknown, atOrigin: unknown) {
+    const games = this.catalog.retro.games;
+    if (typeof atOrigin !== 'boolean' || !games.some(g => g.id === id && g.system === 'ports')) throw new Error('Jogo não encontrado.');
+    await this.catalog.saveRetroGames(games.map(g => g.id === id ? { ...g, atOrigin } : g));
     this.changed();
   }
 

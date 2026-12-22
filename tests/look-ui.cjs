@@ -17,7 +17,11 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture,
   await until("!!document.querySelector('.home-showcase .rp-item[aria-current]')", 'Vitrine do PC');
   await wait(600);
   assert.match(await key(), /^rp-(steam|epic|gog):/);
+  assert.equal(await js("getComputedStyle(document.querySelector('.rp-item[aria-current] .rp-case')).transform"), 'none', 'capas planas por padrão');
   await shot('pc-light');
+  await js("window.__debug.settings({ pcBox3d: true })"); await wait(400);
+  assert.match(await js("getComputedStyle(document.querySelector('.rp-item[aria-current] .rp-case')).transform"), /^matrix3d/);
+  await js("window.__debug.settings({ pcBox3d: false })"); await wait(300);
   // Fechar as Configurações não põe os atalhos gerais na frente dos filtros.
   await pad(5); await wait(300);
   assert.ok(await js("!!document.querySelector('.home-showcase')"), 'RB troca o filtro sem sair do Início');

@@ -173,7 +173,12 @@ export interface RetroGame {
   cover: string | null;
   /** Só ports/recomps: argumentos do executável. */
   args?: string[];
+  /** Só ports/recomps: aparece junto com os jogos do console de origem, e não em Ports e Recomps. */
+  atOrigin?: boolean;
 }
+
+/** Prateleira onde o jogo aparece. `system` continua dizendo como ele abre. */
+export const shelfOf = (g: RetroGame) => g.atOrigin && g.origin ? g.origin : g.system;
 
 /** Uso por jogo retrô (separado de userData/backlogs, que só aceitam ids da Steam). */
 export interface RetroPlay {
@@ -297,7 +302,7 @@ export function validRetroGame(g: RetroGame): boolean {
     [g.size, g.mtime, g.added].every(n => Number.isSafeInteger(n) && n >= 0) &&
     typeof g.missing === 'boolean' && typeof g.hidden === 'boolean' &&
     (g.emulator === null || emulatorId(g.emulator)) && (g.cover === null || absPath(g.cover)) &&
-    (port ? /\.exe$/i.test(g.path) && validArgs(g.args ?? [], null, false) : g.args === undefined);
+    (port ? /\.exe$/i.test(g.path) && validArgs(g.args ?? [], null, false) && (g.atOrigin === undefined || typeof g.atOrigin === 'boolean') : g.args === undefined && g.atOrigin === undefined);
 }
 
 // Preset local validado no catálogo e novamente dentro da pasta do emulador ao lançar.

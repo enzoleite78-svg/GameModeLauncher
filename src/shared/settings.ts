@@ -84,6 +84,8 @@ export interface Settings {
   retroLayout: Choice<'retroLayout'>;
   pcTheme: Choice<'pcTheme'>;
   retroTheme: Choice<'retroTheme'>;
+  /** Vitrine do PC com caixas em 3D. Desligado = capas planas. */
+  pcBox3d: boolean;
   detailsURL: string | null;
 }
 
@@ -96,7 +98,7 @@ export const defaultSettings: Settings = {
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
   sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
-  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark',
+  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', pcBox3d: false,
   detailsURL: null,
 };
 
@@ -112,7 +114,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['pcBox3d','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

@@ -21,6 +21,7 @@ import { imageKind } from './avatar';
 import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
   META_FIELDS, RETRO_FOLDERS, type RetroFolder, validMetaValue, type MetaField, type Emulator, type SystemConfig,
+  shelfOf,
 } from '../shared/retro';
 import { groupKey, validRegionOrder, type RetroDigests } from '../shared/retroVersions';
 import type { RetroState, SystemStatus, DetectCandidate } from '../shared/types';
@@ -100,7 +101,7 @@ export class RetroService {
       const missing: string[] = [];
       for (const d of cfg.dirs) if (!await check(d, true)) missing.push(d);
       if (emu && !await check(emu.exe, false)) missing.push(emu.exe);
-      const games = r.games.filter(g => g.system === s.id && !g.hidden).length;
+      const games = r.games.filter(g => shelfOf(g) === s.id && !g.hidden).length;
       const needsEmu = s.id !== 'ports';
       // Ports cadastrados à mão (sem pasta monitorada) também contam como "pronto".
       const hasDirs = cfg.dirs.length > 0 || (!needsEmu && this.catalog.retro.games.some(g => g.system === 'ports')), hasEmu = !needsEmu || !!emu;

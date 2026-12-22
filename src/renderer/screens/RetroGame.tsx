@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type ReactNode } from 'react';
 import { ModButtons } from '../components/BackupControls';
-import { joinArgs, META_FIELDS, systemById, type MetaField, type RetroGame } from '../../shared/retro';
+import { joinArgs, META_FIELDS, shelfOf, systemById, type MetaField, type RetroGame } from '../../shared/retro';
 import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from '../components/Modal';
 import { Gallery } from '../components/Gallery';
@@ -82,7 +82,7 @@ export function RetroGamePage({ game, state, summary, close }: {
   return <section className="retro-game-page scroll" aria-label="Página do jogo retrô" data-nav-layer>
     <div className="rg-body">
       <header className="rg-heading">
-        <div><p>{systemById(game.system)?.name}</p><h1>{title}</h1></div>
+        <div><p>{systemById(shelfOf(game))?.name}</p><h1>{title}</h1></div>
         <button className="btn-ghost" {...nav('rg-back')} onClick={close}>Voltar à estante</button>
       </header>
       <ModButtons scope="retro"/>
@@ -124,6 +124,8 @@ export function RetroGamePage({ game, state, summary, close }: {
           </button>}
         </div>}
         {game.kind === 'rom' && emulator?.preset === 'retroarch' && <RetroShader system={game.system} game={game.id} selected={profile?.shader} />}
+        {game.kind !== 'rom' && <button {...nav('rg-port-place')} disabled={busy || catalogReadOnly} onClick={() => void save(() => window.api.retroPortPlace(game.id, !game.atOrigin))}>
+          <span>Aparece em</span><strong>{systemById(shelfOf(game))?.name} ↻</strong></button>}
         <GameControlPanel key={game.id} id={game.id} />
         {error && !editing && <p role="alert">{error}</p>}
       </section>}

@@ -1290,8 +1290,9 @@ async function start() {
   handle('retro:reveal', (_, id) => retro.reveal(id));
   // Ports e Recomps (etapa 7): revisão obrigatória antes de entrar na estante
   const ports = new RetroPorts(catalog, () => win?.webContents.send('retro:changed'));
-  handle('retro:portCandidates', () => ports.candidates());
-  handle('retro:portManual', () => ports.manual(needWin()));
+  handle('retro:portCandidates', (_, system) => ports.candidates(system));
+  handle('retro:portManual', (_, system) => ports.manual(needWin(), system));
+  handle('retro:portPlace', async (_, id, atOrigin) => { await ports.place(id, atOrigin); return retro.state(); });
   handle('retro:portConfirm', async (_, token, review) => { await ports.confirm(token, review); return retro.state(); });
   handle('retro:portIgnore', async (_, token) => { await ports.ignore(token); return retro.state(); });
   handle('retro:portRemove', async (_, id) => { await ports.remove(id); return retro.state(); });

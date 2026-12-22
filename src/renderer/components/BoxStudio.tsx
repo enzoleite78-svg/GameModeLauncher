@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { BoxArtOptions, FoundKind } from '../../shared/boxArt';
 import type { ReadingResult } from '../../shared/reading';
-import { displayTitle, retroArtUrl, systemById, type ArtKind, type RetroGame } from '../../shared/retro';
+import { displayTitle, retroArtUrl, shelfOf, systemById, type ArtKind, type RetroGame } from '../../shared/retro';
 import type { RetroManualInfo, RetroState } from '../../shared/types';
 import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
@@ -22,7 +22,7 @@ const PARTS: [Part, string][] = [['front', 'Frente'], ['back', 'Verso'], ['spine
 const VIEWS = ['front', 'spine', 'back', 'open'] as const;
 
 export function BoxStudio({ game, state, close }: { game: RetroGame; state: RetroState; close: () => void }) {
-  const data = state.data, title = displayTitle(data, game), hue = systemById(game.system)?.hue ?? 210;
+  const data = state.data, title = displayTitle(data, game), hue = systemById(shelfOf(game))?.hue ?? 210;
   const [part, setPart] = useState<Part>('front');
   const [side, setSide] = useState<typeof VIEWS[number]>('front');
   const [query, setQuery] = useState('');

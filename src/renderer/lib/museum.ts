@@ -12,7 +12,7 @@
 //  - estilos de caixa por console (tabela do protótipo, que vem do app.js do BoxShelf).
 import type { ReadingItem } from '../../shared/reading';
 import type { ModelInfo } from '../../shared/types';
-import { SYSTEMS, displayTitle, retroArtUrl, type RetroData, type RetroGame } from '../../shared/retro';
+import { SYSTEMS, displayTitle, retroArtUrl, shelfOf, type RetroData, type RetroGame } from '../../shared/retro';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Any = any;
@@ -193,7 +193,7 @@ export const readingPage = (item: ReadingItem, page: number) => `gameimg://readi
  */
 export function museumData(games: RetroGame[], data: RetroData, reading: ReadingItem[] = []) {
   const rows = SYSTEMS.map(sys => {
-    const list = games.filter(g => g.system === sys.id && !g.hidden).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
+    const list = games.filter(g => shelfOf(g) === sys.id && !g.hidden).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
     if (!list.length) return null;
     const st = styleOf(sys.id);
     return {
@@ -224,7 +224,7 @@ export function museumArt(game: RetroGame, data: RetroData) {
   const cover = retroArtUrl(data, game.id, 'front') ?? (!hidden.includes('front') && game.cover
     ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : undefined);
   return {
-    title, front: () => cover ?? fakeCover(title, styleOf(game.system), hash(game.id) % 17),
+    title, front: () => cover ?? fakeCover(title, styleOf(shelfOf(game)), hash(game.id) % 17),
     spine: retroArtUrl(data, game.id, 'spine') ?? null, back: retroArtUrl(data, game.id, 'back') ?? null,
     disc: retroArtUrl(data, game.id, 'media') ?? null, boxFull: !!retroArtUrl(data, game.id, 'full'),
     year: meta?.year ?? null, dev: meta?.dev ?? (game.missing ? 'Indisponível agora' : null),
