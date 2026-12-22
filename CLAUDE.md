@@ -110,7 +110,7 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `syncStart` abre o GameModeSync com `--minimizado` junto com o launcher. A sincronização é toda dele.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
-## Estado atual (v1.6 em desenvolvimento)
+## Estado atual (v1.6 — validação física pendente)
 
 Jogos de fora da Steam, biblioteca da Epic e da GOG, "Continuar" no RetroArch e todos os saves de uma vez. Leitura da Epic nova conferida com uma conta real. Falta testar de verdade: instalar e abrir pela Epic, GOG Galaxy (só dados fictícios), `-e` no RetroArch real e um jogo que pede administrador.
 

@@ -1,6 +1,6 @@
 # GameModeLauncher
 
-Launcher para Windows x64, com interface para controle, teclado e mouse. O modo PC reúne jogos da Steam e os instalados pela Epic e pelo GOG quando habilitados. O modo Retrô organiza a biblioteca por console, com estante 3D, lista simples e emuladores configurados pelo usuário.
+Launcher para Windows x64, com interface para controle, teclado e mouse. O modo PC reúne jogos da Steam e os da Epic e da GOG, quando habilitados, e os que você adicionar. O modo Retrô organiza a biblioteca por console, com estante 3D, lista simples e emuladores configurados pelo usuário.
 
 ![Tela Início com biblioteca de demonstração](docs/capturas/inicio.png)
 
@@ -64,6 +64,15 @@ node --test tests/performance.cjs
 [Arquitetura e testes físicos](CLAUDE.md) · [Especificação](docs/especificacao.md) · [Roadmap](docs/roadmap.md)
 
 ## CHANGELOG
+
+### 1.6.0
+
+- Adicione à Biblioteca jogos de fora da Steam: escolha um programa do PC ou o arquivo do jogo. Nome, capa e argumentos podem ser trocados depois.
+- Jogos da Epic e da GOG que estão na sua conta e não foram instalados aparecem em "Não instalados". O programa de cada loja precisa estar instalado e conectado.
+- "Continuar" também abre o último save state nos jogos do RetroArch, exceto no modo hardcore das conquistas.
+- "Guardar todos os saves" copia de uma vez os emuladores que você marcar.
+- Corrigido: jogos da versão nova do programa da Epic, instalada por usuário, não apareciam.
+- Corrigido: em Emuladores, o botão B podia fechar a tela por trás de um diálogo aberto.
 
 ### 1.5.0
 
