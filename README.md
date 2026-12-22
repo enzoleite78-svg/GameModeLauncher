@@ -73,6 +73,15 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.7.0
+
+- Nuvem de saves: guarde os saves de jogos de PC e emuladores no seu Google Drive. O launcher traz o save mais novo antes de abrir o jogo, envia ao fechar e pergunta quando dois aparelhos jogaram ao mesmo tempo.
+- As versões anteriores de cada save ficam guardadas e dá para voltar a uma delas.
+- Cada jogo mostra a situação da nuvem. Os que têm Steam Cloud usam a da própria Steam.
+- Usa a mesma nuvem do GameModeSync e nunca mexe nas pastas que ele já cuida neste PC. Em outros aparelhos, use o GameModeSync 0.16 ou mais novo.
+- Launcher na conta, opcional: preferências, favoritos, progresso, coleções, notas, horas e conquistas de cada perfil acompanham você em outro PC.
+- No Drive, tudo fica na pasta `GameModeHub`: os saves em `Saves` e os dados do launcher em `Configs`.
+
 ### 1.6.0
 
 - Adicione à Biblioteca jogos de fora da Steam: escolha um programa do PC ou o arquivo do jogo. Nome, capa e argumentos podem ser trocados depois.
