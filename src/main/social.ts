@@ -12,7 +12,7 @@ type Row = Record<string,unknown>;
 const asRow = (v:unknown):Row => v && typeof v==='object' ? v as Row : {};
 
 // O processo principal usa somente rotas fixas. Nenhum HTML, URL de resposta ou erro bruto chega à interface.
-async function json(response:Response, key?:string):Promise<Row>{
+export async function json(response:Response, key?:string):Promise<Row>{
   if(!response.ok || !response.body){await response.body?.cancel();throw new Error();}
   const reader=response.body.getReader();
   let size=0;
@@ -34,7 +34,7 @@ async function json(response:Response, key?:string):Promise<Row>{
   if(key&&JSON.stringify(parsed).toLowerCase().includes(key.toLowerCase()))throw new Error();
   return asRow(parsed);
 }
-const options = (key?:string):RequestInit => ({
+export const options = (key?:string):RequestInit => ({
   redirect:'error', signal:AbortSignal.timeout(6500),
   ...(key?{headers:{'x-webapi-key':key}}:{}),
 });

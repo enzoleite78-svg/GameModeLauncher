@@ -20,6 +20,9 @@ const EXCLUDED_IDS = new Set([
 ]);
 const EXCLUDED_NAME = /redistributable|proton|steam linux runtime|steamvr|dedicated server|soundtrack|\bsdk\b|steamworks/i;
 
+/** Jogo de verdade, e não ferramenta ou runtime. */
+export const playable = (appId: number, name: string) => !EXCLUDED_IDS.has(appId) && !EXCLUDED_NAME.test(name);
+
 function regQuery(key: string, value: string): Promise<string | null> {
   return new Promise((resolve) => {
     execFile('reg', ['query', key, '/v', value], { windowsHide: true, timeout: 5000 }, (err, stdout) => {
@@ -109,9 +112,10 @@ async function scanManifests(libPath: string, incomplete: () => void): Promise<G
           incomplete();
           return null;
         }
-        if (EXCLUDED_IDS.has(appId) || EXCLUDED_NAME.test(name)) return null;
+        if (!playable(appId, name)) return null;
         const flags = Number(vstr(st, 'StateFlags') ?? 0);
         const installdir = vstr(st, 'installdir');
+        const total = Number(vstr(st, 'BytesToDownload') ?? 0), got = Number(vstr(st, 'BytesDownloaded') ?? 0);
         return {
           id: `steam:${appId}`,
           source: 'steam',
@@ -121,6 +125,7 @@ async function scanManifests(libPath: string, incomplete: () => void): Promise<G
           sizeBytes: Number(vstr(st, 'SizeOnDisk') ?? 0),
           playtimeMin: 0,
           lastPlayed: 0,
+          ...(!(flags & 4) && { download: total > 0 ? Math.min(100, Math.floor(got / total * 100)) : 0 }),
           // Não aceitar travessia de pasta em um manifesto usado para fechar processos.
           installDir: installdir && !/[\\/:]/.test(installdir) && !/^[. ]+$/.test(installdir) ? path.join(dir, 'common', installdir) : undefined,
         };

@@ -67,7 +67,9 @@ export function RetroMedia({ game, data }: { game: RetroGame; data: RetroData })
 }
 
 // O leitor serve tanto às artes quanto ao manual. O deslocamento altera só transform.
-export function ImageReader({ pages, labels, start = 0, flip, close }: {
+export function ImageReader({ pages, labels, start = 0, flip, close, onPage }: {
+  /** Página aberta, para continuar a leitura depois. */
+  onPage?: (index: number) => void;
   pages: (string | undefined)[]; labels?: string[]; start?: number;
   flip?: (index: number) => number; close: () => void;
 }) {
@@ -87,6 +89,7 @@ export function ImageReader({ pages, labels, start = 0, flip, close }: {
     if (picture.current) picture.current.style.transform = 'translate(' + v.x + 'px,' + v.y + 'px) scale(' + scale + ')';
   }
   const step = (delta: number) => setIndex(i => Math.min(pages.length - 1, Math.max(0, i + delta)));
+  useEffect(() => { onPage?.(index); }, [index]);
   useLayoutEffect(() => {
     view.current = { x: 0, y: 0, scale: 1 };
     setFailed(false);

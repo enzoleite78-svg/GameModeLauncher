@@ -58,7 +58,7 @@ export function norm(s: string) {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/['’]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').replace(/\b(the|a|an)\b/g, ' ').replace(ROMAN_RE, r => String(ROMAN[r])).replace(/\s+/g, ' ').trim();
 }
-const bare = (s: string) => s.replace(/\s*[([][^)\]]*[)\]]/g, '').trim();
+export const bare = (s: string) => s.replace(/\s*[([][^)\]]*[)\]]/g, '').trim();
 /** "Jogo 2 - Subtítulo" → "jogo 2". Vazio quando não há subtítulo. */
 const short = (s: string) => { const at = bare(s).search(/ - |: /); return at > 0 ? norm(bare(s).slice(0, at)) : ''; };
 const safeName = (s: string) => s.replace(/[&*/:`<>?\\|"]/g, '_');
@@ -216,6 +216,17 @@ export class BoxArt {
     const games = [...this.queued.values()];
     this.queued.clear();
     this.work(async () => { await this.fill(games); return ''; });
+  }
+
+  /** Montar a caixa de um jogo: completa cada parte que falta com a melhor opção encontrada. */
+  async complete(id: unknown) {
+    const game = this.game(id), base = !!await this.baseInfo();
+    let saved = 0;
+    await Promise.all(this.wanted(game, base).map(async kind => {
+      const [best] = await this.find(game, kind);
+      if (best && await this.io.art.foundArt(game.id, kind, await this.image(best.url), 'auto')) saved++;
+    }).map(p => p.catch(() => {})));
+    return saved;
   }
 
   cancel() { this.stop = true; this.queued.clear(); }

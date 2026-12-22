@@ -22,6 +22,11 @@ export const options = {
   // v1.3: música de fundo do modo PC.
   musicVolume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
   hapticStrength: ['low', 'normal', 'high'],
+  // v1.4: desenho e cores de cada modo.
+  pcLayout: ['classic', 'vitrine'],
+  retroLayout: ['classic', 'vitrine'],
+  pcTheme: ['dark', 'light'],
+  retroTheme: ['dark', 'light'],
 } as const;
 
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
@@ -75,6 +80,10 @@ export interface Settings {
   musicVolume: Choice<'musicVolume'>;
   haptics: boolean;
   hapticStrength: Choice<'hapticStrength'>;
+  pcLayout: Choice<'pcLayout'>;
+  retroLayout: Choice<'retroLayout'>;
+  pcTheme: Choice<'pcTheme'>;
+  retroTheme: Choice<'retroTheme'>;
   detailsURL: string | null;
 }
 
@@ -87,6 +96,7 @@ export const defaultSettings: Settings = {
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
   sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
+  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark',
   detailsURL: null,
 };
 

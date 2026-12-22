@@ -1,3 +1,4 @@
+import { avatarIndex } from '../../shared/avatars';
 import { useState } from 'react';
 import { useSettings } from '../lib/settings';
 import { useDiscordState } from '../lib/discord';
@@ -5,11 +6,14 @@ import type { Avatar, Game, Profile } from '../../shared/types';
 import { cleanName } from '../lib/format';
 import { Clock, hoverFocus, useDevice } from './ui';
 import { useAvatarVersion } from '../lib/avatar';
+import { Rail, type RailItem } from './Rail';
 
 export type Mode = 'pc' | 'retro';
+/** Telas do modo Retrô alcançadas pela barra lateral. */
+export type RetroPlace = 'picker' | 'museum' | 'setup';
 export type Tab = 'home' | 'library' | 'details' | 'discord';
 
-const PAD_LABEL: Record<string, string> = {
+export const PAD_LABEL: Record<string, string> = {
   xbox: 'Controle Xbox',
   playstation: 'Controle PlayStation',
   nintendo: 'Controle Nintendo',
@@ -29,17 +33,8 @@ export function AvatarImage({ avatar, profile }: { avatar: Avatar; profile: Prof
       ? <img src={'gameimg://avatar/self?player=' + (profile.steamId64 ?? '')} draggable={false} alt="" onError={() => setFailed(profile)} />
       : <span>{profile?.name[0]?.toUpperCase() || 'J'}</span>;
   }
-  return (
-    <span className={`portrait portrait-${avatar}`}>
-      <svg viewBox="0 0 48 48" width="78%" aria-hidden>
-        {avatar === 'bolt' ? <path fill="currentColor" d="M27 3 9 27h12l-2 18 20-26H26z" /> : <>
-          <circle cx="24" cy="24" r="14" fill="currentColor" />
-          <ellipse cx="24" cy="24" rx="23" ry="6" transform="rotate(-30 24 24)" fill="none" stroke="#382969" strokeWidth="5" />
-          <ellipse cx="24" cy="24" rx="23" ry="6" transform="rotate(-30 24 24)" fill="none" stroke="white" strokeWidth="2" />
-        </>}
-      </svg>
-    </span>
-  );
+  const i = avatarIndex(avatar);
+  return <span className="portrait" style={{ backgroundPosition: `${i % 10 / 9 * 100}% ${Math.floor(i / 10) / 4 * 100}%` }} />;
 }
 
 export function Header({
@@ -53,7 +48,15 @@ export function Header({
   running,
   onMode,
   onTab,
+  retroView,
+  onRetroView,
+  onStatistics,
+  onMenu,
 }: {
+  retroView: RetroPlace;
+  onRetroView: (view: RetroPlace) => void;
+  onStatistics: () => void;
+  onMenu: () => void;
   avatar: Avatar;
   onSettings: () => void;
   onProfile: () => void;
@@ -67,12 +70,19 @@ export function Header({
 }) {
   const device = useDevice();
   // v1.2: aba Discord e aviso de chamada em segundo plano.
-  const { discordTab } = useSettings();
+  const { discordTab, pcLayout, retroLayout } = useSettings();
   const discordOn = discordTab && !window.api.safeMode;
   const discord = useDiscordState();
   const tabs: [Tab, string][] = [['home', 'Início'], ['library', 'Biblioteca'], ['details', 'Detalhes'], ...(discordOn ? [['discord', 'Discord'] as [Tab, string]] : [])];
   const lastTab = tabs[tabs.length - 1][0];
   const name = profile?.name ?? 'Jogador';
+  if ((mode === 'pc' ? pcLayout : retroLayout) === 'vitrine') return <Rail avatar={avatar} profile={profile} running={running} mode={mode}
+    onMode={onMode} onProfile={onProfile} onMenu={onMenu} call={discord.background && discord.call ? () => onTab('discord') : undefined}
+    items={mode === 'pc' ? tabs.map(([t, label]) => ({ key: 'tab-' + t, icon: t, label, active: tab === t, run: () => onTab(t) }))
+      : ([['picker', 'games', 'Jogos'], ...(window.api.safeMode ? [] : [['museum', 'museum', 'Museu']]), ['setup', 'consoles', 'Consoles']] as [RetroPlace, RailItem['icon'], string][])
+        .map(([view, icon, label]) => ({ key: 'tab-' + view, icon, label, active: retroView === view, run: () => onRetroView(view) }))}
+    tools={[{ key: 'tab-news', icon: 'news', label: 'Notificações', run: onNews }, { key: 'tab-stats', icon: 'stats', label: 'Estatísticas', run: onStatistics },
+      { key: 'tab-settings', icon: 'settings', label: 'Configurações', run: onSettings }]} />;
 
   return (
     <header className="topbar">

@@ -1,9 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import lightTheme from './scripts/light-theme.mjs';
 
 export default defineConfig({
   root: 'src/renderer',
   base: './',
+  css: { postcss: { plugins: [lightTheme()] } },
   plugins: [react(), {
     name: 'csp-dev',
     apply: 'serve',

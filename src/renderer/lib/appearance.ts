@@ -56,6 +56,10 @@ function apply() {
   const s = getSettings();
   const root = document.documentElement;
   setRepeat(s.repeat);
+  // As janelas sobre o jogo (menu do Home, HUD) ficam sempre escuras.
+  const retro = root.dataset.mode === 'retro', overlay = location.hash === '#overlay' || location.hash === '#hud';
+  root.dataset.theme = overlay ? 'dark' : retro ? s.retroTheme : s.pcTheme;
+  root.dataset.layout = overlay ? 'classic' : retro ? s.retroLayout : s.pcLayout;
   root.style.setProperty('--text-scale', String(s.textScale / 100));
   const flag = (name: string, on: boolean, value = '') => on ? root.setAttribute(name, value) : root.removeAttribute(name);
   flag('data-contrast', s.contrast);
@@ -68,6 +72,12 @@ function apply() {
   flag('data-hide-hints', s.hideHints);
   pixelShift(s.pixelShift);
   listeners.forEach(l => l());
+}
+
+/** Troca de modo: cada um tem o próprio layout e as próprias cores. */
+export function showMode(mode: 'pc' | 'retro') {
+  document.documentElement.dataset.mode = mode;
+  apply();
 }
 
 /** Jogo rodando: pausa animações, trailers e efeitos dispensáveis até voltar. */

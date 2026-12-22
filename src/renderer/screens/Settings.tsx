@@ -5,6 +5,7 @@ import { options } from '../../shared/settings';
 import type { Avatar, LibraryPayload } from '../../shared/types';
 import { ApiKey, KeyLink } from '../components/ApiKey';
 import { AvatarPicker } from '../components/AvatarPicker';
+import { LookSettings } from '../components/LookSettings';
 import { BackupControls, ModSettings } from '../components/BackupControls';
 import { nav } from '../components/Modal';
 import { MusicSettings } from '../components/MusicSettings';
@@ -176,6 +177,8 @@ export function SettingsScreen(p: SettingsProps) {
         <KeyLink provider="screen" k="screen-link" toast={toast} /></Group>
     </>,
     aparencia: () => <>
+      <Group title="Jogos do PC" note="Layout e cores. A Vitrine põe os destinos numa barra lateral e os jogos em caixas."><LookSettings mode="pc" toast={toast} /></Group>
+      <Group title="Retrô"><LookSettings mode="retro" toast={toast} /></Group>
       <Group title="Leitura">
         <Cycle k="textScale" label="Tamanho do texto" values={options.textScale} names={{ 100: '100%', 115: '115%', 130: '130%' }} toast={toast} />
         <Toggle k="contrast" label="Alto contraste" toast={toast} />

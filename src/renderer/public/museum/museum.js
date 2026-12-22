@@ -928,7 +928,7 @@ window.Museum = (() => {
     const plankT2 = .055; let top = ROW - H / 2 + .1, bot = rows[rows.length - 1].y - H / 2 - .1;
     if (u.top != null && rows[u.top]) { const split = rows[u.top].y + ROW - H / 2 - plankT2 - .03; if (u.band) top = split - .02; else bot = split + .02; } // the movies have the lower half
     if (u.movie) { const mv = u.n - u.shows; return { x0: u.x0 - .16, x1: u.x1 + .16, y0: bot, y1: top, label: u.label, sub: [mv ? `${mv} movie${mv === 1 ? '' : 's'}` : '', u.shows ? `${u.shows} show${u.shows === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ') || 'Nothing yet' }; }
-    return { x0: u.x0 - .16, x1: u.x1 + .16, y0: bot, y1: top, label: u.label, sub: `${u.n} ${u.guide ? 'guide' : 'issue'}${u.n === 1 ? '' : 's'}` };
+    return { x0: u.x0 - .16, x1: u.x1 + .16, y0: bot, y1: top, label: u.label, sub: `${u.n} ${u.guide ? 'guia' : 'revista'}${u.n === 1 ? '' : 's'}` };
   }
   function wideFrameMesh() {
     if (wideFrame) return wideFrame; const THREE = T(), g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: 0xffd98a, transparent: true, opacity: 0, depthWrite: false, toneMapped: false });
@@ -1169,7 +1169,7 @@ window.Museum = (() => {
     const lt = canvasTex(512, Math.round(512 * hF / W), (c, w, h) => { const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#' + col.clone().multiplyScalar(1.35).getHexString()); g.addColorStop(1, '#' + col.getHexString()); c.fillStyle = g; c.fillRect(0, 0, w, h);
       c.fillStyle = '#efe6d2'; c.fillRect(26, h * .2, w - 52, h * .58); c.strokeStyle = '#b8924f'; c.lineWidth = 4; c.strokeRect(26, h * .2, w - 52, h * .58);
       c.fillStyle = '#2a1c08'; c.textAlign = 'center'; c.textBaseline = 'middle'; let fs = 52; c.font = `700 ${fs}px Lexend, sans-serif`; while (c.measureText(it.box.series).width > w - 80 && fs > 22) { fs -= 2; c.font = `700 ${fs}px Lexend, sans-serif`; }
-      c.fillText(it.box.series, w / 2, h * .4); c.font = '500 30px Lexend, sans-serif'; c.fillStyle = '#5a4526'; c.fillText(`${n} ${guide ? 'guides' : 'issues'}${years ? ' · ' + years : ''}`, w / 2, h * .62); });
+      c.fillText(it.box.series, w / 2, h * .4); c.font = '500 30px Lexend, sans-serif'; c.fillStyle = '#5a4526'; c.fillText(`${n} ${guide ? 'guias' : 'edições'}${years ? ' · ' + years : ''}`, w / 2, h * .62); });
     const fm = new THREE.MeshStandardMaterial({ map: lt, roughness: .5, emissive: 0xffffff, emissiveMap: lt, emissiveIntensity: .22 });
     add(W, hF, t, 0, bot + hF / 2, zc + d0 / 2 + t / 2, [boxM, boxM, boxM, boxM, fm, boxM]);
     it.labelM = fm;
@@ -1473,7 +1473,7 @@ window.Museum = (() => {
     // a series of two or more issues goes into one file box (newest cover at the front); one-offs stand on their own
     const slotsOf = l => { const out = []; for (let i = 0; i < l.length;) { const d = l[i], g = groupOf(d); let j = i + 1; if (g) while (j < l.length && groupOf(l[j]) === g) j++;
       if (j - i >= 2) { const issues = l.slice(i, j); out.push({ d: issues[issues.length - 1], box: { series: g, issues, years: issues.map(yearOf) } }); } else out.push({ d }); i = j; } return out; };
-    [['MAGAZINES', slotsOf(sortS(mags)), false], ['STRATEGY GUIDES', slotsOf(sortS(guides)), true]].forEach(([label, list, guide]) => {
+    /* Launcher (alteração): placas e cartões em português */ [['REVISTAS', slotsOf(sortS(mags)), false], ['GUIAS E DETONADOS', slotsOf(sortS(guides)), true]].forEach(([label, list, guide]) => {
       let per = 3; while (Math.ceil(list.length / per) > printRows && per < 300) per++;
       if (Math.ceil(list.length / per) > printRows) list = list.slice(0, per * printRows); // more than fits: the rest wait (it used to crash building the corner)
       const empty = !list.length;
@@ -1499,8 +1499,8 @@ window.Museum = (() => {
       const beam = new THREE.Mesh(new THREE.PlaneGeometry(width * .95, Math.min(upH * .55, 3.2)), new THREE.MeshBasicMaterial({ map: beamTex(), transparent: true, opacity: .16, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, color: 0xffe2b8 })); beam.position.set(cx, topY - Math.min(upH * .55, 3.2) / 2, rz + RD / 2 + .12); g.add(beam); rack_beams.push(beam);
       if (empty) { // nothing on it yet: a little card that says how to fill it
         const ct = canvasTex(640, 820, (c, w, h) => { c.fillStyle = '#efe6d2'; c.fillRect(0, 0, w, h); c.strokeStyle = '#b8924f'; c.lineWidth = 10; c.strokeRect(18, 18, w - 36, h - 36); c.fillStyle = '#2a1c08'; c.textAlign = 'center';
-          c.font = '700 54px Lexend, sans-serif'; c.fillText(guide ? 'No guides' : 'No magazines', w / 2, 200); c.fillText('yet', w / 2, 266);
-          c.font = '500 38px Lexend, sans-serif'; c.fillStyle = '#4a3a20'; ['Select this rack to', 'find some on the', 'Internet Archive'] /* no button name: drawn once, and the button differs by pad (the hint bar shows the right one) */.forEach((t, q) => c.fillText(t, w / 2, 420 + q * 58)); });
+          c.font = '700 54px Lexend, sans-serif'; c.fillText(guide ? 'Nenhum guia' : 'Nenhuma revista', w / 2, 200); c.fillText('ainda', w / 2, 266);
+          c.font = '500 38px Lexend, sans-serif'; c.fillStyle = '#4a3a20'; ['Escolha esta estante', 'para procurar no', 'Internet Archive'] /* no button name: drawn once, and the button differs by pad (the hint bar shows the right one) */.forEach((t, q) => c.fillText(t, w / 2, 420 + q * 58)); });
         const card = new THREE.Mesh(new THREE.PlaneGeometry(RACK_W, RACK_W * 820 / 640), new THREE.MeshStandardMaterial({ map: ct, roughness: .8, emissive: 0xffffff, emissiveMap: ct, emissiveIntensity: .25 }));
         card.position.set(cx, rows[0].y - H / 2 + RACK_W * 820 / 640 / 2 + .02, -DEPTH / 2 + .16); card.rotation.x = -12 * DEG; g.add(card);
       }
@@ -1532,7 +1532,7 @@ window.Museum = (() => {
           }
         });
       }
-      units.push({ label: guide ? 'Strategy guides' : 'Magazines', guide, x0: rx0, x1: rx1, n: list.length, width, cx, rz, RD });
+      units.push({ label: guide ? 'Guias e detonados' : 'Revistas', guide, x0: rx0, x1: rx1, n: list.length, width, cx, rz, RD });
       lastX1 = rx1; x = rx1 + .14 + .35;
     });
     if (movies.length && rows.length > printRows) { try { buildMovies(movies, g, units, byRow, all, printRows, plankT, lipM); } catch (e) { console.warn('movies', e); } }

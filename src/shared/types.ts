@@ -25,7 +25,12 @@ export interface Game {
   artwork?: Artwork;
   originalName?: string;
   installDir?: string;
+  /** Instalação da Steam em andamento, em porcentagem. */
+  download?: number;
 }
+
+/** Jogos da conta Steam, instalados ou não. */
+export interface OwnedResult { status: 'ok' | 'no-key' | 'no-player' | 'private' | 'unavailable'; games: Game[] }
 
 export interface Profile {
   steamId64?: string;
@@ -63,7 +68,7 @@ export interface UserData {
 
 export type SavedLibrary = Pick<LibraryPayload, 'games' | 'profile' | 'steamId64'>;
 
-export type Avatar = 'steam' | 'planet' | 'bolt' | 'custom';
+export type Avatar = 'steam' | 'planet' | 'bolt' | 'custom' | `icon-${number}`;
 
 export interface CatalogSnapshot {
   artwork: Record<string, Artwork>;
@@ -265,6 +270,17 @@ export interface LauncherApi {
   onDetailsExit(cb: () => void): () => void;
   /** Teclado virtual escrevendo no Discord; `null` fecha o teclado. */
   discordKey(token: string | null): Promise<boolean>;
+  /** Completa as partes que faltam na caixa de um jogo. */
+  boxArtComplete(id: string): Promise<{ saved: number; state: RetroState }>;
+  readingList(): Promise<import('./reading').ReadingItem[]>;
+  readingStatus(): Promise<import('./reading').ReadingStatus>;
+  readingSearch(kind: 'magazine' | 'guide', query: string, page: number, portuguese: boolean): Promise<import('./reading').ReadingResults>;
+  /** Manuais de um jogo retrô, prontos para baixar. */
+  readingManuals(id: string, query?: string): Promise<import('./reading').ReadingResults>;
+  readingStart(token: string): Promise<import('./reading').ReadingStart>;
+  readingCancel(): Promise<void>;
+  readingPage(id: string, page: number): Promise<void>;
+  readingRemove(id: string): Promise<void>;
   boxArtStatus(): Promise<import('./boxArt').BoxArtStatus>;
   /** `all`: base + artes de todos os jogos. `base`: só a base de cartuchos e discos. */
   boxArtStart(mode: 'all' | 'base'): Promise<void>;
@@ -289,6 +305,8 @@ export interface LauncherApi {
   onCapture(cb: () => void): () => void;
   importAvatar(): Promise<string | null>;
   saveAvatar(avatar: Avatar): Promise<void>;
+  /** Grava o PNG do criador de avatares; devolve o nome do arquivo. */
+  createAvatar(bytes: Uint8Array): Promise<string | null>;
   steamFriends(): Promise<import('./social').FriendsResult>;
   steamNews(): Promise<import('./social').NewsResult>;
   openSteamNews(id:string): Promise<void>;
@@ -327,6 +345,9 @@ export interface LauncherApi {
   saveUser(data: UserData, migrate?: boolean): Promise<void>;
   refreshLibrary(): Promise<LibraryPayload>;
   launch(appId: number | string): Promise<void>;
+  ownedGames(force?: boolean): Promise<OwnedResult>;
+  /** Pede a instalação à Steam, que confirma pasta e espaço na janela dela. */
+  installGame(appId: number): Promise<void>;
   openInSteam(appId: number): Promise<void>;
   quit(): Promise<void>;
   isFullscreen(): Promise<boolean>;

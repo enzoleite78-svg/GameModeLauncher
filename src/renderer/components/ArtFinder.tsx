@@ -12,7 +12,7 @@ import { Modal, nav, TextPad } from './Modal';
 const NAMES: Record<FoundKind, string> = { front: 'Capa', media: 'Cartucho ou disco', back: 'Verso', spine: 'Lombada', logo: 'Logo', hero: 'Fundo' };
 
 /** Estado da busca, consultado só enquanto a tela está aberta. */
-function useStatus() {
+export function useStatus() {
   const [status, setStatus] = useState<BoxArtStatus>();
   const reload = useRef(async () => {});
   useEffect(() => {

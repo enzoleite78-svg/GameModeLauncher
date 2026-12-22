@@ -1,0 +1,181 @@
+// Vitrine de jogos do Retrô e do PC: fundo do jogo em tela cheia, logo, barra de filtros e a fileira de caixas.
+// Dois desenhos com a mesma lógica: 'classic' (v1.3) e 'vitrine' (v1.4). Só as caixas próximas da seleção são montadas.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+import { nav } from '../components/Modal';
+import { Glyph } from '../components/ui';
+import { onAction } from '../lib/input';
+import { enterScreen, focusByKey, registerGridMove } from '../lib/nav';
+import { sfx } from '../lib/sound';
+import './retroPicker.css';
+
+export interface PickerFilter { id: string; name: string; count: number }
+/** O que a tela mostra de um jogo. Calculado só para as caixas à vista. */
+export interface PickerView {
+  title: string; platform: string; hue: number; cover?: string; media?: string; spine?: string;
+  hero?: string; logo?: string; facts: string[]; desc?: string; favorite?: boolean; missing?: string; badge?: string;
+}
+// A escolha sobrevive à troca de tela, separada por modo.
+const memories = new Map<string, { filter: string; game: string; grid: boolean }>();
+const memoryOf = (kind: string, filter: string) => memories.get(kind) ?? memories.set(kind, { filter, game: '', grid: false }).get(kind)!;
+const NEAR = 9;
+
+function Box({ view }: { view: PickerView }) {
+  const [bad, setBad] = useState('');
+  return <span className="rp-box">
+    {view.media && <img className="rp-media" src={view.media} alt="" loading="lazy" />}
+    <span className="rp-case">
+      <i className="rp-spine" style={view.spine ? { backgroundImage: `url("${view.spine}")` } : undefined}>{!view.spine && <b>{view.platform}</b>}</i>
+      {view.cover && bad !== view.cover ? <img className="rp-cover" src={view.cover} alt="" draggable={false} onError={() => setBad(view.cover!)} />
+        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}
+    </span>
+    {view.badge && <em className="rp-badge">{view.badge}</em>}
+  </span>;
+}
+
+function Title({ view }: { view: PickerView }) {
+  const [bad, setBad] = useState('');
+  return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : view.title;
+}
+
+export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools }: {
+  kind: 'pc' | 'retro'; layout: 'classic' | 'vitrine'; filters: PickerFilter[];
+  /** Jogos do filtro, já em ordem. A referência só pode mudar quando os dados mudam. */
+  select: (filter: string) => T[]; view: (item: T) => PickerView;
+  open: (id: string) => void; extra: (id: string) => void; extraLabel: string; favorite: (id: string) => void;
+  active: boolean; onFilter?: (id: string) => void; tools?: ReactNode;
+}) {
+  const memory = memoryOf(kind, filters[0]?.id ?? 'all');
+  const [filter, setFilter] = useState(memory.filter);
+  const [grid, setGrid] = useState(memory.grid);
+  const current = filters.some(f => f.id === filter) ? filter : filters[0]?.id ?? 'all';
+  const list = useMemo(() => select(current), [select, current]);
+  const [selected, setSelected] = useState(memory.game);
+  const index = Math.max(0, list.findIndex(g => g.id === selected));
+  const game = list[index];
+  const root = useRef<HTMLDivElement>(null);
+  const row = useRef<HTMLDivElement>(null);
+  const columns = useRef(6);
+  memory.filter = current; memory.grid = grid; if (game) memory.game = game.id;
+  const vitrine = layout === 'vitrine';
+
+  useLayoutEffect(() => { enterScreen(kind === 'pc' ? 'home' : 'retro-picker', game ? 'rp-' + game.id : 'rp-filter-' + current); }, []);
+  useEffect(() => { onFilter?.(current); }, [current]);
+
+  function choose(id: string) {
+    if (id === current) return;
+    const focused = document.activeElement?.closest('.rp-row');
+    setFilter(id);
+    requestAnimationFrame(() => {
+      document.querySelector('.rp-filters [aria-current]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
+      if (focused) focusByKey('rp-' + memory.game, false) || focusByKey('rp-filter-' + id, false);
+    });
+  }
+  const latest = useRef({ choose, current, filters, game, extra, favorite });
+  latest.current = { choose, current, filters, game, extra, favorite };
+  useLayoutEffect(() => {
+    if (!active) return;
+    return onAction(a => {
+      if (document.querySelector('dialog[open], [data-nav-layer]')) return false;
+      const now = latest.current;
+      if ((a === 'lb' || a === 'rb') && root.current?.contains(document.activeElement)) {
+        const next = now.filters[now.filters.findIndex(f => f.id === now.current) + (a === 'rb' ? 1 : -1)];
+        // Na ponta esquerda, LB segue para as abas do launcher.
+        if (!next) return a === 'rb';
+        sfx.tab(); now.choose(next.id);
+        return true;
+      }
+      const inRow = !!document.activeElement?.closest('.rp-row');
+      if (a === 'x' && inRow && now.game) { sfx.accept(); now.extra(now.game.id); return true; }
+      if (a === 'y' && inRow && now.game) { now.favorite(now.game.id); return true; }
+      return false;
+    });
+  }, [active]);
+
+  // Direcional dentro da fileira ou da grade, inclusive além das caixas já montadas.
+  useLayoutEffect(() => registerGridMove((key, dir) => {
+    const at = list.findIndex(g => 'rp-' + g.id === key);
+    if (at < 0) return;
+    const step = grid ? { left: -1, right: 1, up: -columns.current, down: columns.current }[dir] : { left: -1, right: 1, up: 0, down: 0 }[dir];
+    // Na Vitrine, à esquerda da primeira caixa fica a barra lateral.
+    if (vitrine && dir === 'left' && (grid ? at % columns.current === 0 : at === 0)) return focusByKey('mode-' + kind);
+    if (!step || dir === 'up' && at + step < 0) return dir === 'down' ? false : undefined;
+    if (grid && dir === 'left' && at % columns.current === 0) return false;
+    const last = grid && dir === 'down' && Math.floor(at / columns.current) < Math.floor((list.length - 1) / columns.current);
+    const target = list[last ? Math.min(at + step, list.length - 1) : at + step];
+    if (!target) return false;
+    flushSync(() => setSelected(target.id));
+    return focusByKey('rp-' + target.id);
+  }), [list, grid, vitrine]);
+
+  // Na grade a rolagem acompanha a linha selecionada; na fileira, a faixa inteira desliza.
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el) return;
+    const measure = () => {
+      const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      columns.current = grid ? Math.max(2, Math.floor((el.clientWidth + size) / (11 * size))) : 1;
+      el.style.setProperty('--cols', String(columns.current));
+      setTick(n => n + 1);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    measure();
+    return () => observer.disconnect();
+  }, [grid, !!game]);
+  const [, setTick] = useState(0);
+  const cols = columns.current;
+  const line = Math.floor(index / cols);
+  const from = grid ? Math.max(0, (line - 3) * cols) : Math.max(0, index - NEAR);
+  const to = grid ? (line + 5) * cols : index + NEAR + 1;
+  // Na Vitrine a caixa escolhida fica no meio, com as anteriores à vista.
+  const at = grid ? line : vitrine ? Math.max(0, index - 2) : index;
+
+  // O fundo só troca quando a pessoa para um instante: passar rápido não decodifica dezenas de imagens.
+  const now = game && view(game);
+  const backdrop = now?.hero ?? now?.cover;
+  const [shown, setShown] = useState({ url: backdrop, soft: !now?.hero, back: now?.cover });
+  useEffect(() => {
+    const t = setTimeout(() => setShown({ url: backdrop, soft: !now?.hero, back: now?.cover }), 160);
+    return () => clearTimeout(t);
+  }, [backdrop]);
+
+  const tabs = <div className="rp-filters" role="tablist" aria-label="Filtros">
+    {filters.map(f => <button key={f.id} role="tab" {...nav('rp-filter-' + f.id)} data-nav-group="rp-filters" aria-current={f.id === current ? 'page' : undefined}
+      onClick={() => choose(f.id)}>{f.name} <small>{f.count}</small></button>)}
+  </div>;
+  const changeGrid = () => { setGrid(!grid); requestAnimationFrame(() => focusByKey('rp-view', false)); };
+  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '')} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
+    <div className="rp-backdrop" aria-hidden="true">
+      {shown.url && <img key={shown.url} className={shown.soft ? 'soft' : ''} src={shown.url} alt=""
+        onError={() => setShown(s => s.back && s.back !== s.url ? { url: s.back, soft: true, back: undefined } : { ...s, url: undefined })} />}
+    </div>
+    <div className="rp-bar">
+      {vitrine ? <><div className="rp-pill"><Glyph action="lb" />{tabs}<Glyph action="rb" /></div>
+        {game && <button {...nav('rp-extra')} data-nav-group="rp-tools" className="rp-extra" onClick={() => extra(game.id)}><Glyph action="x" /> {extraLabel}</button>}
+        <button {...nav('rp-view')} data-nav-group="rp-tools" className="rp-round" aria-label={grid ? 'Ver em fileira' : 'Ver em grade'} onClick={changeGrid}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={grid ? 'M3 7h5v10H3zM10 5h5v14h-5zM17 7h4v10h-4z' : 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z'} /></svg></button>{tools}</>
+        : <>{tabs}<button {...nav('rp-view')} data-nav-group="rp-tools" onClick={changeGrid}>{grid ? 'Fileira' : 'Grade'}</button>{tools}</>}
+    </div>
+    {!game || !now ? <p className="rp-empty">Nenhum jogo aqui ainda.</p> : <>
+      <div className="rp-info">
+        <h1 key={game.id}><Title view={now} /></h1>
+        <p className="rp-facts">{now.favorite && <span aria-label="Favorito">★</span>}{now.facts.map((f, i) => <span key={i}>{f}</span>)}{now.missing && <span className="danger">{now.missing}</span>}</p>
+        {!grid && !vitrine && now.desc && <p className="rp-desc">{now.desc}</p>}
+      </div>
+      <div className="rp-view" ref={row}>
+        <div className="rp-row" style={{ '--at': at, '--lines': Math.ceil(list.length / cols) } as CSSProperties}>
+          {list.slice(from, to).map((g, i) => {
+            const n = from + i, v = n === index ? now : view(g);
+            return <button key={g.id} className="rp-item" data-nav data-nav-group="grid" data-nav-key={'rp-' + g.id} aria-label={v.title}
+              aria-current={n === index || undefined} style={{ '--i': grid ? n % cols : n, '--row': grid ? Math.floor(n / cols) : 0, '--hue': v.hue } as CSSProperties}
+              onFocus={() => setSelected(g.id)} onClick={() => { if (g.id !== game.id) setSelected(g.id); open(g.id); }}>
+              <Box view={v} /><small>{v.title}</small>
+            </button>;
+          })}
+        </div>
+      </div>
+      <p className="rp-count">{index + 1} de {list.length}</p>
+    </>}
+  </div>;
+}

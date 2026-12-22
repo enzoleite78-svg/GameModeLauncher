@@ -10,6 +10,7 @@
 //  - `loadMuseum()`: carrega os scripts uma vez, em ordem, e as fontes Lexend.
 //  - `museumData()`: transforma os jogos do catálogo nas prateleiras do Museu (mesmo formato do protótipo).
 //  - estilos de caixa por console (tabela do protótipo, que vem do app.js do BoxShelf).
+import type { ReadingItem } from '../../shared/reading';
 import type { ModelInfo } from '../../shared/types';
 import { SYSTEMS, displayTitle, retroArtUrl, type RetroData, type RetroGame } from '../../shared/retro';
 
@@ -181,11 +182,16 @@ function fakeCover(title: string, st: Any, seed: number) {
 const hash = (s: string) => [...s].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) >>> 0, 7);
 const hoursText = (ms: number) => !ms ? null : ms >= 36e5 ? `${(ms / 36e5).toFixed(1).replace('.', ',')}h jogadas` : `${Math.round(ms / 6e4)} min jogados`;
 
+/** Estantes de revistas e guias: a série é o nome sem número nem data, para juntar as edições numa caixa só. */
+export const rackItems = (items: ReadingItem[]) => items.map(i => ({ id: i.id, kind: i.kind, title: i.title,
+  series: i.title.replace(/[([].*$/, '').replace(/[\s,#–-]*(issue|edição|edicao|vol\.?|nº|n°|no\.?)?\s*[#nº°]*\s*\d.*$/i, '').trim() || i.title }));
+export const readingPage = (item: ReadingItem, page: number) => `gameimg://reading/page/${item.id}/${page + 1}`;
+
 /**
  * Prateleiras do Museu: uma por console com jogos (na ordem de SYSTEMS; Ports e Recomps por último).
  * Cada jogo leva `id` = id do catálogo (a ficha e o lançamento usam esse id).
  */
-export function museumData(games: RetroGame[], data: RetroData) {
+export function museumData(games: RetroGame[], data: RetroData, reading: ReadingItem[] = []) {
   const rows = SYSTEMS.map(sys => {
     const list = games.filter(g => g.system === sys.id && !g.hidden).sort((a, b) => a.title.localeCompare(b.title, 'pt-BR'));
     if (!list.length) return null;
@@ -203,7 +209,7 @@ export function museumData(games: RetroGame[], data: RetroData) {
       console: { model: null, own: true },
     };
   }).filter(Boolean);
-  return Object.assign(rows, { mail: false, owner: '', hist: {}, favs: [], lib: [], rack: false, tv: false, walkIn: false });
+  return Object.assign(rows, { mail: false, owner: '', hist: {}, favs: [], lib: rackItems(reading), rack: true, tv: false, walkIn: false });
 }
 
 /**

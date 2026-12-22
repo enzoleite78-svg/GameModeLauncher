@@ -1,3 +1,4 @@
+import { validAvatar } from '../shared/avatars';
 import { emptyBacklog, gameId, guideURL, validBacklogs, validJournal, validSession,
   type Backlog, type Journal, type PlaySession } from '../shared/backlog';
 import type { ArtType, Artwork } from '../shared/artwork';
@@ -216,7 +217,7 @@ export class CatalogStore {
       homeMotion: this.data.homeMotion,
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
-      avatar: avatar === 'planet' || avatar === 'bolt' || (avatar === 'custom' && this.data.customAvatar) ? avatar : 'steam',
+      avatar: validAvatar(avatar) && (avatar !== 'custom' || this.data.customAvatar) ? avatar : 'steam',
       controllers: this.controllers,
       settings: this.settings,
       capturesDir: this.data.capturesDir ?? null,
@@ -273,7 +274,7 @@ export class CatalogStore {
   }
 
   async saveAvatar(avatar: Avatar) {
-    if (!['steam', 'planet', 'bolt', 'custom'].includes(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
+    if (!validAvatar(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
     return this.update(current => ({ ...current, avatar }));
   }
 
@@ -483,7 +484,7 @@ export class CatalogStore {
   }
 
   completeOnboarding(avatar: Avatar) {
-    if (!['steam', 'planet', 'bolt', 'custom'].includes(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
+    if (!validAvatar(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
     return this.update((current) => ({ ...current, avatar, onboardingDone: true }));
   }
 

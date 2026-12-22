@@ -50,6 +50,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   assert.ok(await js("!!document.querySelector('[data-nav-key=found-base]')"), 'oferece a base');
   await capture('retro-art-finder');
   await click('found-1');
+  await until(`window.api.retroState().then(s => !!s.data.art?.['${id}']?.front)`, 'capa escolhida');
+  await wait(200); await click('found-close'); await wait(100);
   await until("!document.querySelector('dialog[open]')", 'busca fechada');
   const art = await js(`window.api.retroState().then(s => s.data.art['${id}'].front)`);
   assert.equal(art.locked, true); assert.equal(art.source, 'manual');

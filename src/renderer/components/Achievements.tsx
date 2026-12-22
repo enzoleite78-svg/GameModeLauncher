@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Achievement, AchievementResult, AchievementSet } from '../../shared/types';
 import { hoverFocus } from './ui';
 
@@ -51,10 +51,31 @@ export function AchievementList({ items: all, sets, previous: before, stale, har
   const items = scope;
   const listed = missing ? scope.filter(a => !a.unlocked) : scope;
   const previous = sets ? `${prefix}-set-${group}` : before;
+  // Os filtros quebram em várias linhas: só a primeira sobe para fora e só a última desce para a lista.
+  const chips = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = chips.current;
+    if (!el) return;
+    const place = () => {
+      const all = [...el.children] as HTMLElement[];
+      const top = all[0].offsetTop, bottom = all[all.length - 1].offsetTop;
+      all.forEach((b, i) => {
+        const set = (dir: string, key?: string) => key ? b.setAttribute('data-nav-' + dir, key) : b.removeAttribute('data-nav-' + dir);
+        set('up', b.offsetTop === top ? before : undefined);
+        set('down', b.offsetTop === bottom ? prefix + '-0' : undefined);
+        set('left', all[i - 1]?.dataset.navKey);
+        set('right', all[i + 1]?.dataset.navKey);
+      });
+    };
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    place();
+    return () => observer.disconnect();
+  }, [sets, all, before, prefix]);
   const chip = (i: number, name: string) => {
     const own = i < 0 ? all : all.filter(a => a.set === i);
-    return <button key={i} data-nav data-nav-group="achievement-sets" data-nav-key={`${prefix}-set-${i}`} data-nav-up={before} data-nav-down={`${prefix}-0`}
-      aria-pressed={group === i} onMouseEnter={hoverFocus} onClick={() => setSet(i)}>{name} <small>{own.filter(a => a.unlocked).length}/{own.length}</small></button>;
+    return <button key={i} data-nav data-nav-group="achievement-sets" data-nav-key={`${prefix}-set-${i}`}
+      aria-pressed={group === i} onMouseEnter={hoverFocus} onClick={() => setSet(i)}>{name.replace(/ Achievements$/i, '')} <small>{own.filter(a => a.unlocked).length}/{own.length}</small></button>;
   };
   const done = items.filter(item => item.unlocked).length;
   const percent = items.length ? Math.round(100 * done / items.length) : 0;
@@ -63,10 +84,10 @@ export function AchievementList({ items: all, sets, previous: before, stale, har
     <progress value={done} max={items.length} aria-label="Conquistas desbloqueadas" />
     {hardcore !== undefined && <p>Hardcore · {hardcore} de {items.length}</p>}
     {stale && <p>{stale}</p>}
-    {sets && <div className="achievement-sets" role="group" aria-label="Filtrar conquistas">
+    {sets && <div className="achievement-sets" ref={chips} role="group" aria-label="Filtrar conquistas">
       {chip(-1, 'Todas')}
       {sets.map((s, i) => chip(i, s.name))}
-      <button data-nav data-nav-group="achievement-sets" data-nav-key={prefix + '-missing'} data-nav-up={before} data-nav-down={`${prefix}-0`}
+      <button data-nav data-nav-group="achievement-sets" data-nav-key={prefix + '-missing'}
         aria-pressed={missing} onMouseEnter={hoverFocus} onClick={() => setMissing(!missing)}>Só as que faltam</button>
     </div>}
     {!listed.length && <p>Nenhuma conquista faltando aqui.</p>}

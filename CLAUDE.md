@@ -92,7 +92,25 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/main/safeBoot.ts`, `native/startupButtons.ts`, `diagnosticLog.ts`, `maintenance.ts` e `src/renderer/screens/Maintenance.tsx` — modo seguro, logs rotativos redigidos, diagnóstico local e cópias das preferências por área antes de restaurar padrões.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 
-## Estado atual (v1.3 — implementada, validação física pendente)
+- `scripts/light-theme.mjs` — modo claro (v1.4): plugin do PostCSS que cria a versão clara de cada cor fixa dentro de `:where(html[data-theme=light])`. Regra nova no CSS ganha versão clara sozinha; para manter algo escuro, acrescente a classe em `KEEP`. Ajustes à mão usam `html[data-theme=light]` em `styles.css`.
+- Aparência por modo (v1.4): `pcLayout`, `retroLayout` (`classic` | `vitrine`), `pcTheme` e `retroTheme`. `lib/appearance.ts` grava `data-layout` e `data-theme` no <html>; overlay e HUD ficam sempre no escuro clássico.
+- `src/renderer/screens/Picker.tsx` — vitrine de jogos comum ao Retrô (`RetroPicker`) e ao Início do PC no layout Vitrine (`HomeShowcase`). `components/Rail.tsx` é a barra lateral, com as mesmas chaves de foco do Header.
+- `src/main/ownedGames.ts` — jogos da conta Steam ainda não instalados (exige a chave) e instalação pela própria Steam.
+- `src/shared/avatars.ts`, `lib/avatarArt.ts` e `components/AvatarCreator.tsx` — 50 ícones prontos e criador de avatar.
+- `src/main/reading.ts`, `src/shared/reading.ts` e `components/ReadingRoom.tsx` — revistas, guias e manuais do Internet Archive: só itens abertos, redirecionamento preso a `archive.org`, páginas em `userData/reading/<id>`. Sem rede em testes e capturas (`READING_FIXTURE`).
+- `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
+
+## Estado atual (v1.4 — implementada, validação física pendente)
+
+Avatares, ícone novo, layouts e temas por modo, jogos não instalados, revistas e guias no Museu e montagem da caixa. Lista em PLAN.md.
+
+**Testes físicos pendentes da v1.4**
+
+- Vitrine e modo claro na TV, com controle, em retrato e com texto ampliado.
+- Instalar um jogo pela Biblioteca com a conta real. Epic e GOG não listam o que não está instalado.
+- Baixar revista, guia e manual, cancelar no meio e ler no Museu.
+
+## Estado anterior (v1.3 — validação física pendente)
 
 Os 19 pedidos do teste físico da v1.2.0 estão prontos (lista em PLAN.md): partida por cima da Steam e jogo congelado no menu do botão Home, Configurações em categorias, perfis por pessoa, música, acesso rápido em abas, Bluetooth, teclado no Discord, seletor e artes do Retrô e filtro de conquistas por DLC.
 

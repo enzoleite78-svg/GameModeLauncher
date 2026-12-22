@@ -71,7 +71,7 @@ export function GamePage({
             <span className="store-badge small">
               {steam&&<SteamIcon />} {storeNames[game.source]}
             </span>
-            <span>{game.installed ? 'Instalado' : 'Não instalado'}</span>
+            <span>{game.installed ? 'Instalado' : game.download === undefined ? 'Não instalado' : 'Baixando pela Steam'}</span>
             {data.hidden.includes(game.id) && <span>Oculto</span>}
             {game.installDir && <span className="gp-path">{game.installDir}</span>}
           </div>
@@ -87,7 +87,7 @@ export function GamePage({
               onMouseEnter={hoverFocus}
             >
               <PlayIcon />
-              {isRunning ? 'VOLTAR AO JOGO' : game.installed ? 'JOGAR' : 'INSTALAR'}
+              {isRunning ? 'VOLTAR AO JOGO' : game.installed ? 'JOGAR' : game.download === undefined ? 'INSTALAR' : `BAIXANDO ${game.download}%`}
             </button>
             <button
               className={`btn-ghost${fav ? ' on' : ''}`}

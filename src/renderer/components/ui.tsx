@@ -179,7 +179,7 @@ export function GameCard({
         {game.source!=='steam'&&<span className="card-store">{storeNames[game.source]}</span>}
         {details}
         {badge}
-        {!game.installed && <span className="card-badge">Não instalado</span>}
+        {!game.installed && <span className="card-badge">{game.download === undefined ? 'Não instalado' : `Baixando ${game.download}%`}</span>}
       </button>
       {label && <span className="card-label">{cleanName(game.name)}</span>}
     </div>

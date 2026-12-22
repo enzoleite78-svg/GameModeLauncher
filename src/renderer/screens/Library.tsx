@@ -3,7 +3,7 @@ import { overscan } from '../lib/appearance';
 import { catalogReadOnly } from '../lib/store';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { Game } from '../../shared/types';
+import type { Game, OwnedResult } from '../../shared/types';
 import { layouts, matches, noFilters, type Franchise, type Layout } from '../../shared/organization';
 import { useOrganization } from '../lib/organization';
 import { FilterEditor, SeriesEditor, SeriesMenu } from '../components/Organization';
@@ -16,7 +16,14 @@ import { onAction } from '../lib/input';
 import { enterScreen, focusByKey, registerGridMove, rememberedKey } from '../lib/nav';
 import { PROGRESS_LABEL, useUserData } from '../lib/store';
 
-type Filter = 'all' | 'hidden';
+type Filter = 'all' | 'hidden' | 'owned';
+export interface Owned { status?: OwnedResult['status']; games: Game[]; reload: () => Promise<void> }
+const ownedMessages = {
+  'no-key': 'Para listar os jogos da sua conta, adicione a chave da Steam em Configurações.',
+  'no-player': 'Abra a Steam e entre na sua conta para ver os jogos que não estão instalados.',
+  private: 'Os detalhes dos jogos estão privados no seu perfil da Steam.',
+  unavailable: 'Não foi possível consultar a Steam agora.',
+};
 type Sort = 'name' | 'recent' | 'playtime' | 'sequence';
 
 const SORTS: [Sort, string][] = [
@@ -181,7 +188,8 @@ function useVirtualGrid(list: Game[], criteria: string, screen: string) {
   return { viewport, grid, range };
 }
 
-export function Library({ games, runningId, onOpen, folder, back, showFolders, series, openSeries }: {
+export function Library({ games, runningId, onOpen, folder, back, showFolders, series, openSeries, owned, onSettings }: {
+  owned?: Owned; onSettings: () => void;
   series?: Franchise; openSeries: (id: string) => void;
   games: Game[]; runningId: number | string; onOpen: (g: Game) => void;
   folder?: Folder; back: () => void; showFolders: () => void;
@@ -209,7 +217,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
     preferences.set(screen, { filter, sort, query,store });
   }, [screen, filter, sort, query,store]);
 
-  const source = filter === 'hidden' ? hidden : games;
+  const source = filter === 'hidden' ? hidden : filter === 'owned' && owned ? owned.games : games;
   const stores=[...new Set(source.map(g=>g.source))].sort();
   const storeFilter=store==='all'||stores.includes(store)?store:'all';
   const scope = filter === 'hidden' ? 'hidden' : screen;
@@ -277,8 +285,10 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
       <div className="lib-toolbar">
         <div className="segmented glass">
           <button {...nav('filter-all')} data-nav-group="filters" data-nav-up={folder || series ? 'folder-back' : undefined}
-            className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>Todos</button>
+            className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>{owned ? 'Neste PC' : 'Todos'}</button>
           {!folder && !series && <>
+            {owned && <button {...nav('filter-owned')} data-nav-group="filters" className={filter === 'owned' ? 'active' : ''}
+              onClick={() => setFilter('owned')}>Não instalados{owned.games.length > 0 && <small> {owned.games.length}</small>}</button>}
             <button {...nav('filter-folders')} data-nav-group="filters" onClick={showFolders}>Coleções</button>
             <button {...nav('series-menu')} data-nav-group="filters" onClick={() => setDialog('series')}>Franquias</button>
             <button {...nav('filter-hidden')} data-nav-group="filters" className={filter === 'hidden' ? 'active' : ''}
@@ -331,7 +341,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
               wide={layout !== 'vertical'}
               details={layout === 'list' && <span className="row-details">
                 <strong>{cleanName(g.name)}</strong>
-                <span>{g.installed ? 'Instalado' : 'Não instalado'}</span>
+                <span>{g.installed ? 'Instalado' : g.download === undefined ? 'Não instalado' : `Baixando ${g.download}%`}</span>
                 <span>{user.progress[g.id] ? PROGRESS_LABEL[user.progress[g.id]] : 'Não definido'}</span>
                 <span>{playtime(g)}</span>
               </span>}
@@ -347,7 +357,11 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
           ))}
         </div>
       ) : (
-        <p className="empty">{series && !games.length ? 'Franquia vazia. Use Editar franquia para escolher jogos.' :
+        <p className="empty">{filter === 'owned' && owned && !owned.games.length ? <>
+          {!owned.status ? 'Consultando a Steam…' : owned.status === 'ok' ? 'Todos os jogos da sua conta já estão neste PC.' : ownedMessages[owned.status]}
+          {owned.status === 'no-key' ? <button className="btn-ghost" {...nav('owned-settings')} onClick={onSettings}>Abrir Configurações</button>
+            : owned.status && <button className="btn-ghost" {...nav('owned-reload')} onClick={() => void owned.reload()}>Consultar de novo</button>}
+        </> : series && !games.length ? 'Franquia vazia. Use Editar franquia para escolher jogos.' :
           filter === 'hidden' && !hidden.length ? 'Nenhum jogo oculto.' : folder && !games.length ? 'Coleção vazia.' + (folder.id.startsWith('folder:') ? ' Abra um jogo na Biblioteca e escolha Coleções para adicioná-lo.' : '') : 'Nenhum jogo com esse filtro.'}</p>
       )}
     </div>

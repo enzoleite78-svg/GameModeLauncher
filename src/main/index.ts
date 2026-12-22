@@ -22,7 +22,7 @@ import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames } from '../shared/stores';
 import { foregroundPid, frontWindow, gameTargets, insideGame, minimizeQuietly, pcBattery, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
-import { SteamQuiet, steamProcess } from './steamQuiet';
+import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
 import { GameFreeze, freezable } from './gameFreeze';
 import { resumePid, suspendPid } from './native/freeze';
@@ -37,6 +37,7 @@ import { ScreenScraper } from './screenscraper';
 import { RetroHashes } from './retroHash';
 import { RetroArtStore } from './retroArt';
 import { BoxArt } from './boxArt';
+import { Reading } from './reading';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
 import { DiscordView } from './discordView';
@@ -51,7 +52,7 @@ import { RetroLauncher, tasklistAlive } from './retroLaunch';
 import { displayTitle, retroArtUrl, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Game, GameState, LibraryPayload, SavedLibrary } from '../shared/types';
+import type { Game, GameState, LibraryPayload, OwnedResult, SavedLibrary } from '../shared/types';
 import { createHash } from 'node:crypto';
 import { RetroAchievements } from './retroAchievements';
 import { readRaCredentials, raUsernameMask, saveRaCredentials, readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
@@ -63,6 +64,7 @@ import { calculateStatistics } from './statistics';
 import type { StatGame, StatisticsReport } from '../shared/statistics';
 import { SteamFriends, SteamNews, newsGames } from './social';
 import type { FriendsResult, NewsResult } from '../shared/social';
+import { OwnedGames } from './ownedGames';
 import { readSteamKey } from './steamKey';
 import { GameDetails, iconPath, stats } from './details';
 import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget, type Unlock } from './achievements';
@@ -235,6 +237,8 @@ const demoStores = (): Game[] => [
   {id:'epic:Orbit', source:'epic', store:'epic', appId:0, name:'Órbita Perdida', installed:true,sizeBytes:0,playtimeMin:0,lastPlayed:0},
   {id:'gog:123', source:'gog', store:'gog', appId:0, name:'Jardim de Aço', installed:true,sizeBytes:0,playtimeMin:0,lastPlayed:0},
 ];
+const demoOwned = (): Game[] => ['Vale Esquecido', 'Neon Drift', 'Castelo de Areia', 'Última Fronteira'].map((name, i) => ({
+  id: 'steam:' + (900001 + i), source: 'steam', store: 'steam', appId: 900001 + i, name, installed: false, sizeBytes: 0, playtimeMin: i * 90, lastPlayed: 0 }));
 const storeVisible = (store:Installation['store']) => store==='epic'?catalog.settings.epicLibrary:catalog.settings.gogLibrary;
 function previewLibrary(){
   if(!simulated)return;
@@ -323,10 +327,11 @@ async function scanLibrary(): Promise<LibraryPayload> {
     }
     if (scan.partial) scan.games.push(...previous.values());
     const library = {
-      steamId64, games: scan.games,
+      // O andamento do download muda a cada leitura e não vai para o catálogo.
+      steamId64, games: scan.games.map(({ download: _, ...g }) => g),
       profile: scan.profileName ? { steamId64: steamId64 ?? undefined, name: scan.profileName, hasAvatar: !!avatarPath } : saved.profile,
     };
-    const result: LibraryPayload = { ...library, steamFound: true, hasHistory: scan.hasHistory, runningAppId };
+    const result: LibraryPayload = { ...library, games: scan.games, steamFound: true, hasHistory: scan.hasHistory, runningAppId };
     if (!snapshot.readOnly && (steamId64 || !cached.steamId64) && JSON.stringify(library) !== JSON.stringify(snapshot.library)) {
       try {
         await catalog.saveLibrary(library);
@@ -523,6 +528,8 @@ function createWindow() {
     backgroundColor: '#07090d',
     show: false,
     autoHideMenuBar: true,
+    // Instalado, o ícone vem do próprio executável.
+    icon: app.isPackaged ? undefined : path.join(__dirname, '../../build/icon.ico'),
     title: 'Launcher',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
@@ -1000,6 +1007,36 @@ async function start() {
   handle('boxart:cancel', () => boxArt.cancel());
   handle('boxart:options', (_, id, kind, query) => boxArt.options(id, kind, query));
   handle('boxart:pick', async (_, id, kind, token) => { await boxArt.pick(id, kind, token); return retro.state(); });
+  handle('boxart:complete', async (_, id) => {
+    if (catalog.snapshot().readOnly) throw new Error('Catálogo em somente leitura.');
+    return { saved: await boxArt.complete(id), state: retro.state() };
+  });
+  // Revistas, guias e manuais (v1.4). Sem rede nos testes: READING_FIXTURE responde no lugar do Internet Archive.
+  const reading = new Reading(path.join(app.getPath('userData'), 'reading'), {
+    catalog, playing: () => !!session || !!externalRunning || !!runningRetro?.runningId,
+    changed: () => win?.webContents.send('retro:changed'), trash: dir => shell.trashItem(dir),
+    fetch: async (url, init) => {
+      if (!isolated) return net.fetch(url, init);
+      const sample = process.env.READING_FIXTURE;
+      if (!sample) throw new Error('Rede desligada nos testes.');
+      const fixture = JSON.parse(await fs.readFile(sample, 'utf8')) as { search: unknown; metadata: Record<string, unknown>; page: string };
+      const { pathname } = new URL(url);
+      if (pathname === '/advancedsearch.php') return Response.json(fixture.search);
+      if (pathname.startsWith('/metadata/')) return Response.json(fixture.metadata[pathname.slice(10)] ?? {});
+      const n = Number(/\/page\/n(\d+)_/.exec(pathname)?.[1]);
+      // Um byte depois do fim da imagem basta para diferenciar as páginas.
+      return new Response(Buffer.concat([Buffer.from(fixture.page, 'base64'), Buffer.from([n])]));
+    },
+  });
+  const readingWrite = () => { if (safeMode || catalog.snapshot().readOnly) throw new Error('Catálogo em somente leitura.'); };
+  handle('reading:list', () => reading.list());
+  handle('reading:status', () => reading.status());
+  handle('reading:search', (_, kind, query, page, portuguese) => reading.search(kind, query, page, portuguese));
+  handle('reading:manuals', (_, id, query) => reading.manuals(id, query));
+  handle('reading:start', (_, token) => { readingWrite(); return reading.start(token); });
+  handle('reading:cancel', () => reading.cancel());
+  handle('reading:page', (_, id, page) => { readingWrite(); return reading.page(id, page); });
+  handle('reading:remove', (_, id) => { readingWrite(); return reading.remove(id); });
   const scraperFixture = !!captureDir && process.env.CAPTURE_REAL !== '1' && process.env.CAPTURE_SS === '1';
   const scraper = new ScreenScraper(path.join(app.getPath('userData'), 'screenscraper'), {
     catalog, art, hashes, changed: () => win?.webContents.send('retro:changed'),
@@ -1130,7 +1167,7 @@ async function start() {
   app.once('will-quit', () => { watcher.stop(); popup.dispose(); });
   protocol.handle('gameimg', async (req) => {
     if (pcFixture) return capturePerformanceImage(new URL(req.url));
-    const localArt = await ra.serve(new URL(req.url)) ?? await trophies.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await boxArt.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url));
+    const localArt = await ra.serve(new URL(req.url)) ?? await trophies.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await boxArt.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url)) ?? await reading.serve(new URL(req.url));
     if (localArt) return localArt;
     const url = new URL(req.url);
     if (safeMode && (url.hostname === 'sound' || url.hostname === 'model')) return new Response(null, { status: 404 });
@@ -1412,6 +1449,7 @@ async function start() {
     if (!win || captureDir) throw new Error('Indisponível.');
     return avatars.import(win);
   });
+  handle('avatar:create', (_, bytes) => avatars.create(bytes));
   handle('avatar:save', (_, avatar) => catalog.saveAvatar(avatar));
   const news = new SteamNews();
   const socialDemo=!!captureDir && process.env.CAPTURE_SOCIAL==='1';
@@ -1738,6 +1776,47 @@ async function start() {
     if (externalRunning || externalPending) throw new Error('Já existe um jogo em execução ou iniciando.');
     if (simulated || typeof appId !== 'number' || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
     await launch(appId);
+  });
+  // v1.4: jogos da conta que não estão no PC e instalação pela Steam.
+  const owned = new OwnedGames(path.join(app.getPath('userData'), 'owned.json'));
+  handle('steam:owned', async (_, force): Promise<OwnedResult> => {
+    if (simulated) return { status: 'ok', games: demoOwned() };
+    await refreshing;
+    const player = steamId64;
+    if (!player) return { status: 'no-player', games: [] };
+    const result = await owned.read(player, await readSteamKey(catalog).catch(() => null), force === true);
+    return player === steamId64 ? result : { status: 'unavailable', games: [] };
+  });
+  let installTimer: NodeJS.Timeout | undefined;
+  /** Relê os manifestos enquanto houver download, para mostrar o andamento e o fim. */
+  function followInstall() {
+    clearInterval(installTimer);
+    let idle = 0;
+    installTimer = setInterval(async () => {
+      if (!win || win.isDestroyed()) { clearInterval(installTimer); return; }
+      const updated = await refreshLibrary().catch(() => null);
+      if (!updated) return;
+      win.webContents.send('library:updated', updated);
+      // Sem nada baixando por 5 minutos (instalação cancelada ou concluída), para de olhar.
+      idle = updated.games.some(g => g.download !== undefined) ? 0 : idle + 1;
+      if (idle >= 20) clearInterval(installTimer);
+    }, 15_000);
+    installTimer.unref();
+  }
+  handle('steam:install', async (_e, appId: unknown) => {
+    if (captureDir || typeof appId !== 'number' || !Number.isInteger(appId) ||
+        !owned.has(appId) && !catalog.snapshot().library?.games.some(g => g.appId === appId && !g.installed)) throw new Error('Jogo inválido.');
+    const before = new Set(topWindows(steamPids()).map(w => String(w.hwnd)));
+    await shell.openExternal('steam://install/' + appId);
+    followInstall();
+    // A janela de confirmação é da Steam e pode nascer atrás do launcher em tela cheia.
+    let tries = 0;
+    const front = setInterval(() => {
+      const found = topWindows(steamPids()).find(w => w.title.trim() && !passiveWindow(w) && !before.has(String(w.hwnd)));
+      if (found) frontWindow(found.hwnd);
+      if (found || ++tries > 60) clearInterval(front);
+    }, 500);
+    front.unref();
   });
   handle('steam:open', async (_e, appId: number) => {
     if (simulated || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');

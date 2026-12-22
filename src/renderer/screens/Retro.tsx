@@ -19,10 +19,12 @@ import { glyphText, hoverFocus } from '../components/ui';
 import { size as formatSize } from '../lib/format';
 import { onAction } from '../lib/input';
 import { groupVersions } from '../../shared/retroVersions';
-import { loadMuseum, museumData, museumHost, perfLevel, preloadModels, refreshBoxes } from '../lib/museum';
+import { loadMuseum, museumData, museumHost, rackItems, readingPage, perfLevel, preloadModels, refreshBoxes } from '../lib/museum';
 import { enterScreen, focusByKey } from '../lib/nav';
-import { ArtFinder } from '../components/ArtFinder';
-import { FOUND_KINDS } from '../../shared/boxArt';
+import { BoxStudio } from '../components/BoxStudio';
+import { ReadingRoom } from '../components/ReadingRoom';
+import { ImageReader } from '../components/RetroMedia';
+import type { ReadingItem } from '../../shared/reading';
 import { RetroPicker } from './RetroPicker';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
 import { onSettings, useSettings } from '../lib/settings';
@@ -86,21 +88,35 @@ function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => vo
 }
 
 /** O que o Museu diz que está selecionado (hooks.onSelect → current()). */
-type Selection = { game?: { id: string }; row?: { id: string; name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
+type Selection = { lib?: { title: string }; stack?: { series: string; n: number }; game?: { id: string }; row?: { id: string; name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
 
 function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (view: RetroView) => void }) {
   const { fluidity, reduceMotion } = useSettings();
   const [mode, setMode] = useState<'picker' | 'loading' | 'museum' | 'grid'>(window.api.safeMode ? 'grid' : 'picker');
   const [museum, setMuseum] = useState(false);
+  const opened = useRef(false);
+  useEffect(() => { opened.current = museum; }, [museum]);
   const [finder, setFinder] = useState<string | null>(null);
+  // Revistas e guias baixados: a sala de leitura e as estantes ao lado do Museu.
+  const [room, setRoom] = useState<'magazine' | 'guide' | null>(null);
+  const [reading, setReading] = useState<ReadingItem | null>(null);
+  const library = useRef<ReadingItem[]>([]);
+  const loadReading = async () => {
+    library.current = await window.api.readingList().catch(() => []);
+    if (window.Museum?.isActive?.()) window.Museum.setLibrary(rackItems(library.current));
+  };
+  useEffect(() => window.api.onRetroChanged(() => void loadReading()), []);
   const openMuseum = () => { sfx.accept(); setMode('loading'); setMuseum(true); };
   const leaveMuseum = () => { sfx.back(); setMuseum(false); setMode('picker'); };
   // Passo de captura e teste "museum": abre a estante sem passar pelo botão.
   useEffect(() => {
-    const on = () => { setMode('loading'); setMuseum(true); (window as unknown as { __museumOn?: boolean }).__museumOn = false; };
+    // Pedido repetido com a estante já aberta não volta para 'Abrindo'.
+    const on = () => { if (!opened.current) setMode('loading'); opened.current = true; setMuseum(true); setSheet(null); setPage(null); setFinder(null); setRoom(null); setReading(null); (window as unknown as { __museumOn?: boolean }).__museumOn = false; };
     if ((window as unknown as { __museumOn?: boolean }).__museumOn) on();
     window.addEventListener('open-museum', on);
-    return () => window.removeEventListener('open-museum', on);
+    const off = () => { setMuseum(false); setMode('picker'); setSheet(null); setPage(null); setFinder(null); setRoom(null); setReading(null); };
+    window.addEventListener('open-picker', off);
+    return () => { window.removeEventListener('open-museum', on); window.removeEventListener('open-picker', off); };
   }, []);
   const [consoleSound] = useState(() => new ConsoleSound());
   useLayoutEffect(() => {
@@ -110,6 +126,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
   const [sel, setSel] = useState<Selection>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
+  const busy = !!(sheet || page || finder || room || reading);
   const focusRef = useRef<HTMLDivElement>(null);
   const light = useRef(0); // índice em Museum.lights() (o Museu não informa a iluminação atual)
   // Jogos com o título já resolvido (meta.title editado na página vence o nome do arquivo):
@@ -159,6 +176,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
       if (ok) {
         const shown = [...new Set(latest.current.selectedGames.filter(g => !g.hidden).map(g => g.system))];
         const failed = await preloadModels(latest.current.models, shown);
+        await loadReading();
         if (!alive) return;
         if (failed.length) toast(`Não consegui abrir ${failed.length === 1 ? 'um modelo 3D' : failed.length + ' modelos 3D'}; usando o console padrão.`, 'warn');
       }
@@ -183,6 +201,8 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
           box.manual = !!info;
           return info?.kind === 'pages' ? manualPages(box.id, info) : [];
         },
+        libCover: async (d: { id: string }) => { const item = library.current.find(i => i.id === d.id); return item && readingPage(item, 0); },
+        libBack: async (d: { id: string }) => { const item = library.current.find(i => i.id === d.id); return item && readingPage(item, item.pages - 1); },
         okWord: () => glyphText('accept'),
         onSound: (n: string) => {
           if (n === 'caseOpen') sfx.tab();
@@ -195,7 +215,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
         },
       };
       if (reduceMotion) M.skipFill?.();
-      M.open(museumData(latest.current.selectedGames, latest.current.data), hooks);
+      M.open(museumData(latest.current.selectedGames, latest.current.data, library.current), hooks);
       if (reduceMotion) M.skipFill?.();
       setMode('museum');
     });
@@ -211,10 +231,10 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
 
   // A página pausa o Museu sem desmontar o canvas nem trocar a caixa selecionada.
   useLayoutEffect(() => {
-    if (!page || mode !== 'museum') return;
+    if (!page && !reading && !room && !finder || mode !== 'museum') return;
     window.Museum?.setPaused(true, 'page');
     return () => window.Museum?.setPaused(false, 'page');
-  }, [page, mode]);
+  }, [page, reading, room, finder, mode]);
 
   // Jogo aberto: o Museu pausa (GPU livre para o emulador) e volta ao fechar.
   useEffect(() => { window.Museum?.setPaused?.(run?.phase === 'running' || run?.phase === 'launching', 'launcher-play'); }, [run?.phase, mode]);
@@ -226,10 +246,10 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
   // ---- entrada ----
   useLayoutEffect(() => onAction(a => {
     // Fora da estante (grade, botão do filtro) B sai do filtro; na estante, o Museu devolve a caixa antes.
-    if (a === 'back' && !sheet && !page && !finder && mode === 'grid' && museum) { leaveMuseum(); return true; }
-    if (!recent && a === 'back' && !sheet && !page && !finder && mode === 'picker') return focusByKey('mode-retro');
-    if (recent && a === 'back' && !sheet && !page && !finder && (mode !== 'museum' || document.activeElement !== focusRef.current)) { clearRecent(); return true; }
-    if (mode !== 'museum' || sheet || page || document.activeElement !== focusRef.current) return false;
+    if (a === 'back' && !busy && mode === 'grid' && museum) { leaveMuseum(); return true; }
+    if (!recent && a === 'back' && !busy && mode === 'picker') return focusByKey('mode-retro');
+    if (recent && a === 'back' && !busy && (mode !== 'museum' || document.activeElement !== focusRef.current)) { clearRecent(); return true; }
+    if (mode !== 'museum' || busy || document.activeElement !== focusRef.current) return false;
     const M = window.Museum;
     switch (a) {
       case 'up': M.move(0, -1); sfx.move(); return true;
@@ -239,10 +259,17 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
       case 'accept': {
         const r = M.activate();
         sfx.accept();
+        if (r?.sealedLib) { M.unwrapHeld?.(); return true; }
+        if (r?.lib) setReading(library.current.find(i => i.id === r.lib.id) ?? null);
+        if (r?.find) setRoom(r.find);
         if (r?.inHand) openSheet();
         return true;
       }
-      case 'x': openSheet(); return true;
+      case 'x': {
+        const now = M.current();
+        if (now?.lib || now?.stack) { sfx.accept(); setRoom((now.lib ?? now.stack?.d)?.kind === 'guide' ? 'guide' : 'magazine'); } else openSheet();
+        return true;
+      }
       case 'y': {
         if (M.isHoldingCase?.()) {
           // O fluxo do launcher abre a caixa e o manual mesmo na primeira vez em que ela é pega.
@@ -261,7 +288,7 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
         return true;
     }
     return false;
-  }), [mode, museum, sheet, page, finder, recent, clearRecent]);
+  }), [mode, museum, sheet, page, finder, room, reading, recent, clearRecent]);
 
   // Analógico direito gira a caixa/console na mão (a Gamepad API não passa pelo input.ts para os eixos 2/3).
   useEffect(() => {
@@ -306,19 +333,23 @@ function Shelf({ state, toast, run, onShelf, recent, clearRecent }: { recent?: s
       {mode === 'museum' && <>
         <div ref={focusRef} className="shelf-focus" data-nav data-nav-key="shelf" tabIndex={-1} aria-label="Estante" />
         <div className="shelf-bar" aria-live="polite">
-          {g ? (g.missing ? <><strong>{displayTitle(state.data, g)}</strong><span>Arquivo indisponível agora</span></> : null) : sel?.wide ? <><strong>{sel.wide.label}</strong><span>{sel.wide.sub}</span></>
+          {g ? (g.missing ? <><strong>{displayTitle(state.data, g)}</strong><span>Arquivo indisponível agora</span></> : null) : sel?.stack ? <><strong>{sel.stack.series}</strong><span>{sel.stack.n} edições</span></> : sel?.lib ? <><strong>{sel.lib.title}</strong><span>A pega e abre · X abre a coleção</span></> : sel?.wide ? <><strong>{sel.wide.label}</strong><span>{sel.wide.sub}</span></>
             : sel?.row ? <><strong>{sel.row.name}</strong><span>{sel.row.games?.length ?? 0} jogos</span></> : null}
         </div>
       </>}
       {mode === 'picker' && <RetroPicker games={shownGames} data={state.data} open={openSheet} favorite={favorite}
-        details={id => { if (byId.has(id)) setPage(id); }} museum={openMuseum} active={!sheet && !page && !finder && !launching} consoleSound={consoleSound} />}
+        details={id => { if (byId.has(id)) setPage(id); }} museum={openMuseum} reading={() => { sfx.accept(); setRoom('magazine'); }} active={!busy && !launching} consoleSound={consoleSound} />}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
       {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} consoleSound={consoleSound} />}
       {sheet && byId.get(sheet) && <Modal initial="sheet-play" close={closeSheet}>
         <Summary game={byId.get(sheet)!} state={state} toast={toast} close={closeSheet} art={() => { setFinder(sheet); setSheet(null); }}
           details={() => { setPage(sheet); setSheet(null); }} />
       </Modal>}
-      {finder && byId.get(finder) && <ArtFinder game={byId.get(finder)!} kinds={[...FOUND_KINDS]} close={closeFinder} />}
+      {finder && byId.get(finder) && <BoxStudio game={byId.get(finder)!} state={state} close={closeFinder} />}
+      {room && <ReadingRoom start={room} read={setReading} close={() => { setRoom(null); void loadReading(); requestAnimationFrame(() => focusByKey(mode === 'museum' ? 'shelf' : 'rp-reading', false)); }} />}
+      {reading && <ImageReader key={reading.id} start={reading.page} pages={Array.from({ length: reading.pages }, (_, i) => readingPage(reading, i))}
+        onPage={n => void window.api.readingPage(reading.id, n).catch(() => {})}
+        close={() => { setReading(null); void loadReading(); requestAnimationFrame(() => focusByKey(room ? 'read-' + reading.id : 'shelf', false)); }} />}
       {detailed && <RetroGamePage key={detailed.id} game={detailed} state={state} close={closePage}
         summary={<Summary game={detailed} state={state} toast={toast} close={closePage} />} />}
       {launching && <div className="launch-overlay retro-launch" data-nav-layer>
@@ -395,7 +426,7 @@ function Summary({ game, state, toast, close, details, art }: {
       <footer className="sheet-actions">
         <button {...nav('sheet-play')} className="folder-primary" disabled={busy || game.missing || (!port && !chosen)} onClick={() => launch()}>Jogar</button>
         {details && <button {...nav('sheet-details')} onClick={details}>Mais detalhes</button>}
-        {art && <button {...nav('sheet-art')} disabled={busy || catalogReadOnly} onClick={art}>Trocar capa e artes</button>}
+        {art && <button {...nav('sheet-art')} disabled={busy || catalogReadOnly} onClick={art}>Montar a caixa</button>}
         {!port && others.map(e => <button key={e.id} {...nav('sheet-with-' + e.id)} disabled={busy || game.missing} onClick={() => launch(e.id)}>Abrir com {e.name}</button>)}
         <button {...nav('sheet-fav')} disabled={busy || catalogReadOnly} aria-pressed={!!play?.favorite}
           onClick={() => act(() => window.api.retroFavorite(game.id, !play?.favorite))}>{play?.favorite ? '★ Favorito' : '☆ Favoritar'}</button>

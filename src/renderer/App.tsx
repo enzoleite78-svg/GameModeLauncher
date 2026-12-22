@@ -1,3 +1,5 @@
+import { HomeShowcase } from './screens/HomeShowcase';
+import { showMode } from './lib/appearance';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Artwork } from '../shared/artwork';
 import { defaults, organize, orderedGames, type Organization } from '../shared/organization';
@@ -5,7 +7,7 @@ import { Organizer } from './lib/organization';
 import { emptyCollections, resolveFolders, type Collections } from '../shared/collections';
 import { FolderList, Folders } from './components/Folders';
 import { defaultSections, type HomeSection } from '../shared/preferences';
-import type { Avatar, Game, GameState, LibraryPayload, RetroRun } from '../shared/types';
+import type { Avatar, Game, GameState, LibraryPayload, OwnedResult, RetroRun } from '../shared/types';
 import { NewsPanel } from './components/SocialPanels';
 import { Header, type Mode, type Tab } from './components/Header';
 import { Storage } from './screens/Storage';
@@ -158,6 +160,16 @@ export function App() {
     const decorated = (lib?.games ?? []).map(g => g.source==='steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
     return organize(decorated, organization);
   }, [lib?.games, organization.titles, organization.hidden, artwork]);
+  // v1.4: jogos da conta que não estão neste PC. Só a Biblioteca os mostra; o resto do launcher segue com os instalados.
+  const [owned, setOwned] = useState<OwnedResult>();
+  const loadOwned = useCallback((force = false) => window.api.ownedGames(force).then(setOwned, () => setOwned({ status: 'unavailable', games: [] })), []);
+  const missing = useMemo(() => {
+    const here = new Set(all.map(g => g.appId));
+    const list = (owned?.games ?? []).filter(g => !here.has(g.appId)).map(g => artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
+    return organize(list, organization);
+  }, [owned, all, organization.titles, organization.hidden, artwork]);
+  const inLibrary = route.name === 'library' && mode === 'pc';
+  useEffect(() => { if (inLibrary) void loadOwned(); }, [inLibrary, lib?.steamId64]);
   const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
   const sequence = useMemo(() => series && orderedGames(series, games), [series, games]);
   const pending = useRef(false);
@@ -299,7 +311,7 @@ export function App() {
     st.current = { ...st.current, mode: m };
     sfx.mode();
     setModeState(m);
-    document.documentElement.dataset.mode = m;
+    showMode(m);
     if (m === 'pc') setStack([{ name: 'home' }]);
     else setRetroView('shelf');
   }, []);
@@ -337,6 +349,13 @@ export function App() {
 
   const play = useCallback(
     (g: Game) => {
+      if (!g.installed && g.source === 'steam') {
+        if (g.download !== undefined) { void api.openInSteam(g.appId); return; }
+        sfx.accept();
+        void api.installGame(g.appId).then(() => toast('Confirme a instalação na janela da Steam.', 'info'),
+          () => toast('Não foi possível pedir a instalação à Steam.', 'warn'));
+        return;
+      }
       if (runningId === (g.source==='steam'?g.appId:g.id)) {
         // O jogo já está rodando: o botão volta para ele.
         void api.launch(g.source==='steam'?g.appId:g.id).catch(() => toast('Não encontrei a janela do jogo.', 'warn'));
@@ -662,7 +681,7 @@ export function App() {
     </div>
   );
 
-  const current = route.name === 'game' ? all.find((g) => g.id === route.id) : null;
+  const current = route.name === 'game' ? all.find((g) => g.id === route.id) ?? missing.all.find(g => g.id === route.id) : null;
   const tab: Tab | null = mode !== 'pc' || route.name === 'game' ? null : route.name === 'home' ? 'home' : route.name === 'details' ? 'details' : route.name === 'discord' ? 'discord' : 'library';
 
   let screen;
@@ -688,6 +707,8 @@ export function App() {
   } else if (route.name === 'library' || folder || series) {
     screen = <Library key={series?.id ?? folder?.id ?? 'library'} games={sequence ?? folder?.games ?? games} folder={folder}
       series={series} openSeries={id => setStack(s => [...s, { name: 'series', id }])}
+      owned={folder || series ? undefined : { status: owned?.status, games: missing.visible, reload: () => loadOwned(true) }}
+      onSettings={() => { settingsCategory('contas'); setPanel('settings'); }}
       back={goBack} showFolders={() => setStack(s => [...s, { name: 'folders' }])}
       runningId={runningId} onOpen={openGame} />;
     hints = [
@@ -713,6 +734,10 @@ export function App() {
       ['accept', 'Selecionar'],
       ['back', 'Voltar'],
     ];
+  } else if (settings.pcLayout === 'vitrine') {
+    screen = <HomeShowcase key="home" games={games} folders={folders.filter(f => data.pinned.includes(f.id))} runningId={runningId}
+      busy={!!launching || quick || !!steamAttention} onOpen={openGame} onPlay={play} />;
+    hints = [['accept', 'Abrir'], ['x', 'Jogar'], ['y', 'Favorito'], ['lb', 'Filtros'], ['select', 'PC / Retrô']];
   } else {
     screen = (
       <Home motion={motion} launching={!!launching}
@@ -748,6 +773,14 @@ export function App() {
         running={runningGame}
         onMode={setMode}
         onTab={setTab}
+        retroView={retroView === 'setup' ? 'setup' : shelfOn === 'museum' ? 'museum' : 'picker'}
+        onRetroView={view => {
+          setRetroView(view === 'setup' ? 'setup' : 'shelf');
+          // A tela do Retrô monta antes de receber o destino.
+          if (view !== 'setup') setTimeout(() => window.dispatchEvent(new Event(view === 'museum' ? 'open-museum' : 'open-picker')), 50);
+        }}
+        onStatistics={() => setStatsOpen(true)}
+        onMenu={() => setQuick(true)}
       />
       <main className="stage">
         <Organizer.Provider value={{ data: organization, visible: games, hidden, save: saveOrganization }}>

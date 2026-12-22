@@ -13,10 +13,13 @@ export function Modal({ children, close, initial }: { children: ReactNode; close
     return () => dialog.close();
   }, []);
   useLayoutEffect(() => { focusByKey(initial, false); }, [initial]);
+  // Registrado uma vez: refazer a cada desenho passaria este diálogo à frente de outro aberto por cima dele.
+  const latest = useRef(close);
+  latest.current = close;
   useLayoutEffect(() => onAction(action => {
-    if (action === 'back') close();
+    if (action === 'back') latest.current();
     return ['back', 'lb', 'rb', 'select', 'y', 'x', 'start'].includes(action);
-  }), [close]);
+  }), []);
   return <dialog ref={ref} data-nav-layer className="folder-dialog" aria-labelledby="folder-title"
     onCancel={e => { e.preventDefault(); close(); }}>{children}</dialog>;
 }

@@ -7,6 +7,7 @@ import { captureFile } from '../shared/settings';
 import type { BackupReview, BackupSummary } from '../shared/backup';
 import { validateCatalog, type Catalog, type CatalogStore } from './catalog';
 import { imageKind, AVATAR_LIMIT } from './avatar';
+import { validAvatar } from '../shared/avatars';
 import { soundKind, SOUND_LIMIT } from './soundPacks';
 import { inspectManual, MANUAL_LIMIT, MAX_PAGES, PAGE_LIMIT } from './retroManual';
 import { IMAGE_LIMIT, imageInfo, readLimited } from './retroArt';
@@ -118,7 +119,7 @@ async function verify(root:string):Promise<Checked>{
   if(!isDeepStrictEqual(catalog,portable(catalog))||
      catalog.fullscreen!==undefined&&typeof catalog.fullscreen!=='boolean'||
      catalog.onboardingDone!==undefined&&typeof catalog.onboardingDone!=='boolean'||
-     catalog.avatar!==undefined&&!['steam','planet','bolt','custom'].includes(catalog.avatar))
+     catalog.avatar!==undefined&&!validAvatar(catalog.avatar))
     throw new Error('O catálogo contém dados não portáteis ou inválidos.');
   const {images,sounds}=declared(catalog);
   const seen=new Set<string>(), manuals=new Map<string,{pages:number; book:boolean; bytes:number}>();

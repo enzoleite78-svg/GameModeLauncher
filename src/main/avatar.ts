@@ -43,6 +43,12 @@ export class AvatarStore {
     return this.save(bytes);
   }
 
+  /** PNG desenhado pelo criador de avatares. */
+  async create(bytes: unknown) {
+    if (!(bytes instanceof Uint8Array) || imageKind(bytes) !== 'png') throw new Error('Use uma imagem PNG.');
+    return this.save(Buffer.from(bytes));
+  }
+
   async save(bytes: Buffer) {
     if (bytes.length > AVATAR_LIMIT) throw new Error('A imagem passa de 8 MB.');
     const kind = imageKind(bytes);

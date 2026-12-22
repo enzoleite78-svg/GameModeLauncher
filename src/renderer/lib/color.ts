@@ -3,7 +3,7 @@
 const cache = new Map<string, string>();
 const listeners = new Map<string, Set<(c: string) => void>>();
 
-export const DEFAULT_GLOW = 'hsl(190 95% 60%)';
+export const DEFAULT_GLOW = 'var(--glow-default)';
 
 export function invalidateColor(key: string) {
   cache.delete(key);
