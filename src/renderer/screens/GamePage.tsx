@@ -3,6 +3,7 @@ import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Artwork } from '../../shared/artwork';
 import { PersonalPanel } from '../components/PersonalPanel';
 import { GameControlPanel } from '../components/GameControls';
+import { EditLocalGame } from '../components/AddGame';
 import { ArtPicker } from '../components/ArtPicker';
 import type { Game } from '../../shared/types';
 import { useOrganization } from '../lib/organization';
@@ -13,7 +14,7 @@ import { Trailer } from '../components/Trailer';
 import { Gallery } from '../components/Gallery';
 import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
 import { DEFAULT_GLOW, extractColor, getColor, invalidateColor } from '../lib/color';
-import { img, lastPlayed, playtime, size } from '../lib/format';
+import { hasArt, img, lastPlayed, playtime, size } from '../lib/format';
 import { enterScreen } from '../lib/nav';
 import { catalogReadOnly, PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
 import { ModButtons } from '../components/BackupControls';
@@ -27,18 +28,21 @@ export function GamePage({
   onArtwork,
   onSteam,
   onToast,
+  onRemoved,
 }: {
+  onRemoved: () => void;
   game: Game;
   runningId: number | string;
   onPlay: (g: Game) => void;
   onSettings: () => void;
   onArtwork: (art: Artwork) => void;
   onSteam: (g: Game) => void;
-  onToast: (t: string) => void;
+  onToast: (t: string, tone?: 'info' | 'ok' | 'warn') => void;
 }) {
   const user = useUserData();
   const [picking, setPicking] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [local, setLocal] = useState(false);
   const { data } = useOrganization();
   const [choosing, setChoosing] = useState(false);
   const fav = user.favorites.includes(game.id);
@@ -59,6 +63,7 @@ export function GamePage({
         if (art.capsule !== game.artwork?.capsule) invalidateColor(game.id);
         onArtwork(art);
       }} />}
+      {local && <EditLocalGame game={game} close={() => setLocal(false)} removed={onRemoved} toast={onToast} />}
       {editing && <GameEditor game={game} close={() => setEditing(false)} />}
       {choosing && <Membership game={game} close={() => setChoosing(false)} />}
 
@@ -106,6 +111,8 @@ export function GamePage({
               onMouseEnter={hoverFocus} onClick={() => setChoosing(true)}>Coleções</button>
             <button className="btn-ghost" data-nav data-nav-group="gp-actions" disabled={catalogReadOnly} data-nav-key="game-organize"
               onClick={() => setEditing(true)} onMouseEnter={hoverFocus}>Organizar</button>
+            {game.source === 'local' && <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-local"
+              onClick={() => setLocal(true)} onMouseEnter={hoverFocus}>Editar jogo</button>}
             {steam&&<button
               className="btn-ghost"
               data-nav
@@ -136,7 +143,7 @@ export function GamePage({
 
         {steam && !isRunning && <Trailer game={game} />}
         <div className="gp-cover">
-          {!steam ? <div className="gp-store-cover"><span>{storeNames[game.source]}</span><strong>{game.name}</strong></div> : <img
+          {!hasArt(game) ? <div className="gp-store-cover"><span>{storeNames[game.source]}</span><strong>{game.name}</strong></div> : <img
             key={img(game, 'capsule')}
             src={img(game, 'capsule')}
             crossOrigin="anonymous"

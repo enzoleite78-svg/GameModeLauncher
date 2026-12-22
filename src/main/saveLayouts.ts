@@ -137,7 +137,7 @@ export function qtEscape(value: string) {
 }
 export const qtUnescape = (raw: string) => raw.replace(/^"(.*)"$/, '$1')
   .replace(/\\(?:x([0-9a-f]{1,4})|(.))/gi, (_, hex, char) => hex ? String.fromCharCode(parseInt(hex, 16)) : char);
-const unquote = (raw: string) => raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
+export const unquote = (raw: string) => raw.trim().replace(/^"(.*)"$/, '$1').replace(/^'(.*)'$/, '$1');
 
 /** O emulador pode regravar o mesmo caminho de outro jeito (barras, aspas, relativo). */
 export function sameValue(config: string, a: string | null, b: string | null) {

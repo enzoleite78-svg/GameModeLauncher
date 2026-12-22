@@ -592,6 +592,7 @@ img {
   font-weight: 700;
   font-size: 1.1rem;
 }
+.card-fallback:has(~ .card-badge) { padding-bottom: 3.2rem; }
 .card-fallback img {
   position: absolute;
   inset: 0 0 auto 0;
@@ -1895,6 +1896,19 @@ html[data-glass='high'] { --glass: rgba(255, 255, 255, .03); --glass-strong: rgb
 .rs-home-moves div { display: grid; gap: .15rem; min-width: 0; }
 .rs-home-moves small, .rs-home-changes li { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
 .rs-home-moves span { flex: none; }
+.rs-all, .add-list { display: grid; gap: .5rem; max-height: 42vh; overflow-y: auto; padding: .3rem; margin: .8rem 0; }
+.add-list { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; }
+.folder-dialog .add-list button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-dialog .rs-all button { display: flex; align-items: center; gap: .8rem; text-align: left; height: auto; min-height: 3.2rem; }
+.folder-dialog .rs-all button:disabled { opacity: .75; }
+.rs-all i { font-style: normal; font-size: 1.3rem; width: 1.4rem; text-align: center; }
+.rs-all span { margin-left: auto; color: var(--muted); font-size: .95rem; text-align: right; }
+.add-field { display: block; margin-top: 1rem; }
+.add-field > span { font-weight: 600; }
+.add-field .org-name { margin-top: .4rem; }
+.folder-dialog .add-note { font-size: 1rem; color: var(--muted); margin: .8rem 0; }
+.add-tools { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1rem; }
+.add-tools .danger { margin-right: 0; }
 .rs-home-progress { position: relative; height: 2.2rem; margin: .6rem 0; border-radius: .6rem; overflow: hidden; background: var(--glass-strong); }
 .rs-home-progress i { position: absolute; inset: 0; background: var(--accent); opacity: .55; transform-origin: left; transition: transform .2s linear; }
 .rs-home-progress span { position: relative; display: grid; place-items: center; height: 100%; font-weight: 600; }

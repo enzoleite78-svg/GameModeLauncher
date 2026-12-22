@@ -32,9 +32,14 @@ export function size(bytes: number) {
   return gb >= 1 ? `${gb.toFixed(1).replace('.', ',')} GB` : `${Math.round(bytes / 1024 ** 2)} MB`;
 }
 
-export function img(game: Pick<Game, 'appId' | 'artwork'> & Partial<Pick<Game,'source'>>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
-  // Lojas locais usam o título como fallback e não consultam o CDN da Steam.
-  if(game.source && game.source!=='steam')return 'gameimg://local/placeholder';
+/** Jogos de outras lojas mostram arte quando têm capa própria ou um igual na Steam. */
+export const hasArt = (game: Pick<Game, 'source' | 'cover' | 'artAppId'>) => game.source === 'steam' || !!game.cover || !!game.artAppId;
+
+export function img(game: Pick<Game, 'appId' | 'artwork'> & Partial<Pick<Game,'source' | 'cover' | 'artAppId'>>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
+  if(game.source && game.source!=='steam'){
+    if(game.cover && (kind==='capsule' || kind==='header' && !game.artAppId))return game.cover;
+    return game.artAppId ? `gameimg://steam/${game.artAppId}/${kind}` : 'gameimg://local/placeholder';
+  }
   const id = kind !== 'header' && game.artwork?.[kind];
   return `gameimg://steam/${game.appId}/${kind}${id ? '?art=' + id : ''}`;
 }

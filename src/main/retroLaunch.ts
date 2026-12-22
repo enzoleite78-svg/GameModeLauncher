@@ -11,7 +11,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
 import { statSafe } from './retro';
-import { findResume } from './retroResume';
+import { findResume, findRetroArchResume } from './retroResume';
+import fs from 'node:fs/promises';
 import { resolveShader } from './retroRuntime';
 import { RETROARCH_CORES, buildArgs, gameKey, validArgs, type Emulator, type RetroGame } from '../shared/retro';
 import type { RetroRun } from '../shared/types';
@@ -130,6 +131,14 @@ export class RetroLauncher {
     const game = gameKey(id) ? this.catalog.retro.games.find(g => g.id === id) : undefined;
     if (!game) throw new Error('Jogo não encontrado na biblioteca.');
     const emu = this.resolveEmulator(game);
+    if (emu?.preset === 'retroarch') {
+      const args = this.catalog.retro.profiles?.[game.id]?.args ?? emu.args;
+      // Quem já escolhe um estado ou outra configuração nos argumentos manda.
+      if (args.some(a => /^(?:-e|-S|-c|--entryslot|--savestate|--config|--appendconfig)(?:=|$)/.test(a))) return null;
+      const at = args.findIndex(a => a === '-L' || a === '--libretro'), core = at < 0 ? '' : args[at + 1] ?? '';
+      const name = RETROARCH_CORES[game.system];
+      return findRetroArchResume(game, emu.exe, core === '{core}' ? name ? name + '_libretro.dll' : null : core || null);
+    }
     return findResume(game, emu, this.catalog.retro.play[game.id]?.sessions ?? [],
       [this.catalog.retroSystem(game.system).states, emu && await this.hooks.statesDir?.(emu)]);
   }
@@ -140,12 +149,15 @@ export class RetroLauncher {
     try {
       const state = resume ? await this.resume(id) : null;
       if (resume && !state) throw new Error('O save state deste jogo não foi encontrado.');
-      await this.spawnGame(id, emulatorId, state?.args);
+      // A cópia nunca substitui um arquivo existente e some quando o jogo fecha.
+      if (state?.entry) await fs.copyFile(state.file, state.entry, fs.constants.COPYFILE_EXCL);
+      const clean = () => { if (state?.entry) void fs.rm(state.entry, { force: true }).catch(() => {}); };
+      try { await this.spawnGame(id, emulatorId, state?.args, clean); } catch (err) { clean(); throw err; }
     }
     finally { this.starting = false; }
   }
 
-  private async spawnGame(id: unknown, emulatorId: unknown, before: string[] = []) {
+  private async spawnGame(id: unknown, emulatorId: unknown, before: string[] = [], clean?: () => void) {
     const { game, exe, args: usual, cwd } = await this.command(id, emulatorId);
     const args = [...before, ...usual];
     this.hooks.state({ gameId: game.id, phase: 'launching' });
@@ -159,7 +171,9 @@ export class RetroLauncher {
       this.hooks.state({ gameId: game.id, phase: 'running' });
       this.hooks.running(game);
     });
+    child.once('error', () => clean?.());
     child.once('error', err => void this.finish(current, null, `Não foi possível abrir: ${(err as NodeJS.ErrnoException).code ?? err.message}`));
+    child.once('close', () => clean?.());
     child.once('exit', code => {
       const quick = Date.now() - start < 3000 && code !== 0;
       void this.finish(current, code, quick ? `O emulador fechou logo ao abrir (código ${code}).` : undefined);

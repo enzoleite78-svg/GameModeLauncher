@@ -163,13 +163,15 @@ export function App() {
   // v1.4: jogos da conta que não estão neste PC. Só a Biblioteca os mostra; o resto do launcher segue com os instalados.
   const [owned, setOwned] = useState<OwnedResult>();
   const loadOwned = useCallback((force = false) => window.api.ownedGames(force).then(setOwned, () => setOwned({ status: 'unavailable', games: [] })), []);
+  const [ownedStores, setOwnedStores] = useState<Game[]>([]);
   const missing = useMemo(() => {
-    const here = new Set(all.map(g => g.appId));
-    const list = (owned?.games ?? []).filter(g => !here.has(g.appId)).map(g => artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
+    const here = new Set(all.map(g => g.id));
+    const list = [...(owned?.games ?? []), ...ownedStores].filter(g => !here.has(g.id)).map(g => g.source === 'steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
     return organize(list, organization);
-  }, [owned, all, organization.titles, organization.hidden, artwork]);
+  }, [owned, ownedStores, all, organization.titles, organization.hidden, artwork]);
   const inLibrary = route.name === 'library' && mode === 'pc';
   useEffect(() => { if (inLibrary) void loadOwned(); }, [inLibrary, lib?.steamId64]);
+  useEffect(() => { if (inLibrary) void window.api.ownedStoreGames().then(setOwnedStores, () => {}); }, [inLibrary, lib]);
   const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
   const sequence = useMemo(() => series && orderedGames(series, games), [series, games]);
   const pending = useRef(false);
@@ -349,7 +351,14 @@ export function App() {
 
   const play = useCallback(
     (g: Game) => {
-      if (!g.installed && g.source === 'steam') {
+      if (!g.installed && g.source !== 'steam') {
+        const shop = g.source === 'epic' ? 'Epic Games' : 'GOG Galaxy';
+        sfx.accept();
+        void api.installStoreGame(g.id).then(() => toast(`Continue a instalação na janela da ${shop}.`, 'info'),
+          () => toast(`Não foi possível abrir a ${shop}.`, 'warn'));
+        return;
+      }
+      if (!g.installed) {
         if (g.download !== undefined) { void api.openInSteam(g.appId); return; }
         sfx.accept();
         void api.installGame(g.appId).then(() => toast('Confirme a instalação na janela da Steam.', 'info'),
@@ -711,7 +720,16 @@ export function App() {
       owned={folder || series ? undefined : { status: owned?.status, games: missing.visible, reload: () => loadOwned(true) }}
       onSettings={() => { settingsCategory('contas'); setPanel('settings'); }}
       back={goBack} showFolders={() => setStack(s => [...s, { name: 'folders' }])}
-      runningId={runningId} onOpen={openGame} />;
+      runningId={runningId} onOpen={openGame} onAdded={async id => {
+        // A leitura em curso pode ter começado antes do jogo novo.
+        for (let i = 0; i < 3; i++) {
+          const next = await api.refreshLibrary().catch(() => null);
+          if (!next?.games.some(g => g.id === id)) continue;
+          setLib(next);
+          setStack(s => s[s.length - 1].name === 'library' ? [...s, { name: 'game', id }] : s);
+          return;
+        }
+      }} toast={toast} />;
     hints = [
       ['accept', 'Abrir'],
       ['y', 'Buscar'],
@@ -729,6 +747,7 @@ export function App() {
         onSettings={() => setPanel('settings')}
         onSteam={(g) => void api.openInSteam(g.appId)}
         onToast={toast}
+        onRemoved={() => setStack(s => s.length > 1 ? s.slice(0, -1) : [{ name: 'library' }])}
       />
     );
     hints = [
@@ -835,7 +854,7 @@ export function App() {
           <div className="launch-card">
             <GameLogo game={launching} className="launch-logo" />
             <div className="spinner" />
-            <p>{launching.source === 'steam' ? 'Iniciando…' : 'Iniciando pela loja…'}</p>
+            <p>{launching.source === 'steam' || launching.source === 'local' ? 'Iniciando…' : 'Iniciando pela loja…'}</p>
           </div>
         </div>
       )}

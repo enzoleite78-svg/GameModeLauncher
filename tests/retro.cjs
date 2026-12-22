@@ -541,3 +541,38 @@ test('continuar: acha o estado pelo nome ou pela sessão, abre com o argumento d
   assert.equal((await findResume(gba, emu({ preset: 'mgba', exe: path.join(dir, 'mgba.exe') }), [], null, known)).args[0], '-t');
   assert.equal(await findResume(gba, emu({ preset: 'retroarch', exe: path.join(dir, 'retroarch.exe') }), [], null, known), null);
 });
+
+test('continuar no RetroArch: usa o estado mais novo do núcleo certo, sem tocar nos arquivos da pessoa', async t => {
+  const { findRetroArchResume, resumeView } = load('src/main/retroResume.ts', ['electron']);
+  const dir = tmp(t), exe = path.join(dir, 'RA', 'retroarch.exe'), cfg = path.join(dir, 'RA', 'retroarch.cfg');
+  const g = game({ id: 'r00000000000a', system: 'snes', path: path.join(dir, 'Roms', 'Aventura.sfc'), files: [] });
+  const core = 'snes9x_libretro.dll', find = (c = core) => findRetroArchResume(g, exe, c, path.join(dir, 'roam'));
+  const put = (name, at, folder = path.join('RA', 'states', 'Snes9x')) => { const f = path.join(dir, folder, name); write(f, 'estado'); fs.utimesSync(f, at, at); return f; };
+  assert.equal(await find(), null, 'sem configuração');
+  write(cfg, 'savestate_directory = ":\\states"\n');
+  put('Aventura.state1', 1000);
+  assert.equal(await find(), null, 'sem o nome do núcleo não dá para saber a pasta');
+  write(path.join(dir, 'RA', 'info', 'snes9x_libretro.info'), 'corename = "Snes9x"\n');
+  assert.deepEqual((await find()).args, ['-e', '1']);
+  put('Aventura.state', 2000);
+  const zero = await find();
+  assert.deepEqual(zero.args, ['-e', '0']);
+  assert.match(zero.entry, /Aventura\.state0\.entry$/);
+  put('Aventura 2.state3', 9000); put('Aventura.state5', 9000, path.join('RA', 'states', 'bsnes')); put('Aventura.state.png', 9000); put('Aventura.state7.entry', 9000);
+  assert.deepEqual((await find()).args, ['-e', '0'], 'outro jogo, outro núcleo e imagens ficam de fora');
+  const auto = put('Aventura.state.auto', 3000);
+  assert.equal((await find()).file, auto);
+  put('Aventura.state0.entry', 1);
+  assert.deepEqual((await find()).args, ['-e', '1'], 'não disputa um .entry que já existe');
+  write(auto + '.png', 'imagem');
+  assert.match((await resumeView(await find())).thumb, /^data:image\/png/);
+  write(cfg, 'cheevos_enable = "true"\ncheevos_hardcore_mode_enable = "true"\n');
+  assert.equal(await find(), null, 'hardcore não carrega estados');
+  write(cfg, 'savestates_in_content_dir = "true"\nsort_savestates_enable = "false"\n');
+  put('Aventura.state2', 5000, 'Roms');
+  assert.deepEqual((await find()).args, ['-e', '2']);
+  write(cfg, 'sort_savestates_by_content_enable = "true"\nsort_savestates_enable = "true"\n');
+  put('Aventura.state4', 5000, path.join('RA', 'states', 'Roms', 'Snes9x'));
+  assert.deepEqual((await find()).args, ['-e', '4']);
+  assert.equal(await find(null), null);
+});

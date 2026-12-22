@@ -4,10 +4,17 @@ import { execFile, spawn } from 'node:child_process';
 import { system32 } from './native/dll';
 import { windowsText } from './native/windowsText';
 import { noLinks } from './realPath';
+import { epicItems } from './ownedStores';
 import { epicId, gogId } from '../shared/stores';
 import type { Game } from '../shared/types';
 
-export type Installation = { store:'epic'|'gog'; key:string; name:string; dir:string; exe:string };
+export type Installation = { store:'epic'|'gog'|'local'; key:string; name:string; dir:string; exe:string;
+  /** Só nos jogos adicionados pela pessoa. */
+  args?:string[]; cwd?:string;
+  /** Epic: endereço completo (namespace, item e app), o mesmo dos atalhos que ela cria. */
+  ref?:string;
+  /** Jogo solto numa pasta geral (Downloads): vale só este .exe. */
+  only?:boolean };
 const registry = 'HKEY_LOCAL_MACHINE\\SOFTWARE\\WOW6432Node\\GOG.com\\Games';
 const nameOk = (s:unknown):s is string => typeof s==='string' && !!s.trim() && s.length<=300 && !/[\x00-\x1f]/.test(s);
 const absolute = (s:unknown):s is string => typeof s==='string' && s.length<=1024 &&
@@ -60,8 +67,38 @@ export function parseGog(output:string):Installation[] {
 // Lê somente fontes locais e inclui instalações cujo executável ainda existe e não passa por atalhos.
 export async function usable(entry:Installation) {
   try {
+    if(entry.store==='local')return (await fs.stat(entry.exe)).isFile();
     return gameExecutable(entry.dir,entry.exe) && await noLinks(entry.exe) && (await fs.lstat(entry.exe)).isFile();
   } catch { return false; }
+}
+/**
+ * Epic nova (instalada na pasta do usuário): `installations.jsonl` é um diário, uma linha por mudança.
+ * Vale a última de cada instalação; uma atualização em andamento não tira da lista o que já esteve completo.
+ */
+export function parseEpicJournal(text:string,names:Map<string,string>):Installation[] {
+  const last=new Map<string,{row:Record<string,unknown>;complete:boolean}>();
+  for(const line of text.split('\n')){
+    let row:Record<string,unknown>;
+    try{row=JSON.parse(line);}catch{continue;}
+    const id=row?.installationId;
+    if(typeof id!=='string')continue;
+    last.set(id,{row,complete:row.complete===true||!!last.get(id)?.complete});
+  }
+  const result:Installation[]=[];
+  for(const {row,complete} of last.values()){
+    if(row.parentInstallationId||!epicId(row.namespace)||!epicId(row.itemId))continue;
+    const entry=parseEpic({AppName:row.artifactId,DisplayName:names.get(String(row.itemId))??row.artifactId,InstallLocation:row.dir,
+      LaunchExecutable:row.launchExecutable,bIsIncompleteInstall:!complete});
+    if(entry)result.push({...entry,ref:[row.namespace,row.itemId,row.artifactId].join('%3A')});
+  }
+  return result;
+}
+async function epicHomeEntries(home:string){
+  const file=path.join(home,'installations.jsonl');
+  if((await fs.stat(file)).size>16*1024**2)return [];
+  const names=new Map<string,string>();
+  for(const item of (await epicItems(home).catch(()=>null))?.values()??[])if(nameOk(item.title))names.set(item.id,item.title);
+  return parseEpicJournal(await fs.readFile(file,'utf8'),names);
 }
 async function epicEntries() {
   if(!process.env.ProgramData)return [];
@@ -89,8 +126,8 @@ async function gogEntries(){
     (error,output)=>resolve(error?[]:parseGog(windowsText(output)))));
 }
 
-export async function scanStores(epic:boolean,gog:boolean){
-  const sources=await Promise.all([epic?epicEntries().catch(()=>[]):[],gog?gogEntries().catch(()=>[]):[]]);
+export async function scanStores(epic:boolean,gog:boolean,epicHome=''){
+  const sources=await Promise.all([epic?epicEntries().catch(()=>[]):[],epic&&epicHome?epicHomeEntries(epicHome).catch(()=>[]):[],gog?gogEntries().catch(()=>[]):[]]);
   const entries=new Map<string,Installation>();
   for(const entry of sources.flat())if(await usable(entry))entries.set(entry.store+':'+entry.key,entry);
   return entries;
@@ -100,18 +137,20 @@ export const externalGame = (entry:Installation):Game => ({
   installed:true,sizeBytes:0,playtimeMin:0,lastPlayed:0,
 });
 
-export function epicLaunch(key:unknown) {
+export function epicLaunch(key:unknown,ref?:string) {
   if(!epicId(key))throw new Error('Jogo inválido.');
-  return 'com.epicgames.launcher://apps/'+key+'?action=launch&silent=true';
+  return 'com.epicgames.launcher://apps/'+(ref??key)+'?action=launch&silent=true';
 }
 
-export async function launchExternal(entry:Installation,open:(uri:string)=>Promise<void>,spawnGame=spawn){
+export async function launchExternal(entry:Installation,open:(uri:string)=>Promise<void>,spawnGame=spawn,
+  elevate?:(entry:Installation)=>Promise<void>){
   if(!await usable(entry))throw new Error('Instalação indisponível. Atualize a biblioteca.');
-  if(entry.store==='epic')return open(epicLaunch(entry.key));
+  if(entry.store==='epic')return open(epicLaunch(entry.key,entry.ref));
   // O executável validado permite jogar sem Galaxy. Argumentos do Registro nunca são interpretados.
   await new Promise<void>((resolve,reject)=>{
-    const child=spawnGame(entry.exe,[],{cwd:entry.dir,shell:false,detached:true,stdio:'ignore'});
-    child.once('error',reject);
+    const child=spawnGame(entry.exe,entry.args??[],{cwd:entry.cwd??entry.dir,shell:false,detached:true,stdio:'ignore'});
+    // Jogos que pedem administrador: só o Windows pode mostrar essa confirmação.
+    child.once('error',err=>(err as NodeJS.ErrnoException).code==='EACCES'&&elevate?elevate(entry).then(resolve,reject):reject(err));
     child.once('spawn',()=>{child.unref();resolve();});
   });
 }
@@ -121,7 +160,7 @@ export function processGame(entries:Map<string,Installation>,file:string){
   if(/^(?:steam|epicgameslauncher|galaxyclient|galaxyclientservice|unins\d*)\.exe$/i.test(path.win32.basename(file)))return;
   let best:string|undefined, depth=0;
   for(const [id,entry] of entries){
-    if(entry.dir.length>depth&&gameExecutable(entry.dir,file)){
+    if(entry.dir.length>depth&&(entry.only?entry.exe.toLowerCase()===file.toLowerCase():gameExecutable(entry.dir,file))){
       best=id;
       depth=entry.dir.length;
     }

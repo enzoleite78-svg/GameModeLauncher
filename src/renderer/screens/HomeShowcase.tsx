@@ -5,7 +5,7 @@ import type { Folder } from '../../shared/collections';
 import type { Game } from '../../shared/types';
 import { nav } from '../components/Modal';
 import { Roulette } from '../components/Roulette';
-import { byRecent, cleanName, hasPlayed, img, lastPlayed, playtime } from '../lib/format';
+import { byRecent, cleanName, hasArt, hasPlayed, img, lastPlayed, playtime } from '../lib/format';
 import { useSettings } from '../lib/settings';
 import { toggleFavorite, useUserData } from '../lib/store';
 import { DiskWarning } from './Storage';
@@ -41,8 +41,8 @@ export function HomeShowcase({ games, folders, runningId, busy, onOpen, onPlay }
     const steam = g.source === 'steam', running = runningId === (steam ? g.appId : g.id);
     return {
       title: cleanName(g.name), platform: storeNames[g.source], hue: hue(g.id), favorite: favorites.has(g.id),
-      cover: steam ? img(g, 'capsule') : undefined, hero: steam ? img(g, 'hero') : undefined,
-      logo: steam && (!g.originalName || g.artwork?.logo) ? img(g, 'logo') : undefined,
+      cover: hasArt(g) ? img(g, 'capsule') : undefined, hero: steam || g.artAppId ? img(g, 'hero') : undefined,
+      logo: (steam || g.artAppId) && (!g.originalName || g.artwork?.logo) ? img(g, 'logo') : undefined,
       facts: [storeNames[g.source], playtime(g), ...(g.lastPlayed ? ['Última sessão: ' + lastPlayed(g)] : [])],
       badge: running ? 'Jogando' : g.installed ? undefined : g.download === undefined ? 'Não instalado' : `Baixando ${g.download}%`,
     };

@@ -11,7 +11,7 @@ function load(file){
     external:['electron','koffi']}).outputFiles[0].text)(mod,require);
   return mod.exports;
 }
-const {parseEpic,parseGog,gameExecutable,processGame,externalGame,launchExternal,epicLaunch}=load('main/stores');
+const {parseEpic,parseEpicJournal,parseGog,gameExecutable,processGame,externalGame,launchExternal,epicLaunch}=load('main/stores');
 const {normalizeSettings,validSettingsPatch}=load('shared/settings');
 const {validBacklogs,emptyBacklog}=load('shared/backlog');
 const epic={AppName:'Orbit_7',DisplayName:'Órbita Perdida',InstallLocation:'D:\\Epic\\Orbit',LaunchExecutable:'Binaries/Orbit.exe'};
@@ -37,6 +37,17 @@ test('manifesto Epic valida campos, execução e instalação incompleta',()=>{
     {MainGameAppName:'BaseGame'}])assert.equal(parseEpic({...epic,...patch}),undefined);
   assert.equal(epicLaunch('Orbit_7'),'com.epicgames.launcher://apps/Orbit_7?action=launch&silent=true');
   assert.throws(()=>epicLaunch('x/../../y'));
+});
+test('diário da Epic nova: última linha, atualização em andamento, complementos e nome do catálogo',()=>{
+  const row=(over={})=>JSON.stringify({installationId:'A1',complete:true,dir:'D:\\Epic\\Orbit',namespace:'ns',itemId:'item1',artifactId:'Orbit',launchExecutable:'Bin/Orbit.exe',...over});
+  const parse=lines=>parseEpicJournal(lines.join('\n'),new Map([['item1','Órbita Perdida']]));
+  const [game,...rest]=parse(['{"version":1}','ruim',row(),row({installationId:'B2',parentInstallationId:'A1',artifactId:'Dlc'}),row({complete:false})]);
+  assert.equal(rest.length,0);
+  assert.deepEqual([game.name,game.key,game.exe],['Órbita Perdida','Orbit','D:\\Epic\\Orbit\\Bin\\Orbit.exe']);
+  assert.equal(epicLaunch(game.key,game.ref),'com.epicgames.launcher://apps/ns%3Aitem1%3AOrbit?action=launch&silent=true');
+  assert.deepEqual(parse([row({complete:false})]),[],'primeira instalação ainda baixando');
+  assert.deepEqual(parse([row(),'{"installationId":"A1"}']),[],'removido');
+  assert.deepEqual(parse([row({launchExecutable:'..\\x.exe'}),row({installationId:'C',namespace:'a/b'})]),[]);
 });
 test('consulta GOG separa chaves e rejeita tipo, id e executável divergentes',()=>{
   const parsed=parseGog(gog('123')+'\n\n'+gog('456').replace('456\r','987\r').replace('    456','    456'));

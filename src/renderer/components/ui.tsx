@@ -2,7 +2,7 @@ import { storeNames } from '../../shared/stores';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { Game } from '../../shared/types';
 import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
-import { cleanName, img } from '../lib/format';
+import { cleanName, hasArt, img } from '../lib/format';
 import { controllerGlyph, getDevice, glyphFamily, onDeviceChange, type Action, type Device } from '../lib/input';
 
 /** Com o mouse, passar por cima foca o item (sem rolar a tela). */
@@ -84,13 +84,13 @@ export function Backdrop({ game, blur = false }: { game: Game | null; blur?: boo
   const counter = useRef(0);
 
   useEffect(() => {
-    if (!game || game.source!=='steam') { setLayers([]); return; }
+    if (!game || !hasArt(game)) { setLayers([]); return; }
     const t = setTimeout(() => {
       const id = ++counter.current;
       setLayers((ls) => [...ls.slice(-1), { id, srcs: [img(game, 'hero'), img(game, 'header')] }]);
     }, 70); // debounce: segurar o direcional não carrega todos os heróis
     return () => clearTimeout(t);
-  }, [game?.id, game?.artwork?.hero]);
+  }, [game?.id, game?.artwork?.hero, game?.cover, game?.artAppId]);
 
   return (
     <div className={`backdrop${blur ? ' backdrop-blur' : ''}`} aria-hidden>
@@ -150,6 +150,7 @@ export function GameCard({
 }) {
   const [glow, setGlow] = useState(getColor(game.id) ?? DEFAULT_GLOW);
   const [failed, setFailed] = useState(false);
+  useEffect(() => setFailed(false), [game.cover, game.artAppId]);
   return (
     <div className="card-slot">
       <button
@@ -166,7 +167,7 @@ export function GameCard({
         onMouseEnter={hoverFocus}
         aria-label={game.name}
       >
-        {game.source!=='steam' ? <div className="card-fallback">{cleanName(game.name)}</div> : !failed ? (
+        {!hasArt(game) ? <div className="card-fallback">{cleanName(game.name)}</div> : !failed ? (
           <img
             className="card-img"
             src={img(game, wide ? 'header' : 'capsule')}
@@ -196,8 +197,8 @@ export function GameCard({
 // ---------------- Logo do jogo (PNG transparente) ou título ----------------
 export function GameLogo({ game, className = '' }: { game: Game; className?: string }) {
   const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [game.id, game.artwork?.logo]);
-  if (game.source!=='steam'||(game.originalName && !game.artwork?.logo) || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
+  useEffect(() => setFailed(false), [game.id, game.artwork?.logo, game.artAppId]);
+  if (game.source!=='steam'&&!game.artAppId||(game.originalName && !game.artwork?.logo) || failed) return <h1 className={`game-title ${className}`}>{cleanName(game.name)}</h1>;
   return (
     <img
       key={game.id}

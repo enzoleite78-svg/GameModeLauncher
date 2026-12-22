@@ -6,6 +6,8 @@ import os from 'node:os';
 import path from 'node:path';
 import type { Emulator, RetroGame, RetroResume } from '../shared/retro';
 import type { PlaySession } from '../shared/backlog';
+import { readEntry, unquote } from './saveLayouts';
+import { findConfig } from './retroarchCheevos';
 import { readLimited } from './retroArt';
 import { zipIndex, zipPage } from './retroManual';
 
@@ -19,7 +21,50 @@ const RESUMERS: Record<string, Resumer> = {
   mgba: { file: /^(.+)\.ss\d$/i, folders: p => [p.rom], args: f => ['-t', f] },
 };
 
-export interface FoundState { file: string; at: number; args: string[] }
+export interface FoundState { file: string; at: number; args: string[]; /** RetroArch: cópia temporária que ele lê ao abrir. */ entry?: string }
+
+const names = (core: string) => core.replace(/_libretro\.dll$/i, '');
+/**
+ * RetroArch: a opção `-e N` abre o arquivo `<jogo>.stateN.entry` da pasta de estados do núcleo (só a partir da 1.21
+ * ele aceita também o `.stateN` comum). A cópia com esse nome é criada na hora de abrir e apagada ao fechar.
+ * O estado só serve no mesmo núcleo, e o RetroArch separa as pastas pelo nome dele.
+ */
+export async function findRetroArchResume(game: RetroGame, exe: string, core: string | null, appData = process.env.APPDATA): Promise<FoundState | null> {
+  if (game.kind !== 'rom' || !core) return null;
+  const app = path.dirname(exe), config = await findConfig(exe, appData);
+  if (!config) return null;
+  const text = await fs.readFile(config, 'utf8').catch(() => '');
+  const get = (key: string) => { const raw = readEntry(text, 'ini', null, key); return raw === null ? null : unquote(raw); };
+  // No modo hardcore das conquistas o RetroArch não carrega estados.
+  if (get('cheevos_enable') === 'true' && get('cheevos_hardcore_mode_enable') !== 'false') return null;
+  const place = (raw: string | null, fallback: string) => raw === null || raw === 'default' ? path.join(app, fallback)
+    : raw.startsWith(':') ? path.join(app, raw.slice(1)) : raw.startsWith('~') ? path.join(os.homedir(), raw.slice(1)) : path.resolve(path.dirname(config), raw);
+  const own = get('savestate_directory');
+  let dir = own === '' || get('savestates_in_content_dir') === 'true' ? path.dirname(game.path) : place(own, 'states');
+  if (get('sort_savestates_by_content_enable') === 'true') dir = path.join(dir, path.basename(path.dirname(game.path)));
+  if (get('sort_savestates_enable') !== 'false') {
+    const info = await fs.readFile(path.join(place(get('libretro_info_path'), 'info'), names(path.basename(core)) + '_libretro.info'), 'utf8').catch(() => '');
+    const library = /^\s*corename\s*=\s*"([^"\\/:*?<>|]+)"/m.exec(info)?.[1];
+    if (!library) return null;
+    dir = path.join(dir, library);
+  }
+  const stem = path.parse(game.path).name.toLowerCase() + '.state';
+  let best: { file: string; at: number; slot: number } | null = null;
+  for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
+    const slot = name.toLowerCase().startsWith(stem) ? /^(?:\d{0,3}|\.auto)$/i.exec(name.slice(stem.length)) : null;
+    if (!slot) continue;
+    const file = path.join(dir, name), st = await fs.lstat(file).catch(() => null);
+    if (st?.isFile() && st.size && (!best || st.mtimeMs > best.at)) best = { file, at: st.mtimeMs, slot: /^\d+$/.test(slot[0]) ? Number(slot[0]) : 0 };
+  }
+  if (!best) return null;
+  // Mesmo número do estado: salvar de novo no jogo grava no lugar de sempre.
+  const base = path.join(dir, path.parse(game.path).name + '.state');
+  for (let slot = best.slot; slot < best.slot + 20 && slot <= 999; slot++) {
+    const entry = `${base}${slot}.entry`;
+    if (!await fs.lstat(entry).catch(() => null)) return { file: best.file, at: best.at, args: ['-e', String(slot)], entry };
+  }
+  return null;
+}
 
 /** O estado mais novo deste jogo no emulador que vai abrir, ou null. */
 export async function findResume(game: RetroGame, emu: Emulator | null, sessions: PlaySession[], configured?: string | null | (string | null | undefined)[],
@@ -48,6 +93,7 @@ export async function findResume(game: RetroGame, emu: Emulator | null, sessions
 async function thumbnail(file: string) {
   try {
     if (/\.ppst$/i.test(file)) return 'data:image/jpeg;base64,' + (await readLimited(file.replace(/ppst$/i, 'jpg'), 2 * 1024 ** 2)).toString('base64');
+    if (/\.state(?:\d*|\.auto)$/i.test(file)) return 'data:image/png;base64,' + (await readLimited(file + '.png', 4 * 1024 ** 2)).toString('base64');
     if (!/\.p2s$/i.test(file)) return undefined;
     const handle = await fs.open(file, 'r');
     try {

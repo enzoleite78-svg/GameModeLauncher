@@ -72,7 +72,7 @@ export function GameEditor({ game, close }: { game: Game; close: () => void }) {
   return <Modal initial={pad ? 'key-0' : 'org-name'} close={cancel}>
     <h2 id="folder-title">Organizar jogo</h2>
     {pad ? <TextPad value={name} change={s => setName(s.slice(0, 120))} cancel={cancel} /> : <>
-      <p>Título da Steam · {original}</p>
+      <p>{game.source === 'steam' ? 'Título da Steam' : 'Título original'} · {original}</p>
       <NameInput value={name} max={120} set={setName} open={() => setPad(true)} />
       <div className="org-buttons">
         <button {...nav('restore-title')} onClick={() => title(original)}>Restaurar original</button>

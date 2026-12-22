@@ -46,14 +46,14 @@ function candidate(value: unknown): value is Candidate {
     Number.isSafeInteger(item.height) && Number(item.height) > 0 && cdnImage(item.url);
 }
 
-function mime(bytes: Buffer) {
+export function mime(bytes: Buffer) {
   if (bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a') return 'image/png';
   if (bytes.subarray(0, 3).toString('hex') === 'ffd8ff') return 'image/jpeg';
   if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
 
-async function imageBytes(response: Response) {
+export async function imageBytes(response: Response) {
   const limit = 12 * 1024 * 1024;
   if (!response.ok || !response.body || Number(response.headers.get('content-length')) > limit) throw new Error();
   const reader = response.body.getReader();

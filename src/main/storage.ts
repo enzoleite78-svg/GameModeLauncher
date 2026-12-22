@@ -105,7 +105,7 @@ export class StorageService {
           if(e.isDirectory() && depth>0)await visit(file,name+'/',depth-1);
           if(!e.isFile())continue;
           const [id,thumb,...rest]=name.split('/');
-          if(kind==='cache'?!cacheName.test(name):rest.length||!(gameKey(id)||/^(?:epic_[A-Za-z0-9_-]{1,128}|gog_[1-9]\d{0,19})$/.test(id)||/^[1-9]\d*$/.test(id))||
+          if(kind==='cache'?!cacheName.test(name):rest.length||!(gameKey(id)||/^(?:epic_[A-Za-z0-9_-]{1,128}|gog_[1-9]\d{0,19}|local_[0-9a-f-]{36})$/.test(id)||/^[1-9]\d*$/.test(id))||
             !thumb?.endsWith('.jpg')||!captureFile(thumb.slice(0,-4)))continue;
           try{files.push(await inspect(file));}catch{partial=true;}
         }
@@ -124,7 +124,7 @@ export class StorageService {
     for(const g of retro.games)folders.set(path.join(base,'Retrô',folderName(g.title,0)),g.title+' · Retrô');
     // Lista a base uma vez em vez de tentar abrir uma pasta para cada jogo instalado.
     const known = new Set<string>();
-    for(const parent of [base,path.join(base,'Retrô'),path.join(base,'PC','epic'),path.join(base,'PC','gog')]){
+    for(const parent of [base,path.join(base,'Retrô'),path.join(base,'PC','epic'),path.join(base,'PC','gog'),path.join(base,'PC','local')]){
       for(const e of await entries(parent).catch(failed))if(e.isDirectory())known.add(path.join(parent,e.name).toLowerCase());
     }
     for(const [dir,title] of folders){

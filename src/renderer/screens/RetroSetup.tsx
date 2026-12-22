@@ -7,14 +7,14 @@
 //
 // Tudo que muda dados chama o main por id; o main abre os diálogos nativos e devolve o estado novo.
 // B volta: fecha o modal → volta para Consoles → sai para a estante.
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { CHEEVOS_MENUS, EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, shelfOf, systemById, type CheevosReview, type Emulator } from '../../shared/retro';
 import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, PortCandidate, PortReview } from '../../shared/types';
 import { RetroAchievementSettings } from '../components/RetroAchievements';
 import { RetroSaveOptions } from '../components/RetroSaves';
 import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime';
 import { ArtEngine } from '../components/ArtFinder';
-import { SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
+import { SaveHomeAllModal, SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
 import type { SaveHomeState } from '../../shared/saveHome';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
@@ -33,6 +33,7 @@ type ModalState =
   | { kind: 'systems'; id: string }
   | { kind: 'cheevos'; id: string }
   | { kind: 'saves'; id: string; undo: boolean }
+  | { kind: 'saves-all' }
   | { kind: 'detect'; list: DetectCandidate[] }
   | { kind: 'remove'; id: string };
 
@@ -69,13 +70,15 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
   useLayoutEffect(() => { enterScreen('retro-setup-' + view, view === 'systems' ? 'rs-sys-' + SYSTEMS[0].id : view === 'emulators' ? 'rs-tab-emus' : 'rs-tab-sources'); }, [view, !!state]);
 
   // B: o Modal trata o próprio B (registrado depois, roda antes). Aqui: Emuladores → Consoles → sair.
+  // Registrado uma vez: refazer com um diálogo aberto poria a tela à frente dele, e o B sairia por trás.
+  const leave = useRef(() => {});
+  leave.current = () => { if (view !== 'systems') setView('systems'); else exit(); };
   useLayoutEffect(() => onAction(a => {
     if (a !== 'back') return false;
     sfx.back();
-    if (view !== 'systems') setView('systems');
-    else exit();
+    leave.current();
     return true;
-  }), [view, exit]);
+  }), []);
 
   const closeModal = (focus: string) => { setModal(null); requestAnimationFrame(() => focusByKey(focus, false)); };
 
@@ -128,7 +131,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
       ) : (
         view === 'sources' ? <div className="rs-emus"><ArtEngine toast={toast} /><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
           {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
-          <SaveHomePanel home={home} toast={toast} changed={setHome} />
+          <SaveHomePanel home={home} toast={toast} changed={setHome} busy={busy} all={() => setModal({ kind: 'saves-all' })} />
           {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast} home={home} changed={setHome}
             saves={undo => setModal({ kind: 'saves', id: e.id, undo })}
             edit={kind => setModal({ kind, id: e.id })} />)}
@@ -151,6 +154,8 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
         close={() => closeModal('rs-cheevos-' + modal.id)} />}
       {modal?.kind === 'saves' && <SaveHomeModal id={modal.id} undo={modal.undo} toast={toast}
         close={() => { closeModal('rs-saves-' + modal.id); loadHome(); }} />}
+      {modal?.kind === 'saves-all' && home && <SaveHomeAllModal home={home} names={new Map(emus.map(e => [e.id, e.name]))} toast={toast} changed={setHome}
+        close={() => { closeModal('rs-home-open'); loadHome(); }} />}
       {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} />}
       {modal?.kind === 'remove' && (() => {
         const emu = emus.find(e => e.id === modal.id)!;

@@ -20,7 +20,7 @@ import { Wifi } from './wifi';
 import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoothRadio, unpairBluetooth } from './bluetooth';
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
-import { externalId, storeNames } from '../shared/stores';
+import { externalId, storeNames, storeOf } from '../shared/stores';
 import { foregroundPid, frontWindow, gameTargets, insideGame, minimizeQuietly, pcBattery, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
 import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
@@ -66,6 +66,9 @@ import type { StatGame, StatisticsReport } from '../shared/statistics';
 import { SteamFriends, SteamNews, newsGames } from './social';
 import type { FriendsResult, NewsResult } from '../shared/social';
 import { OwnedGames } from './ownedGames';
+import { OwnedStores, type OwnedEntry } from './ownedStores';
+import { LocalGames } from './localGames';
+import { StoreArt } from './storeArt';
 import { readSteamKey } from './steamKey';
 import { GameDetails, iconPath, stats } from './details';
 import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget, type Unlock } from './achievements';
@@ -233,6 +236,12 @@ async function finishExternal(partial=false){
     partial:partial||current.partial}).then(()=>true,()=>false);
 }
 let installations = new Map<string,Installation>();
+// v1.6: jogos adicionados pela pessoa, jogos das contas Epic/GOG e capas de tudo que não é da Steam.
+let localGames: LocalGames|undefined, ownedStores: OwnedStores|undefined, storeArt: StoreArt|undefined;
+let storeOwned = new Map<string,OwnedEntry>();
+/** Pasta de dados da Epic nova. Testes de interface nunca leem a conta de quem roda a suíte. */
+const epicHome = () => process.env.SAVE_HOME_SANDBOX ? path.join(app.getPath('userData'), 'EpicNova')
+  : process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'com.epicgames.eglv2') : '';
 const storeDemo = !!simulated && process.env.CAPTURE_STORES==='1';
 // As lojas fictícias existem só no perfil descartável de captura.
 const demoStores = (): Game[] => [
@@ -241,14 +250,22 @@ const demoStores = (): Game[] => [
 ];
 const demoOwned = (): Game[] => ['Vale Esquecido', 'Neon Drift', 'Castelo de Areia', 'Última Fronteira'].map((name, i) => ({
   id: 'steam:' + (900001 + i), source: 'steam', store: 'steam', appId: 900001 + i, name, installed: false, sizeBytes: 0, playtimeMin: i * 90, lastPlayed: 0 }));
-const storeVisible = (store:Installation['store']) => store==='epic'?catalog.settings.epicLibrary:catalog.settings.gogLibrary;
+const storeVisible = (store:Installation['store']) => store==='local'||(store==='epic'?catalog.settings.epicLibrary:catalog.settings.gogLibrary);
+const storeCover = (id:string) => {
+  const own=localGames?.coverFile(id);
+  if(own)return `gameimg://store/${encodeURIComponent(id)}/cover?v=${path.parse(own).name}`;
+  return storeOwned.get(id)?.cover?`gameimg://store/${encodeURIComponent(id)}/cover`:undefined;
+};
 function previewLibrary(){
   if(!simulated)return;
   return {...simulated.library,games:[...simulated.library.games,...(storeDemo?demoStores().filter(g=>storeVisible(g.source as Installation['store'])):[])]};
 }
+const artApps = new Map<string,number>();
 function externalGames(){
   return [...installations.values()].filter(entry=>storeVisible(entry.store)).map(entry=>{
     const game=externalGame(entry);
+    game.cover=storeCover(game.id);
+    game.artAppId=artApps.get(game.id);
     const sessions=catalog.backlog(game.id).sessions;
     game.playtimeMin=Math.floor(sessions.reduce((n,s)=>n+s.durationMs,0)/60000);
     game.lastPlayed=Math.floor((sessions[0]?.end??0)/1000);
@@ -257,9 +274,15 @@ function externalGames(){
 }
 function refreshLibrary() {
   return refreshing ??= (async()=>{
-    const [steam,local]=await Promise.all([scanLibrary(),captureDir?new Map<string,Installation>():
-      scanStores(catalog.settings.epicLibrary,catalog.settings.gogLibrary)]);
-    installations=local;
+    const {epicLibrary,gogLibrary}=catalog.settings;
+    const [steam,local,mine,owned]=await Promise.all([scanLibrary(),captureDir?new Map<string,Installation>():
+      scanStores(epicLibrary,gogLibrary,epicHome()),localGames?.entries(),ownedStores?.list(epicLibrary,gogLibrary).catch(()=>undefined)]);
+    installations=new Map([...local,...(mine??[])]);
+    storeOwned=owned??new Map();
+    for(const [id,entry] of installations){
+      const app=await storeArt?.app(entry.name);
+      if(app)artApps.set(id,app);else artApps.delete(id);
+    }
     return {...steam,games:[...steam.games.map(game=>({...game,store:'steam' as const})),...externalGames()]};
   })().finally(() => { refreshing = undefined; });
 }
@@ -933,6 +956,31 @@ async function start() {
     }
   }
   images = new ImageService(null, path.join(app.getPath('userData'), 'imgcache'), () => avatarPath);
+  if (!captureDir) {
+    const data = app.getPath('userData');
+    const library = async () => {
+      if (refreshing) await refreshing;
+      win?.webContents.send('library:updated', previewLibrary() ?? await refreshLibrary());
+    };
+    // Testes de interface não consultam a loja da Steam nem leem o Menu Iniciar de quem roda a suíte.
+    const isolated = process.env.SAVE_HOME_SANDBOX ? data : null;
+    ownedStores = new OwnedStores(isolated ? path.join(isolated, 'ProgramData') : process.env.ProgramData, data, epicHome());
+    localGames = new LocalGames({
+      dir: data,
+      menus: isolated ? [path.join(isolated, 'Menu')] : [path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs'),
+        path.join(process.env.ProgramData ?? 'C:\\ProgramData', 'Microsoft', 'Windows', 'Start Menu', 'Programs'), app.getPath('desktop'),
+        path.join(process.env.PUBLIC ?? 'C:\\Users\\Public', 'Desktop')],
+      shared: () => [...(['home', 'desktop', 'downloads', 'documents', 'appData', 'temp'] as const).map(p => app.getPath(p)), process.env.LOCALAPPDATA ?? '',
+        process.env.ProgramFiles ?? '', process.env['ProgramFiles(x86)'] ?? '', process.env.SystemRoot ?? '', path.join(process.env.SystemRoot ?? '', 'System32')].filter(Boolean),
+      known: () => [process.env.SystemRoot, steamDir, path.dirname(app.getPath('exe')), ...installed.values(),
+        ...[...installations.values()].filter(e => e.store !== 'local').map(e => e.dir), ...catalog.retro.emulators.map(e => e.exe),
+        ...catalog.retro.games.filter(g => g.kind !== 'rom').map(g => g.path)].filter((d): d is string => !!d),
+      readShortcut: file => shell.readShortcutLink(file),
+      changed: () => void library().catch(() => {}),
+    });
+    storeArt = new StoreArt({ file: path.join(data, 'store-art.json'), cache: images.cache, online: !isolated && !safeMode, changed: () => void library().catch(() => {}),
+      local: id => localGames?.coverFile(id), remote: id => storeOwned.get(id)?.cover });
+  }
   const preview = captureDir && process.env.CAPTURE_REAL !== '1' && process.env.CAPTURE_GRID === '1';
   const grid = new GridArt(catalog, images.cache, preview ? captureGridSource(images) : undefined);
   // Descobre a Steam já na abertura: as capas do catálogo salvo pedem imagens antes do primeiro scan.
@@ -1181,6 +1229,8 @@ async function start() {
     if (url.hostname === 'sound' && url.pathname.startsWith('/console/')) {
       return safeMode ? new Response(null, { status: 404 }) : consoleSounds.serve(url);
     }
+    const cover = await storeArt?.serve(url);
+    if (cover) return cover;
     const shot = await captures.serve(url) ?? await avatars.serve(url) ?? await sounds.serve(url) ?? await retro.serve(url) ?? await models.serve(url);
     if (shot) return shot;
     await discovery;
@@ -1579,8 +1629,8 @@ async function start() {
     const ids=new Set([...pc.keys(),...Object.keys(saved.userData.progress),...[...sessions].filter(([,s])=>s.length).map(([id])=>id)]);
     const games:StatGame[]=[...ids].map(id=>{
       const g=pc.get(id);
-      const platform=id.startsWith('epic:')?'Epic Games':id.startsWith('gog:')?'GOG':'Steam';
-      return {id,title:saved.organization.titles[id]??g?.name??'Jogo '+id,platform,retro:false,
+      const platform=storeOf(id);
+      return {id,title:saved.organization.titles[id]??g?.name??localGames?.nameOf(id)??'Jogo '+id,platform,retro:false,
         favorite:favorites.has(id),franchise:franchises.get(id),progress:saved.userData.progress[id],
         steamMinutes:platform==='Steam'&&player&&saved.library?.steamId64===player?g?.playtimeMin:undefined,
         sessions:sessions.get(id)??[]};
@@ -1816,13 +1866,18 @@ async function start() {
       externalPending=pending;
       try {
         if(!safeMode)gameFront.begin(()=>externalPids(appId),catalog.settings.launchOnTop);
-        await launchExternal(entry,uri=>shell.openExternal(uri));
+        await launchExternal(entry,uri=>shell.openExternal(uri),undefined,async e=>{
+          // O atalho leva pasta e argumentos; o próprio Windows pede a permissão de administrador.
+          const file=path.join(app.getPath('userData'),'abrir-jogo.lnk');
+          const args=(e.args??[]).map(a=>a===''||/[\s"]/.test(a)?'"'+a.replace(/(\\*)"/g,'$1$1\\"').replace(/(\\+)$/,'$1$1')+'"':a).join(' ');
+          if(!shell.writeShortcutLink(file,{target:e.exe,args,cwd:e.cwd??e.dir})||await shell.openPath(file))throw new Error();
+        });
         pending.opening=false;
         if (!externalRunning) emitExternal(appId,'launching');
       } catch {
         externalPending=undefined;
         gameFront.end();
-        throw new Error('Não foi possível iniciar o jogo pela loja.');
+        throw new Error(entry.store==='local'?'Não foi possível abrir o arquivo do jogo.':'Não foi possível iniciar o jogo pela loja.');
       }
       return;
     }
@@ -1841,6 +1896,52 @@ async function start() {
     const result = await owned.read(player, await readSteamKey(catalog).catch(() => null), force === true);
     return player === steamId64 ? result : { status: 'unavailable', games: [] };
   });
+  // v1.6: Epic e GOG não instalados. O cliente da loja confirma e baixa.
+  handle('stores:owned', async (): Promise<Game[]> => {
+    if (simulated) return [];
+    await refreshing;
+    return [...storeOwned.values()].filter(g => !installations.has(g.id)).map(g => ({ id: g.id, source: g.id.startsWith('epic:') ? 'epic' : 'gog', appId: 0,
+      name: g.name, installed: false, sizeBytes: 0, playtimeMin: 0, lastPlayed: 0, cover: storeCover(g.id) }));
+  });
+  let storeInstall: NodeJS.Timeout | undefined;
+  handle('stores:install', async (_e, id: unknown) => {
+    const game = typeof id === 'string' ? storeOwned.get(id) : undefined;
+    if (captureDir || !game || installations.has(game.id)) throw new Error('Jogo inválido.');
+    await shell.openExternal(game.install);
+    // Olha de minuto em minuto, por até 6 horas, até o jogo aparecer instalado.
+    clearInterval(storeInstall);
+    let tries = 0;
+    storeInstall = setInterval(async () => {
+      if (!win || win.isDestroyed() || ++tries > 360) { clearInterval(storeInstall); return; }
+      const now = await scanStores(catalog.settings.epicLibrary, catalog.settings.gogLibrary, epicHome()).catch(() => null);
+      if (!now?.has(game.id)) return;
+      clearInterval(storeInstall);
+      win?.webContents.send('library:updated', await refreshLibrary());
+    }, 60_000);
+    storeInstall.unref();
+  });
+  // v1.6: jogos de fora das lojas. A interface manda ids, tokens, nome e argumentos; nunca caminhos.
+  const locals = () => { if (captureDir || !localGames) throw new Error('Indisponível no modo captura.'); return localGames; };
+  const pickGame = async () => {
+    const picked = await dialog.showOpenDialog(needWin(), { title: 'Escolha o jogo', properties: ['openFile', 'dontAddToRecent'],
+      filters: [{ name: 'Jogos e atalhos', extensions: ['exe', 'lnk'] }] });
+    return picked.canceled ? undefined : picked.filePaths[0];
+  };
+  const localIdle = (id: unknown) => { if (externalRunning?.id === id || externalPending?.id === id) throw new Error('Feche o jogo antes de mudar isso.'); };
+  handle('local:candidates', () => locals().candidates());
+  handle('local:pick', async () => { const file = await pickGame(); return file ? locals().picked(file) : null; });
+  handle('local:add', (_, token, name) => locals().add(token, name));
+  handle('local:details', (_, id) => locals().details(id));
+  handle('local:save', (_, id, name, args) => { localIdle(id); return locals().save(id, name, args); });
+  handle('local:relocate', async (_, id) => { localIdle(id); const file = await pickGame(); if (file) await locals().relocate(id, file); return !!file; });
+  handle('local:cover', async (_, id, clear) => {
+    if (clear === true) { await locals().setCover(id, null); return true; }
+    const picked = await dialog.showOpenDialog(needWin(), { title: 'Escolha a capa', properties: ['openFile'], filters: [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] });
+    if (picked.canceled || !picked.filePaths[0]) return false;
+    await locals().setCover(id, picked.filePaths[0]);
+    return true;
+  });
+  handle('local:remove', (_, id) => { localIdle(id); return locals().remove(id); });
   let installTimer: NodeJS.Timeout | undefined;
   /** Relê os manifestos enquanto houver download, para mostrar o andamento e o fim. */
   function followInstall() {
@@ -2110,7 +2211,8 @@ async function start() {
   // Consulta de processos só quando há instalações externas. Duas ausências encerram a sessão.
   async function pollStores(){
     if(session||runningRetro?.busy||(!installations.size&&!externalPending&&!externalRunning))return;
-    const enabled=new Map([...installations].filter(([,entry])=>storeVisible(entry.store)));
+    // Um programa adicionado à mão só conta como partida quando aberto pelo launcher: pode ser algo sempre ligado.
+    const enabled=new Map([...installations].filter(([id,entry])=>storeVisible(entry.store)&&(entry.store!=='local'||externalPending?.id===id)));
     if(externalRunning)enabled.set(externalRunning.id,externalRunning.entry);
     // Filtra o caminho na enumeração nativa antes de conferir links no disco.
     const targets=enabled.size?await gameTargets(file=>!!processGame(enabled,file)):[];
@@ -2166,7 +2268,8 @@ async function start() {
       target: { retro: retro.game.title } };
     if (!playing && externalRunning) {
       const {id,entry,start}=externalRunning;
-      return {title:catalog.snapshot().organization.titles[id]??entry.name,start,source:storeNames[entry.store],target:id,cover:''};
+      return {title:catalog.snapshot().organization.titles[id]??entry.name,start,source:storeNames[entry.store],target:id,
+        cover:storeCover(id)??(artApps.has(id)?'gameimg://steam/'+artApps.get(id)+'/capsule':'')};
     }
     if (!playing) return;
     const { appId, start } = playing;

@@ -167,8 +167,8 @@ export function SettingsScreen(p: SettingsProps) {
     contas: () => <>
       <Group title="Biblioteca">
         <Rescan library={p.library} update={p.update} toast={toast} />
-        <Toggle k="epicLibrary" label="Jogos da Epic Games" hint="Mostra os instalados neste PC." toast={toast} />
-        <Toggle k="gogLibrary" label="Jogos da GOG" hint="Mostra os instalados neste PC." toast={toast} />
+        <Toggle k="epicLibrary" label="Jogos da Epic Games" hint="Instalados neste PC e, em Não instalados, os da sua conta. O programa da Epic precisa estar instalado e conectado." toast={toast} />
+        <Toggle k="gogLibrary" label="Jogos da GOG" hint="Instalados neste PC e, em Não instalados, os da sua conta. O GOG Galaxy precisa estar instalado e conectado." toast={toast} />
         <Toggle k="steamSilentStart" label="Abrir a Steam em segundo plano com o launcher" toast={toast} />
       </Group>
       <Group title="Chaves"><ApiKey toast={toast} /><ApiKey grid toast={toast} /></Group>

@@ -8,6 +8,7 @@ import { layouts, matches, noFilters, type Franchise, type Layout } from '../../
 import { useOrganization } from '../lib/organization';
 import { FilterEditor, SeriesEditor, SeriesMenu } from '../components/Organization';
 import { nav } from '../components/Modal';
+import { AddGame } from '../components/AddGame';
 import type { Folder } from '../../shared/collections';
 import { FolderActions } from '../components/Folders';
 import { GameCard, hoverFocus } from '../components/ui';
@@ -188,15 +189,16 @@ function useVirtualGrid(list: Game[], criteria: string, screen: string) {
   return { viewport, grid, range };
 }
 
-export function Library({ games, runningId, onOpen, folder, back, showFolders, series, openSeries, owned, onSettings }: {
+export function Library({ games, runningId, onOpen, folder, back, showFolders, series, openSeries, owned, onSettings, onAdded, toast }: {
   owned?: Owned; onSettings: () => void;
   series?: Franchise; openSeries: (id: string) => void;
   games: Game[]; runningId: number | string; onOpen: (g: Game) => void;
+  onAdded: (id: string) => void; toast: (t: string, tone?: 'info' | 'ok' | 'warn') => void;
   folder?: Folder; back: () => void; showFolders: () => void;
 }) {
   const screen = series?.id ?? folder?.id ?? 'library';
   const { data, hidden, save } = useOrganization();
-  const [dialog, setDialog] = useState<'filters' | 'series' | 'edit'>();
+  const [dialog, setDialog] = useState<'filters' | 'series' | 'edit' | 'add'>();
   const close = () => setDialog(undefined);
   const [error, setError] = useState(false);
   const sorts: [Sort, string][] = series ? [['sequence', 'Sequência'], ...SORTS] : SORTS;
@@ -264,6 +266,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
   return (
     <div className="screen library scroll" ref={viewport}>
       {dialog === 'filters' && <FilterEditor scope={scope} close={close} />}
+      {dialog === 'add' && <AddGame close={close} added={id => { close(); onAdded(id); }} toast={toast} />}
       {dialog === 'series' && <SeriesMenu open={openSeries} close={close} />}
       {dialog === 'edit' && <SeriesEditor existing={series} close={close} deleted={back} />}
       <div className="lib-head">
@@ -273,6 +276,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
             <button className="btn-ghost" {...nav('folder-back')} onClick={back}>Voltar</button>
             <button className="btn-ghost" disabled={catalogReadOnly} {...nav('series-edit')} onClick={() => setDialog('edit')}>Editar franquia</button>
           </>}
+          {!folder && !series && <button className="btn-ghost" disabled={catalogReadOnly} {...nav('add-game')} data-nav-down="filter-all" onClick={() => setDialog('add')}>＋ Adicionar jogo</button>}
           {folder && <FolderActions folder={folder} back={back} />}
         </div>
         <p>

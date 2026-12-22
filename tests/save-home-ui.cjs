@@ -62,6 +62,21 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, press, pad, click, k
   assert.match(await js("document.querySelector('.folder-dialog').innerText"), /Vou criar um atalho/);
   await wait(300);
   await capture('saves-revisao-atalho');
+  await pad(1); await wait(300);
+  // Todos de uma vez: um desmarcado fica de fora, um sem saves nem aparece.
+  await click('rs-home-all');
+  await until("document.querySelector('[data-nav-key=rs-all-ok]')?.disabled === false", 'revisão de todos');
+  assert.equal(await key(), 'rs-all-cancel');
+  assert.deepEqual(await js("[...document.querySelectorAll('.rs-all b')].map(b => b.textContent)"), ['PCSX2', 'RPCS3', 'Snes9x']);
+  await click('rs-all-emu-000rpcs3');
+  await wait(300);
+  await capture('saves-todos');
+  await click('rs-all-ok');
+  await until("document.querySelector('[data-nav-key=rs-all-cancel]')?.textContent === 'Fechar'", 'fim');
+  await capture('saves-todos-fim');
+  await pad(0); await wait(400);
+  const state = Object.fromEntries((await js('window.api.saveHome()')).items.map(i => [i.id, i.status]));
+  assert.deepEqual(state, { 'emu-000pcsx2': 'moved', 'emu-000rpcs3': 'ready', 'emu-000snes9': 'linked', 'emu-000xenia': 'unavailable' });
   console.log('Save home OK');
 }, dir => {
   at = p => path.join(dir, ...p.split('/'));

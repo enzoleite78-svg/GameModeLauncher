@@ -1,5 +1,5 @@
 // Pasta única de saves (v1.5): escolher a pasta, revisar, copiar e desfazer, um emulador por vez.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { SaveHomeProgress, SaveHomeReview, SaveHomeState } from '../../shared/saveHome';
 import { ipcMessage } from '../lib/retro';
 import { focusByKey } from '../lib/nav';
@@ -12,8 +12,9 @@ const size = (n: number) => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + 
 const count = (n: number) => n.toLocaleString('pt-BR') + (n === 1 ? ' arquivo' : ' arquivos');
 const openFolder = (id: string | null, toast: Toast) => window.api.saveHomeOpen(id).catch(err => toast(ipcMessage(err, 'Não foi possível abrir a pasta.'), 'warn'));
 
-export function SaveHomePanel({ home, toast, changed }: { home: SaveHomeState | null; toast: Toast; changed: (s: SaveHomeState) => void }) {
+export function SaveHomePanel({ home, toast, changed, all, busy }: { all: () => void; busy: boolean; home: SaveHomeState | null; toast: Toast; changed: (s: SaveHomeState) => void }) {
   const moved = home?.items.filter(i => i.status === 'moved').length ?? 0, linked = home?.items.filter(i => i.status === 'linked').length ?? 0;
+  const left = home?.items.filter(i => i.status === 'ready' || i.status === 'linkable').length ?? 0;
   const choose = async () => {
     try {
       const next = await window.api.saveHomeChoose();
@@ -25,6 +26,7 @@ export function SaveHomePanel({ home, toast, changed }: { home: SaveHomeState | 
     <p className="rs-note">{home?.root ?? 'Escolha uma pasta e depois use "Guardar saves na minha pasta" em cada emulador abaixo. Os saves de hoje são copiados e os originais ficam onde estão.'}</p>
     <div className="rs-actions">
       <button {...nav('rs-home-choose')} disabled={catalogReadOnly || !home || !!moved} title={moved ? 'Desfaça os emuladores antes de trocar a pasta.' : undefined} onClick={choose}>{home?.root ? 'Trocar pasta' : 'Escolher pasta'}</button>
+      {home?.root && left > 1 && <button {...nav('rs-home-all')} disabled={catalogReadOnly || busy} onClick={all}>Guardar todos os saves</button>}
       {home?.root && <button {...nav('rs-home-open')} onClick={() => openFolder(null, toast)}>Abrir pasta</button>}
     </div>
   </section>;
@@ -118,6 +120,82 @@ export function SaveHomeModal({ id, undo, close, toast }: { id: string; undo: bo
     <footer>
       <button {...nav('rs-home-cancel')} onClick={cancel}>{working ? 'Parar' : 'Cancelar'}</button>
       <button {...nav('rs-home-ok')} className="folder-primary" disabled={!review || working || review.running || tight} onClick={apply}>{undo ? 'Voltar saves' : 'Copiar e usar esta pasta'}</button>
+    </footer>
+  </Modal>;
+}
+
+// ---------- Todos de uma vez (v1.6) ----------
+interface Row { id: string; name: string; link: boolean; on: boolean; review?: SaveHomeReview; error?: string; done?: boolean }
+
+export function SaveHomeAllModal({ home, names, close, changed, toast }: {
+  home: SaveHomeState; names: Map<string, string>; close: () => void; changed: (s: SaveHomeState) => void; toast: Toast;
+}) {
+  const [rows, setRows] = useState<Row[]>(() => home.items.filter(i => i.status === 'ready' || i.status === 'linkable')
+    .map(i => ({ id: i.id, name: names.get(i.id) ?? 'Emulador', link: i.status === 'linkable', on: true })));
+  const [reading, setReading] = useState(true);
+  const [current, setCurrent] = useState<string | null>(null);
+  const [ended, setEnded] = useState(false);
+  const [progress, setProgress] = useState<SaveHomeProgress | null>(null);
+  const stop = useRef(false);
+  const patch = (id: string, value: Partial<Row>) => setRows(list => list.map(r => r.id === id ? { ...r, ...value } : r));
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      for (const row of rows) {
+        if (!active) return;
+        if (row.link) continue;
+        try { const review = await window.api.saveHomeReview(row.id, false); if (active) patch(row.id, { review, on: !review.running, error: review.running ? 'Feche o emulador para incluir.' : undefined }); }
+        catch (err) { if (active) patch(row.id, { on: false, error: ipcMessage(err, 'Não foi possível ler os saves.') }); }
+      }
+      if (active) setReading(false);
+    })();
+    return () => { active = false; };
+  }, []);
+  useEffect(() => window.api.onSaveHomeProgress(setProgress), []);
+  const chosen = rows.filter(r => r.on && !r.done);
+  const bytes = chosen.reduce((n, r) => n + (r.review?.copyBytes ?? 0), 0);
+  const free = rows.find(r => r.review)?.review?.free ?? Infinity, tight = bytes > free;
+  const run = async () => {
+    stop.current = false;
+    let ok = 0, failed = 0;
+    focusByKey('rs-all-cancel', false);
+    for (const row of chosen) {
+      if (stop.current) break;
+      setCurrent(row.id);
+      setProgress(null);
+      patch(row.id, { error: undefined });
+      try {
+        // Cada emulador passa pela mesma revisão e conferência do botão individual.
+        if (row.link) await window.api.saveHomeLink(row.id, true);
+        else await window.api.saveHomeApply((await window.api.saveHomeReview(row.id, false)).token);
+        patch(row.id, { done: true });
+        ok++;
+      } catch (err) { failed++; patch(row.id, { on: false, error: ipcMessage(err, 'Não foi possível concluir.') }); }
+    }
+    setCurrent(null);
+    setEnded(true);
+    changed(await window.api.saveHome());
+    (failed || stop.current ? sfx.error : sfx.accept)();
+    toast(`${ok} ${ok === 1 ? 'emulador pronto' : 'emuladores prontos'}${failed ? `, ${failed} com aviso` : ''}.`, failed || stop.current ? 'warn' : 'ok');
+    requestAnimationFrame(() => focusByKey('rs-all-cancel', false));
+  };
+  const cancel = () => { if (current) { stop.current = true; void window.api.saveHomeCancel(); } else close(); };
+  const part = progress?.total ? Math.min(1, progress.done / progress.total) : 0;
+  return <Modal initial="rs-all-cancel" close={cancel}>
+    <h2 id="folder-title">Guardar todos os saves na minha pasta</h2>
+    <p className="rs-note">{ended ? 'Confira o resultado de cada emulador.' : 'Marque os emuladores. Os saves são copiados e conferidos, e os originais ficam onde estão.'}</p>
+    <div className="rs-all">{rows.map(r => <button key={r.id} {...nav('rs-all-' + r.id)} aria-pressed={r.on || !!r.done} disabled={reading || !!current || ended || r.done || (!r.link && !r.review) || r.review?.running}
+      onClick={() => patch(r.id, { on: !r.on })}>
+      <i aria-hidden>{r.done ? '✓' : current === r.id ? '…' : r.on ? '☑' : '☐'}</i><b>{r.name}</b>
+      <span>{r.error ?? (r.done ? r.link ? 'Atalho criado' : 'Pronto' : r.link ? 'Atalho' : r.review ? r.review.copyFiles ? `${count(r.review.copyFiles)} · ${size(r.review.copyBytes)}` : 'Sem saves ainda' : 'Lendo…')}</span></button>)}</div>
+    {!rows.length && <p className="rs-note">Todos os emuladores que têm suporte já estão na pasta.</p>}
+    {!ended && !!rows.length && <p className="rs-note">{reading ? 'Lendo os saves…' : `Vou copiar ${size(bytes)}.${Number.isFinite(free) ? ` Livre no destino: ${size(free)}.` : ''}`}</p>}
+    {tight && <p className="rs-cheevos-warn">Não há espaço livre suficiente. Desmarque os maiores.</p>}
+    {current && <div className="rs-home-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(part * 100)}>
+      <i style={{ transform: `scaleX(${part})` }} /><span>{progress?.total ? `${size(progress.done)} de ${size(progress.total)}` : 'Preparando…'}</span></div>}
+    <footer>
+      <button {...nav('rs-all-cancel')} onClick={cancel}>{current ? 'Parar' : ended || !rows.length ? 'Fechar' : 'Cancelar'}</button>
+      {!ended && !!rows.length && <button {...nav('rs-all-ok')} className="folder-primary" disabled={reading || !!current || !chosen.length || tight} onClick={run}>Copiar e usar esta pasta</button>}
     </footer>
   </Modal>;
 }

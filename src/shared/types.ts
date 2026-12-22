@@ -27,6 +27,10 @@ export interface Game {
   installDir?: string;
   /** Instalação da Steam em andamento, em porcentagem. */
   download?: number;
+  /** Capa própria de um jogo que não é da Steam (`gameimg://store/...`). */
+  cover?: string;
+  /** Jogo da Steam com o mesmo nome, só para usar as artes dele. */
+  artAppId?: number;
 }
 
 /** Jogos da conta Steam, instalados ou não. */
@@ -362,6 +366,18 @@ export interface LauncherApi {
   ownedGames(force?: boolean): Promise<OwnedResult>;
   /** Pede a instalação à Steam, que confirma pasta e espaço na janela dela. */
   installGame(appId: number): Promise<void>;
+  /** Jogos da Epic e da GOG que não estão neste PC. */
+  ownedStoreGames(): Promise<Game[]>;
+  installStoreGame(id: string): Promise<void>;
+  localCandidates(): Promise<import('./localGames').AddCandidate[]>;
+  localPick(): Promise<import('./localGames').AddCandidate | null>;
+  localAdd(token: string, name: string): Promise<string>;
+  localDetails(id: string): Promise<import('./localGames').LocalDetails>;
+  localSave(id: string, name: string, args: string): Promise<void>;
+  /** Escolhe outro .exe para o mesmo jogo. false = cancelado. */
+  localRelocate(id: string): Promise<boolean>;
+  localCover(id: string, clear?: boolean): Promise<boolean>;
+  localRemove(id: string): Promise<void>;
   openInSteam(appId: number): Promise<void>;
   quit(): Promise<void>;
   isFullscreen(): Promise<boolean>;
