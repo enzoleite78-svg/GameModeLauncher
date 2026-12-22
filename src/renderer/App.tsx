@@ -565,6 +565,9 @@ export function App() {
         // Ports: abre a revisão do primeiro candidato (depois de retro-setup-ports)
         if (step === 'port-review') document.querySelector<HTMLElement>('[data-nav-key="rs-port-review-0"]')?.click();
         if (step === 'retro-emus') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);
+        if (step === 'rs-cheevos') { setPanel(null); setMode('retro'); setRetroView('setup');
+          setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-tab-emus"]')?.click(), 50);
+          setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="rs-cheevos-emu-retroarc"]')?.click(), 400); }
       },
     };
   }, [setTab, setMode, openGame]);

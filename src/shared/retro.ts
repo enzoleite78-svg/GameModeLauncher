@@ -423,3 +423,26 @@ export function parseTitle(fileName: string): { title: string; tags: string[] } 
   const title = base.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   return { title: (title || base).slice(0, 200), tags };
 }
+
+// ---------------- Conquistas nos emuladores (v1.2, C4) ----------------
+
+/** Uma chave do retroarch.cfg que vai mudar. `before` null = chave ausente (será acrescentada). */
+export interface CheevosChange { key: string; before: string | null; after: string }
+export interface CheevosReview {
+  /** null quando já está tudo ligado. */
+  token: string | null;
+  file: string;
+  changes: CheevosChange[];
+  /** Usuário do RetroAchievements salvo no launcher (o RetroArch recebe o mesmo). */
+  hasUsername: boolean;
+  running: boolean;
+}
+
+/** Onde ligar o RetroAchievements em cada emulador próprio (só texto, nada é alterado). */
+export const CHEEVOS_MENUS: Record<string, string> = {
+  duckstation: 'Configurações → Conquistas',
+  pcsx2: 'Configurações → Conquistas',
+  ppsspp: 'Configurações → Ferramentas → RetroAchievements',
+  dolphin: 'Ferramentas → Conquistas (Dolphin 2407 ou mais novo)',
+  flycast: 'Settings → Achievements',
+};

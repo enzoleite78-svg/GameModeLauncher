@@ -8,7 +8,7 @@
 // Tudo que muda dados chama o main por id; o main abre os diálogos nativos e devolve o estado novo.
 // B volta: fecha o modal → volta para Consoles → sai para a estante.
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type Emulator } from '../../shared/retro';
+import { CHEEVOS_MENUS, EMULATOR_PRESETS, SYSTEMS, emptySystem, joinArgs, systemById, type CheevosReview, type Emulator } from '../../shared/retro';
 import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, PortCandidate, PortReview } from '../../shared/types';
 import { RetroAchievementSettings } from '../components/RetroAchievements';
 import { RetroSaveOptions } from '../components/RetroSaves';
@@ -28,6 +28,7 @@ type ModalState =
   | { kind: 'add'; system: string }
   | { kind: 'args'; id: string }
   | { kind: 'systems'; id: string }
+  | { kind: 'cheevos'; id: string }
   | { kind: 'detect'; list: DetectCandidate[] }
   | { kind: 'remove'; id: string };
 
@@ -136,6 +137,8 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
         close={() => closeModal('rs-args-' + modal.id)} />}
       {modal?.kind === 'systems' && <SystemsPicker emu={emus.find(e => e.id === modal.id)!} call={call}
         close={() => closeModal('rs-systems-' + modal.id)} />}
+      {modal?.kind === 'cheevos' && <CheevosModal emu={emus.find(e => e.id === modal.id)!} call={call}
+        close={() => closeModal('rs-cheevos-' + modal.id)} />}
       {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} />}
       {modal?.kind === 'remove' && (() => {
         const emu = emus.find(e => e.id === modal.id)!;
@@ -374,8 +377,9 @@ function ModelSection({ id, info, call, busy }: { id: string; info?: ModelInfo; 
 
 /** Um emulador cadastrado: comando (prévia), consoles, pasta de trabalho, testar, remover. */
 function EmulatorCard({ emu, call, busy, toast, edit }: {
-  emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove') => void;
+  emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove' | 'cheevos') => void;
 }) {
+  const cheevosMenu = emu.preset ? CHEEVOS_MENUS[emu.preset] : undefined;
   const ro = catalogReadOnly || busy;
   return (
     <div className="rs-emu">
@@ -385,7 +389,9 @@ function EmulatorCard({ emu, call, busy, toast, edit }: {
       </div>
       <code title="Prévia do comando">{emu.exe} {joinArgs(emu.args)}</code>
       <p className="rs-note">Pasta de trabalho: {emu.workdir ?? 'a do emulador'}</p>
+      {cheevosMenu && <p className="rs-note">RetroAchievements: ligue no próprio emulador em {cheevosMenu}.</p>}
       <div className="rs-actions">
+        {emu.preset === 'retroarch' && <button {...nav('rs-cheevos-' + emu.id)} disabled={busy} onClick={() => edit('cheevos')}>Ligar conquistas no RetroArch</button>}
         <button {...nav('rs-args-' + emu.id)} disabled={ro} onClick={() => edit('args')}>Argumentos</button>
         <button {...nav('rs-systems-' + emu.id)} disabled={ro} onClick={() => edit('systems')}>Consoles</button>
         <button {...nav('rs-workdir-' + emu.id)} disabled={ro}
@@ -399,6 +405,51 @@ function EmulatorCard({ emu, call, busy, toast, edit }: {
       </div>
     </div>
   );
+}
+
+/**
+ * Conquistas no RetroArch (v1.2): mostra antes o que muda no retroarch.cfg e só grava ao confirmar,
+ * com o RetroArch fechado. A senha nunca passa pelo launcher.
+ */
+function CheevosModal({ emu, call, close }: { emu: Emulator; call: Call; close: () => void }) {
+  const [hardcore, setHardcore] = useState(false);
+  const [review, setReview] = useState<CheevosReview | null>(null);
+  const [error, setError] = useState('');
+  const load = useCallback(async (mode: boolean) => {
+    setError('');
+    try { setReview(await window.api.retroCheevosReview(emu.id, mode)); }
+    catch (err) { setReview(null); setError(ipcMessage(err, 'Não foi possível ler o retroarch.cfg.')); }
+  }, [emu.id]);
+  useEffect(() => { void load(hardcore); }, [load, hardcore]);
+  const apply = async () => {
+    if (!review?.token) return;
+    if (await call(() => window.api.retroCheevosApply(review.token!), 'Conquistas ligadas no RetroArch.')) close();
+    else void load(hardcore);
+  };
+  const others = EMULATOR_PRESETS.filter(p => CHEEVOS_MENUS[p.id]);
+  return <Modal initial="rs-cheevos-hardcore" close={close}>
+    <h2 id="folder-title">Conquistas no RetroArch</h2>
+    <button {...nav('rs-cheevos-hardcore')} className="rs-cycle" onClick={() => setHardcore(h => !h)}>
+      Modo hardcore <span>‹ {hardcore ? 'Ligado: sem save states nem trapaças' : 'Desligado'} ›</span></button>
+    {error && <p className="rs-cheevos-warn">{error}</p>}
+    {review && <>
+      <p className="rs-note">{review.file}</p>
+      {review.changes.length ? <ul className="rs-cheevos-changes">
+        {review.changes.map(c => <li key={c.key}><code>{c.key}</code>
+          <span>{c.before === null ? 'ausente' : '"' + c.before + '"'} → <b>"{c.after}"</b></span></li>)}
+      </ul> : <p className="rs-note">Já está tudo ligado. Nada para mudar.</p>}
+      {!review.hasUsername && <p className="rs-cheevos-warn">Salve o usuário do RetroAchievements em Fontes para o RetroArch usar a mesma conta.</p>}
+      {review.running && <p className="rs-cheevos-warn">O RetroArch está aberto. Feche-o para gravar.</p>}
+      <p className="rs-note">Antes de gravar, o launcher guarda uma cópia em retroarch.cfg.launcher-bak. As outras linhas não mudam.</p>
+      <p className="rs-note">A senha nunca passa pelo launcher: na primeira vez, abra o RetroArch em Configurações → Conquistas e digite a senha. Ele guarda um token próprio e não pede de novo.</p>
+    </>}
+    <details className="rs-cheevos-others"><summary {...nav('rs-cheevos-others')}>Outros emuladores com RetroAchievements</summary>
+      <ul>{others.map(p => <li key={p.id}><b>{p.name}</b>: {CHEEVOS_MENUS[p.id]}</li>)}</ul></details>
+    <footer>
+      <button {...nav('rs-cheevos-cancel')} onClick={close}>Cancelar</button>
+      <button {...nav('rs-cheevos-ok')} className="folder-primary" disabled={!review?.token || review.running} onClick={apply}>Gravar no retroarch.cfg</button>
+    </footer>
+  </Modal>;
 }
 
 /** Escolha do emulador a cadastrar: presets que atendem o console, Personalizado ou Detectar numa pasta. */

@@ -180,6 +180,9 @@ export interface LauncherApi {
   retroEmulatorWorkdir(id: string, reset: boolean): Promise<RetroState | null>;
   retroRemoveEmulator(id: string): Promise<RetroState>;
   retroTestEmulator(id: string): Promise<{ ok: boolean; message: string }>;
+  /** v1.2 (C4): revisão e gravação das conquistas no retroarch.cfg. */
+  retroCheevosReview(emulatorId: string, hardcore: boolean): Promise<import('./retro').CheevosReview>;
+  retroCheevosApply(token: string): Promise<boolean>;
   retroDetect(): Promise<DetectCandidate[] | null>;
   retroAddDetected(tokens: string[]): Promise<RetroState>;
   onRetroChanged(cb: () => void): () => void;

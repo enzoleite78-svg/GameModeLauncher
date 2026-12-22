@@ -61,6 +61,7 @@ import { readSteamKey } from './steamKey';
 import { GameDetails, iconPath, stats } from './details';
 import { AchievementWatcher, parseRecent, parseSteamProgress, type Target as AchievementTarget, type Unlock } from './achievements';
 import { Rpcs3Trophies } from './rpcs3Trophies';
+import { RetroArchCheevos } from './retroarchCheevos';
 import { AchievementShelfService } from './achievementShelf';
 import { AchievementPopup } from './achievementPopup';
 import { download as raDownload } from './retroAchievements';
@@ -1096,6 +1097,14 @@ async function start() {
   handle('retro:emulatorWorkdir', (_, id, reset) => retro.emulatorWorkdir(needWin(), id, reset));
   handle('retro:removeEmulator', (_, id) => retro.removeEmulator(id));
   handle('retro:testEmulator', (_, id) => retro.testEmulator(id));
+  // v1.2 (C4): conquistas no RetroArch. Revisão por token; a senha nunca passa pelo launcher.
+  const cheevos = new RetroArchCheevos({
+    exe: id => catalog.retro.emulators.find(e => e.id === id && e.preset === 'retroarch')?.exe,
+    username: async () => (await readRaCredentials(catalog))?.username ?? null,
+    running: () => processFiles(file => path.basename(file).toLowerCase() === 'retroarch.exe').length > 0,
+  });
+  handle('retro:cheevosReview', (_, id, hardcore) => cheevos.review(id, hardcore));
+  handle('retro:cheevosApply', async (_, token) => { await cheevos.apply(token); return true; });
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
   handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
@@ -2155,6 +2164,8 @@ async function seedRetro() {
     const emulator = { id: 'emu-retroarc', preset: 'retroarch', name: 'RetroArch', exe: path.join(ra, 'retroarch.exe'),
       args: ['-L', '{core}', '{rom}'], workdir: null, systems: ['snes', 'gba'] };
     await fs.writeFile(emulator.exe, '');
+    // v1.2 (C4): cfg fictício para a revisão das conquistas.
+    await fs.writeFile(path.join(ra, 'retroarch.cfg'), 'video_fullscreen = "true"\r\ncheevos_enable = "false"\r\ncheevos_hardcore_mode_enable = "false"\r\n');
     await fs.writeFile(path.join(shaderDir, 'CRT suave.slangp'), '# Preset de demonstração');
     await fs.writeFile(path.join(shaderDir, 'Scanlines.glslp'), '# Preset de demonstração');
     await fs.writeFile(path.join(bios, 'gba_bios.bin'), 'Amostra fictícia de formato diferente');
