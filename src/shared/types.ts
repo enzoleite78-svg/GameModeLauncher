@@ -164,7 +164,7 @@ export interface LauncherApi {
   onPauseAction(cb: (action: import('../renderer/lib/input').Action) => void): () => void;
   /** v1.2: família do controle que mandou a última ação do pause (glyphs). */
   onPauseFamily(cb: (family: 'xbox' | 'playstation' | 'nintendo') => void): () => void;
-  onPauseRoute(cb: (route: 'home' | 'settings' | 'discord') => void): () => void;
+  onPauseRoute(cb: (route: 'home' | 'settings' | 'discord' | 'shelf') => void): () => void;
   raUsername(): Promise<string | null>;
   raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
   onRaChanged(cb: () => void): () => void;

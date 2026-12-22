@@ -2018,6 +2018,9 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 .ss-candidates img { width: 3rem; max-height: 4.5rem; object-fit: contain; }
 .rg-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; align-items: start; }
 .rg-fields, .rg-options { display: grid; gap: .6rem; }
+.game-controls .rg-options, .retro-game-page .game-controls { margin-top: 1rem; }
+.game-controls .rg-options button { flex-wrap: wrap; align-items: center; }
+.game-controls strong { color: var(--accent); }
 .rg-fields button, .rg-options button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }
 .rg-fields strong, .rg-options code { overflow-wrap: anywhere; white-space: pre-wrap; }
 .retro-game-page .sheet-actions { display: flex; flex-wrap: wrap; gap: .5rem; }

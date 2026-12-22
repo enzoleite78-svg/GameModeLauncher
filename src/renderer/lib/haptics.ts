@@ -2,15 +2,15 @@
 import { getSettings } from './settings';
 
 import { hapticDuration, hapticPower } from '../../shared/controllers';
-import { activeController } from './input';
+import { activeController, gameHaptics } from './input';
 
 export function pulse(kind: keyof typeof hapticDuration) {
   const s = getSettings();
-  if (!s.haptics) return;
   if(!document.hasFocus()){
     void window.api.vibrate(kind).catch(()=>{});
     return;
   }
+  if (!(gameHaptics() ?? s.haptics)) return;
   const power = hapticPower[s.hapticStrength];
   const active=activeController();
   for (const pad of navigator.getGamepads?.() ?? []) {

@@ -2,6 +2,7 @@ import { storeNames } from '../../shared/stores';
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Artwork } from '../../shared/artwork';
 import { PersonalPanel } from '../components/PersonalPanel';
+import { GameControlPanel } from '../components/GameControls';
 import { ArtPicker } from '../components/ArtPicker';
 import type { Game } from '../../shared/types';
 import { useOrganization } from '../lib/organization';
@@ -166,6 +167,7 @@ export function GamePage({
           </div>
         </div>
         <PersonalPanel key={game.id} appId={identity} />
+        <GameControlPanel key={'controls-' + game.id} id={steam ? 'steam:' + game.appId : game.id} steam={steam ? game.appId : undefined} />
         {steam&&<Achievements id={game.appId} onSettings={onSettings} />}
         <Gallery appId={identity} onToast={onToast} />
       </section>

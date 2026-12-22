@@ -81,7 +81,7 @@ export class Overlay {
     win.setIgnoreMouseEvents(mode==='mouse');
     this.main.webContents.send('pause:block',true);
   }
-  dismiss(destination?: 'home' | 'settings' | 'discord' | 'quit') {
+  dismiss(destination?: 'home' | 'settings' | 'discord' | 'shelf' | 'quit') {
     const win = this.window;
     if (!win) return;
     const external = !!this.mode;

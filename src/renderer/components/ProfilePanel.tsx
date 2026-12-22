@@ -12,7 +12,8 @@ const hours = (ms: number) => {
 };
 
 /** Painel aberto pela bolinha do Header: avatar, nome e últimos jogos da conta atual. */
-export function ProfilePanel({ avatar, profile, games, close, choose, open, toast, player, onSettings, onStatistics, initialFriends = false, returnFromStats = false }: {
+export function ProfilePanel({ avatar, profile, games, close, choose, open, toast, player, onSettings, onStatistics, onShelf, returnFromShelf, initialFriends = false, returnFromStats = false }: {
+  onShelf: () => void; returnFromShelf: boolean;
   player?: string | null; onSettings:()=>void; onStatistics:()=>void; initialFriends?:boolean; returnFromStats?:boolean;
   avatar: Avatar; profile: Profile | null; games: Game[]; close: () => void;
   choose: (a: Avatar) => void; open: (g: Game) => void; toast: (t: string, tone?: 'info' | 'ok' | 'warn') => void;
@@ -31,10 +32,11 @@ export function ProfilePanel({ avatar, profile, games, close, choose, open, toas
     : [...games].filter(g => g.lastPlayed > 0).sort((a, b) => b.lastPlayed - a.lastPlayed).slice(0, 6).map(game => ({ game, info: undefined }));
   const last = list[0]?.game;
 
-  return <Modal initial={returnFromStats?'profile-statistics':initialFriends?'profile-friends':`pick-${avatar}`} close={close}>
+  return <Modal initial={returnFromShelf?'profile-shelf':returnFromStats?'profile-statistics':initialFriends?'profile-friends':`pick-${avatar}`} close={close}>
     <div className="profile-panel">
       <h2 id="folder-title">{profile?.name || 'Jogador'}</h2>
       <div className="social-tabs" aria-label="Seções do perfil">
+        <button {...nav('profile-shelf')} onClick={onShelf}>Conquistas</button>
         <button {...nav('profile-activity')} aria-pressed={!friends} onClick={()=>setFriends(false)}>Atividade</button>
         <button {...nav('profile-friends')} aria-pressed={friends} onClick={()=>setFriends(true)}>Amigos</button>
       </div>

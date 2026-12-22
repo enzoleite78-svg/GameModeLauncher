@@ -8,6 +8,7 @@ import { RetroManualPanel } from '../components/RetroManualPanel';
 import { RetroAchievementsPanel } from '../components/RetroAchievements';
 import { RetroSavesPanel } from '../components/RetroSaves';
 import { RetroShader } from '../components/RetroRuntime';
+import { GameControlPanel } from '../components/GameControls';
 import { RetroScraperGame } from '../components/RetroScraper';
 import { RetroVersionsPanel } from '../components/RetroVersions';
 import { RetroMedia } from '../components/RetroMedia';
@@ -123,6 +124,7 @@ export function RetroGamePage({ game, state, summary, close }: {
           </button>}
         </div>}
         {game.kind === 'rom' && emulator?.preset === 'retroarch' && <RetroShader system={game.system} game={game.id} selected={profile?.shader} />}
+        <GameControlPanel key={game.id} id={game.id} />
         {error && !editing && <p role="alert">{error}</p>}
       </section>}
       {tab === 'Mídias' && <>

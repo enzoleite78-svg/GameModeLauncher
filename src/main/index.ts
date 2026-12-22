@@ -3,10 +3,12 @@ import { safeMode } from './safeBoot';
 import { mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { homedir, tmpdir } from 'node:os';
+import { captureShelf } from './captureShelf';
 import { validCaptureStep, captureLibrary, captureGridSource, capturePcCount, captureRetroLibrary, capturePerformanceImage } from './captureLibrary';
 import { measureCapture } from './capturePerformance';
 import { app, BrowserWindow, dialog, globalShortcut, ipcMain, net, protocol, screen, shell } from 'electron';
-import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, type Haptic } from '../shared/controllers';
+import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessionControls, type Haptic } from '../shared/controllers';
+import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
 import { displayList, prepareDisplay } from './native/display';
 import { listPowerPlans, changePowerPlan } from './powerPlans';
@@ -775,6 +777,10 @@ function runCapture(dir: string) {
         await wait(200);
       }
       const after = await win!.webContents.executeJavaScript('document.activeElement?.dataset?.navKey ?? null');
+      const controls = step === 'game-controls' || step === 'retro-controls';
+      if (controls && after !== 'gc-mouseOnPause') {
+        console.error('A captura não alcançou os ajustes do controle.'); app.exit(1); return;
+      }
       if (step === 'updates-confirm' && after !== 'update-cancel') {
         console.error('A confirmação de atualização não focou Cancelar.'); app.exit(1); return;
       }
@@ -792,7 +798,8 @@ function runCapture(dir: string) {
       }
       console.log(`[capture] ${step}: ${before} -> ${after}`);
       const screenshot = await cdp.sendCommand('Page.captureScreenshot', {
-        format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 },
+        // Preserva a rolagem até os ajustes, que ficam abaixo do trailer no PC.
+        format: 'png', captureBeyondViewport: !controls, clip: { x: 0, y: 0, width, height, scale: 1 },
       });
       await fs.writeFile(path.join(dir, `${step}.png`), Buffer.from(screenshot.data, 'base64'));
     }
@@ -1363,8 +1370,9 @@ async function start() {
     retroGames: () => catalog.retro.games,
     trophies,
   });
-  handle('achievements:shelf', () => shelf.shelf());
-  handle('achievements:shelfGame', (_, source, key) => shelf.game(source, key));
+  const sample = pcFixture && process.env.CAPTURE_STEPS?.includes('achievement-shelf') ? captureShelf() : null;
+  handle('achievements:shelf', () => sample ? { games: sample.games, totals: sample.totals, sources: sample.sources } : shelf.shelf());
+  handle('achievements:shelfGame', (_, source, key) => sample ? sample.game(source, key) : shelf.game(source, key));
   const backupDemo=!!simulated&&process.env.CAPTURE_BACKUP==='1';
   const backupSummary={created:Date.now(),games:86,manuals:3,captures:8,files:49,bytes:18245210};
   const backup=new BackupService({
@@ -1904,8 +1912,10 @@ async function start() {
     if(vibrating!==undefined)pads?.vibrate(vibrating,0,0);
     vibrating=undefined;
   }
+  // shortcutApp só é armado depois da confirmação e é limpo ao terminar a sessão.
+  const activeControls = () => sessionControls(catalog.controllers, shortcutApp);
   function vibrate(kind:Haptic) {
-    if(!pads || !catalog.settings.haptics)return;
+    if(!pads || !(activeControls().haptics ?? catalog.settings.haptics))return;
     const connected=pads.read();
     // Controles HID (jogador 5 em diante) não vibram: o DualSense fica só em leitura.
     if((input?.activePlayer ?? 0) >= 5)return;
@@ -2021,7 +2031,7 @@ async function start() {
     if (action === 'lower' || action === 'raise' || action === 'mute') return volume(action) ? {} : { error:'Volume indisponível.' };
     // v1.2: "discord" traz o launcher para a frente já na aba do Discord.
     if (action === 'discord' && (safeMode || !catalog.settings.discordTab)) return { error: 'Discord desligado nas Configurações.' };
-    if (action === 'home' || action === 'settings' || action === 'discord') {
+    if (action === 'home' || action === 'settings' || action === 'discord' || action === 'shelf') {
       if (external) menu?.dismiss(action);
       else main.webContents.send('pause:route',action);
       return {};
@@ -2048,7 +2058,13 @@ async function start() {
     else menu.toggle('quick');
   };
   if (!captureDir && menu) {
-    const toggle = () => { if (!main.isDestroyed()) menu.toggle(); };
+    const toggle = () => {
+      if (main.isDestroyed()) return;
+      // Pelo teclado ainda deve ser possível pausar se o controle tiver sido desconectado.
+      const mouse = !menu.window && pads && inputAvailable && activeControls().mouseOnPause &&
+        (pads.read().length || hidPads?.count);
+      menu.toggle(mouse ? 'mouse' : undefined);
+    };
     let keys = false;
     gameKeys = {
       on() {
@@ -2107,7 +2123,7 @@ async function start() {
           const tuning=profileFor(config,'xbox');
           if (!pad || !mouse.tick(pad, now, config.profiles.xbox?.speed ?? catalog.settings.mouseSpeed,tuning)) { mouse.stop(); menu.dismiss(); }
           return true;
-        }, quickToggle, ()=>catalog.controllers, ()=>!!menu.mode,
+        }, quickToggle, ()=>activeControls().config, ()=>!!menu.mode,
         held => { if (!main.isDestroyed()) main.webContents.send('input:guide', held); });
       // Com o pause focado, a Gamepad API dele já lê o DualSense e o Switch: o HID fica só no Guide e no modo mouse.
       input.routeDirect = () => !menu.window?.isFocused();

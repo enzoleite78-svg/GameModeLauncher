@@ -5,6 +5,10 @@
 import { actions, controllerFamily, defaultControllers, navThreshold, physicalButton, physicalLabel, profileFor, standard, type ButtonAction } from '../../shared/controllers';
 
 let controllerConfig = defaultControllers;
+let playingId: string | undefined;
+// A Gamepad API da janela em foco usa o mesmo ajuste de vibração da entrada nativa.
+export function setControllerGame(id?: string) { playingId = id; }
+export const gameHaptics = () => playingId ? controllerConfig.games?.[playingId]?.haptics : undefined;
 let activeIndex: number | undefined;
 export const activeController = () => activeIndex;
 

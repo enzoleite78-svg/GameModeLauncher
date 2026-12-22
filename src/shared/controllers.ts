@@ -1,3 +1,5 @@
+import { pcId } from './stores';
+import { gameKey } from './retro';
 // Perfis alteram apenas as ações do launcher. Os índices são do mapeamento padrão da Gamepad API.
 export const families = ['xbox','playstation','nintendo','generic'] as const;
 export type Family = typeof families[number];
@@ -24,8 +26,41 @@ export interface ControllerProfile {
   bindings: number[];
 }
 export interface Controllers {
+  games?: Record<string, GameControls>;
   profiles: Partial<Record<Family, ControllerProfile>>;
   shortcuts: Shortcuts;
+}
+// Campo ausente herda o valor global, inclusive em catálogos anteriores à v1.2.
+export interface GameControls {
+  haptics?: boolean;
+  mouseOnPause?: boolean;
+  pause?: Gesture;
+  quick?: Gesture;
+}
+
+export function gameShortcuts(base: Shortcuts, game: GameControls): Shortcuts {
+  let pause = game.pause ?? base.pause;
+  let quick = game.quick ?? base.quick;
+  // Gesto do jogo igual ao global herdado da outra ação (o perfil global mudou depois):
+  // a ação herdada fica com o gesto global da que foi trocada, como numa troca.
+  if (pause === quick) {
+    if (game.pause === undefined) pause = base.quick;
+    else quick = base.pause;
+  }
+  // Se um dos atalhos usar o gesto do mouse, o mouse recebe o gesto que ficou livre.
+  const mouse = [base.mouse, base.pause, base.quick].find(g => g !== pause && g !== quick)!;
+  return { pause, quick, mouse };
+}
+
+// A sessão confirmada usa o appId, o ID da loja ou o prefixo retro: dos atalhos globais.
+export function sessionControls(config: Controllers, session: number | string) {
+  const id = typeof session === 'number' ? 'steam:' + session : session.replace(/^retro:/, '');
+  const game = session ? config.games?.[id] : undefined;
+  return {
+    config: game ? { ...config, shortcuts: gameShortcuts(config.shortcuts, game) } : config,
+    haptics: game?.haptics,
+    mouseOnPause: game?.mouseOnPause ?? false,
+  };
 }
 export const defaultControllers: Controllers = {profiles:{},shortcuts:defaultShortcuts};
 export function defaultProfile(family:Family):ControllerProfile {
@@ -50,8 +85,22 @@ export function validProfile(p:unknown):p is ControllerProfile {
     new Set(p.bindings).size===standard.length && standard.every(i=>(p.bindings as unknown[]).includes(i));
 }
 export function validControllers(c:unknown):c is Controllers {
-  if(!record(c)||Object.keys(c).length!==2||!record(c.profiles)||!record(c.shortcuts))return false;
+  if(!record(c)||Object.keys(c).some(k=>!['profiles','shortcuts','games'].includes(k))||!record(c.profiles)||!record(c.shortcuts))return false;
   const shortcuts=c.shortcuts;
+  if (c.games !== undefined) {
+    if (!record(c.games) || Object.keys(c.games).length > 2000) return false;
+    for (const [id, game] of Object.entries(c.games)) {
+      if ((!pcId(id) && !gameKey(id)) || !record(game)) return false;
+      for (const [key, value] of Object.entries(game)) {
+        if (key === 'haptics' || key === 'mouseOnPause') {
+          if (typeof value !== 'boolean') return false;
+        } else if ((key !== 'pause' && key !== 'quick') || !(gestures as readonly unknown[]).includes(value)) return false;
+      }
+      // Só os dois gestos escolhidos no jogo precisam diferir: o herdado se ajusta em gameShortcuts,
+      // para que mudar o perfil global nunca seja recusado por causa de um jogo.
+      if (game.pause !== undefined && game.pause === game.quick) return false;
+    }
+  }
   return Object.entries(c.profiles).every(([key,value])=>(families as readonly string[]).includes(key)&&validProfile(value)) &&
     Object.keys(shortcuts).length===3 && shortcutActions.every(a=>(gestures as readonly unknown[]).includes(shortcuts[a])) &&
     new Set(Object.values(shortcuts)).size===3;

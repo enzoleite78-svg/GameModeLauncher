@@ -68,11 +68,15 @@ function current(): HTMLElement | null {
 
 // Uma grade virtual pode precisar montar o destino antes de transferir o foco.
 type GridMove = (key: string, dir: Dir) => boolean | undefined;
-let gridMove: GridMove | undefined;
+// Uma grade em diálogo pode cobrir a Biblioteca. Ao fechar, devolve a navegação à grade anterior.
+const gridMoves: GridMove[] = [];
 
 export function registerGridMove(handler: GridMove) {
-  gridMove = handler;
-  return () => { if (gridMove === handler) gridMove = undefined; };
+  gridMoves.push(handler);
+  return () => {
+    const i = gridMoves.indexOf(handler);
+    if (i >= 0) gridMoves.splice(i, 1);
+  };
 }
 
 export function rememberedKey(screen: string) {
@@ -81,6 +85,7 @@ export function rememberedKey(screen: string) {
 
 export function move(dir: Dir): boolean {
   const cur = current();
+  const gridMove = gridMoves.at(-1);
   if (cur?.dataset.navGroup === 'grid' && gridMove) {
     const handled = gridMove(cur.dataset.navKey!, dir);
     if (handled !== undefined) return handled;

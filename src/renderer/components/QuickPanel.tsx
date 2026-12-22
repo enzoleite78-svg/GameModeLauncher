@@ -63,6 +63,7 @@ const actions: [QuickAction,string][] = [
   ['lower','Volume −'],['raise','Volume +'],['mute','Mudo'],['capture','Captura de tela'],
   ['keyboard','Teclado virtual'],['mouse','Modo mouse'],['home','Ir para a Home'],
   ['settings','Configurações'],['discord','Discord'],['dnd','Não perturbe'],['hud','HUD compacto'],
+  ['shelf','Conquistas'],
 ];
 
 export function QuickPanel({ external, close, deviceMode }: {
@@ -139,7 +140,7 @@ export function QuickPanel({ external, close, deviceMode }: {
       if(reply.error){setError(reply.error);return;}
       if(reply.settings)setSettings(reply.settings);
       if(reply.hud!==undefined)setHud(reply.hud);
-      if (['home','settings','discord','capture','mouse','keyboard'].includes(action))close();
+      if (['home','settings','discord','capture','mouse','keyboard','shelf'].includes(action))close();
     } catch { setError('Não foi possível aplicar a ação.'); }
     finally{busy.current=false;}
   }

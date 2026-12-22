@@ -23,10 +23,12 @@ import { GamePage } from './screens/GamePage';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
 import { Setup, type Panel } from './screens/Setup';
+import { setControllerGame } from './lib/input';
 import { Retro } from './screens/Retro';
 import { RetroSetup } from './screens/RetroSetup';
 import { Statistics } from './components/Statistics';
 import { ProfilePanel } from './components/ProfilePanel';
+import { AchievementShelfPanel } from './components/AchievementShelfPanel';
 import { setAvatarVersion } from './lib/avatar';
 import { getSettings, initSettings, updateSettings, useSettings } from './lib/settings';
 import { setPlaying } from './lib/appearance';
@@ -62,6 +64,8 @@ export function App() {
   const [newsOpen,setNewsOpen]=useState(false);
   const [profileFriends,setProfileFriends]=useState(false);
   const [statsOpen,setStatsOpen]=useState(false);
+  const [shelfOrigin, setShelfOrigin] = useState<'profile' | 'quick'>();
+  const [returnFromShelf, setReturnFromShelf] = useState(false);
   const [returnFromStats,setReturnFromStats]=useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const settings = useSettings();
@@ -131,6 +135,12 @@ export function App() {
     setControlTab(undefined);
   }
   const [quick,setQuick]=useState(false);
+  // Mantém a ordem dos ouvintes de Voltar mesmo que o App atualize com a lista aberta.
+  const closeShelf = useCallback(() => {
+    if (shelfOrigin === 'profile') { setReturnFromShelf(true); setProfileOpen(true); }
+    else setQuick(true);
+    setShelfOrigin(undefined);
+  }, [shelfOrigin]);
   useEffect(()=>window.api.onQuickToggle(()=>{
     if (quick) window.dispatchEvent(new Event('quick-close'));
     else setQuick(true);
@@ -182,6 +192,11 @@ export function App() {
   // Jogo retrô aberto pelo emulador (v0.5): mesmo efeito de "jogando" (pausa trailers/animações e a estante).
   const [retroRun, setRetroRun] = useState<RetroRun | null>(null);
   const [shelfOn, setShelfOn] = useState(false); // estante 3D aberta (muda as dicas)
+  useEffect(() => {
+    setControllerGame(retroRun?.phase === 'running' ? retroRun.gameId :
+      runningId ? typeof runningId === 'number' ? 'steam:' + runningId : runningId : undefined);
+    return () => setControllerGame();
+  }, [runningId, retroRun]);
   useEffect(() => setPlaying(runningId !== 0 || retroRun?.phase === 'running'), [runningId, retroRun?.phase]);
   useEffect(() => window.api.onCapture(() => pulse('capture')), []);
 
@@ -297,6 +312,7 @@ export function App() {
 
   // Continuar não toca na pilha. Só os dois destinos explícitos trocam de tela.
   useEffect(() => window.api.onPauseRoute(destination => {
+    setShelfOrigin(destination === 'shelf' ? 'quick' : undefined);
     setProfileOpen(false);
     setStatsOpen(false);
     setNewsOpen(false);
@@ -427,6 +443,17 @@ export function App() {
       settings: (patch: Partial<Settings>) => updateSettings(patch),
       playing: (on: boolean) => setPlaying(on),
       go(step: string) {
+        // A leitura do catálogo pode terminar depois do primeiro quadro. Nas capturas,
+        // aguarda o botão habilitado em vez de depender de um atraso fixo de 50 ms.
+        function focusPreview(key: string, retries = 60) {
+          requestAnimationFrame(() => {
+            if (!focusByKey(key, false)) {
+              if (retries > 0) focusPreview(key, retries - 1);
+            } else if (key === 'gc-mouseOnPause') {
+              document.querySelector('.game-controls')?.scrollIntoView({ block: 'center', behavior: 'instant' });
+            }
+          });
+        }
         if (step.startsWith('move-')) {
           step.slice(5).split('-').forEach((d) => move(d as 'up'));
           return;
@@ -466,6 +493,8 @@ export function App() {
         if (step === 'steam-popup-help') document.querySelector<HTMLElement>('[data-nav-key="set-steam-popup-help"]')?.click();
         if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid', 'safe-retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
+        if (step === 'game-controls' || step === 'retro-controls') focusPreview('gc-mouseOnPause');
+        if (step === 'retro-first') document.querySelector<HTMLElement>('.rgrid button')?.click();
         if (['home-wheel', 'wheel-installed', 'wheel-never', 'wheel-draw', 'wheel-open', 'wheel-close'].includes(step)) {
           const button = document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`);
           button?.focus();
@@ -526,6 +555,8 @@ export function App() {
           setNewsOpen(false);setProfileFriends(step==='social-friends');setProfileOpen(true);
         }
         if(step==='statistics'||step.startsWith('recap-')){setProfileOpen(false);setStatsOpen(true);}
+        if (step === 'achievement-shelf') document.querySelector<HTMLElement>('[data-nav-key="profile-shelf"]')?.click();
+        if (step === 'shelf-list') document.querySelector<HTMLElement>('.award-card')?.click();
         if(step==='social-news'){setProfileOpen(false);setNewsOpen(true);}
         if (step === 'idle-dim' || step === 'idle-rest') forceIdle(step === 'idle-dim' ? 'dim' : 'rest');
         if (step === 'gallery') document.querySelector<HTMLElement>('[data-nav-key="capture-0"]')?.focus();
@@ -535,7 +566,7 @@ export function App() {
         if (step === 'retro-grid') { (window as unknown as { __museumOff?: boolean }).__museumOff = true; setMode('pc'); setTimeout(() => setMode('retro'), 50); }
         // Retrô (v0.5): tela de consoles com um console focado e a visão de emuladores.
         if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
-        if (step.startsWith('retro-setup-')) setTimeout(() => document.querySelector<HTMLElement>(`[data-nav-key="rs-sys-${step.slice(12)}"]`)?.focus(), 50);
+        if (step.startsWith('retro-setup-')) focusPreview('rs-sys-' + step.slice(12));
         // A captura usa o mesmo controle focalizável da configuração do console.
         if (step === 'rs-console-sound') focusByKey('set-consoleSound', true);
         // Estante: teclas como o usuário apertaria (o Retro.tsx repassa para o Museu).
@@ -619,10 +650,10 @@ export function App() {
       ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'discord') {
-    screen = <Discord covered={profileOpen || statsOpen || newsOpen || !!launching || quick || !!steamAttention} exit={exitDetails} />;
+    screen = <Discord covered={!!shelfOrigin || profileOpen || statsOpen || newsOpen || !!launching || quick || !!steamAttention} exit={exitDetails} />;
     hints = [['accept', 'Selecionar'], ['back', 'Sair']];
   } else if (route.name === 'details') {
-    screen = <Details covered={profileOpen || statsOpen || newsOpen || !!launching || quick} onSettings={() => setPanel('settings')} exit={exitDetails} />;
+    screen = <Details covered={!!shelfOrigin || profileOpen || statsOpen || newsOpen || !!launching || quick} onSettings={() => setPanel('settings')} exit={exitDetails} />;
     hints = settings.detailsURL ? [['lb', 'Página anterior'], ['rb', 'Avançar'], ['back', 'Sair']] : [['accept', 'Selecionar'], ['lb', 'Abas']];
   } else if (route.name === 'folders') {
     screen = <FolderList open={openFolder} back={goBack} />;
@@ -710,14 +741,17 @@ export function App() {
       <Toasts items={toasts}/>
       <Rest games={all} />
       {statsOpen&&<Statistics key={lib.steamId64??''} close={()=>{setReturnFromStats(true);setStatsOpen(false);setProfileOpen(true);}}/>}
+      {shelfOrigin && <AchievementShelfPanel key={lib.steamId64 ?? ''} close={closeShelf} />}
       {newsOpen&&<NewsPanel key={lib.steamId64??''} games={games}
         close={()=>{setNewsOpen(false);requestAnimationFrame(()=>focusByKey('tab-news',false));}}/>}
       {profileOpen && <ProfilePanel key={lib.steamId64??''} player={lib.steamId64} initialFriends={profileFriends} returnFromStats={returnFromStats}
-        onStatistics={()=>{setProfileOpen(false);setStatsOpen(true);}}
+        returnFromShelf={returnFromShelf}
+        onShelf={() => { setProfileOpen(false); setShelfOrigin('profile'); }}
+        onStatistics={()=>{setReturnFromShelf(false);setProfileOpen(false);setStatsOpen(true);}}
         onSettings={()=>{setProfileOpen(false);setPanel('settings');}}
         avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
         open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}
-        close={() => { setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
+        close={() => { setReturnFromShelf(false); setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
       {steamAttention && (
         <div className="launch-overlay steam-attention" data-nav-layer role="alertdialog" aria-labelledby="steam-attention-title">
           <div className="launch-card">
