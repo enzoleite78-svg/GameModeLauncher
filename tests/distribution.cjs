@@ -160,6 +160,8 @@ test('O executável portátil empacotado grava catalog.json ao lado do exe',
     assert.equal(packaged.repository, pkg.repository);
     assert.equal(packaged.license, pkg.license);
     assert.ok(listPackage(asar).every(file => !/\.glb$|[/\\]retro3d[/\\]/i.test(file)));
+    // O instalador publicado entra no Google sem pedir arquivo. A falha não mostra a chave.
+    assert.ok(/[\w-]{10,}\.apps\.googleusercontent\.com/.test(extractFile(asar, 'dist/main/index.cjs').toString()), 'sem a chave do Google');
     // Confere os documentos por inteiro para detectar cópias antigas, sem depender da caixa do nome.
     for (const file of ['README.md', 'LICENSE']) {
       assert.deepEqual(await fs.readFile(path.join(resources, file)), await fs.readFile(file));

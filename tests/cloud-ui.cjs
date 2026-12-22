@@ -1,0 +1,143 @@
+// Nuvem de saves pela tela (v1.7), com o controle. A nuvem é uma pasta e o segundo aparelho é simulado: nada sai para a internet.
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { load } = require('./cloud-kit.cjs');
+
+process.env.RETRO_STABLE_MS ??= '50';
+const ID = 'local:11111111-1111-4111-8111-111111111111', OTHER = 'local:22222222-2222-4222-8222-222222222222';
+let at, put, picked;
+require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, capture }) => {
+  const until = async (code, what) => { for (let i = 0; i < 80; i++) { if (await js(code)) return; await wait(100); } await capture('nuvem-falha'); assert.fail('não apareceu: ' + what); };
+  const has = k => `!!document.querySelector('[data-nav-key="${k}"]')`, panel = "document.querySelector('.cloud-panel')?.innerText ?? ''", dialog = "document.querySelector('.folder-dialog')?.innerText ?? ''";
+  const see = async name => { await js("document.querySelector('.cloud-panel').scrollIntoView({ block: 'center', behavior: 'instant' })"); await wait(400); await capture(name); };
+  const open = async id => { await js("window.__debug.go('library')"); await until(has('lib-' + id), 'jogo na biblioteca'); await click('lib-' + id); await until("!!document.querySelector('.game-page .cloud-panel')", 'painel da nuvem'); };
+  // Sem conta: o painel oferece o login.
+  await open(ID);
+  await until(`(${panel}).includes('Não conectado')`, 'situação');
+  await see('nuvem-sem-conta');
+  await click('cloud-login');
+  await until(has('cloud-connect-' + ID), 'botão Conectar');
+  assert.match(await js(panel), /Quer guardar no seu Google Drive/);
+  await see('nuvem-oferta');
+  await click('cloud-connect-' + ID);
+  await until(has('cloud-folder-option-0'), 'pasta conhecida');
+  assert.match(await js(dialog), /Castelo Azul/);
+  assert.equal(await js(`document.querySelector('[data-nav-key=cloud-folder-option-0]').getAttribute('aria-pressed')`), 'true');
+  await wait(300); await capture('nuvem-conectar');
+  // B desiste sem ligar nada.
+  await pad(1); await wait(400);
+  assert.equal(await key(), 'cloud-connect-' + ID);
+  assert.deepEqual((await js('window.api.cloudOverview()')).entries, []);
+  await click('cloud-connect-' + ID); await until(has('cloud-folder-option-0'), 'pasta conhecida');
+  await click('cloud-ok');
+  await until(`(${panel}).includes('Em dia')`, 'jogo na nuvem');
+  await until("!!document.querySelector('.cloud-chip.synced')", 'selo no topo');
+  await see('nuvem-em-dia');
+
+  // Outro aparelho joga no mesmo save.
+  const { CloudSync, FolderStore } = load(['cloudSync', 'cloudStore']);
+  const deck = new CloudSync({ file: at('deck/saves.json'), dir: at('deck'), deviceName: 'Steam Deck', store: () => new FolderStore(at('NuvemDeTeste')), running: async () => null, foreign: async () => false, forbidden: () => [] });
+  fs.mkdirSync(at('saves-deck'));
+  const [game] = await deck.games('Castelo Azul');
+  await deck.connect('j', '', at('saves-deck'), game.id);
+  put('saves-deck/fase.sav', 'fase 9 do Deck'); await deck.sync('j', null);
+  await click('cloud-sync-' + ID);
+  await until("document.body.innerText.includes('Trouxe o save de Steam Deck')", 'save trazido');
+  assert.equal(fs.readFileSync(at('Documents/Castelo Azul/fase.sav'), 'utf8'), 'fase 9 do Deck');
+
+  // Conflito ao apertar Jogar: pergunta antes de abrir.
+  put('saves-deck/fase.sav', 'fase 12 do Deck'); await deck.sync('j', null);
+  put('Documents/Castelo Azul/fase.sav', 'fase 10 do PC');
+  await js("document.querySelector('[data-nav-key=game-play]').focus()"); await pad(0);
+  await until(has('cloud-choose-cloud'), 'pergunta do conflito');
+  assert.equal(await key(), 'cloud-choose-cancel');
+  assert.match(await js(dialog), /Steam Deck/);
+  await wait(500); await capture('nuvem-conflito');
+  assert.equal(await js("document.body.innerText.includes('Não foi possível iniciar')"), false);
+  await click('cloud-choose-cloud');
+  await until("!document.querySelector('.folder-dialog')", 'resolvido');
+  assert.equal(fs.readFileSync(at('Documents/Castelo Azul/fase.sav'), 'utf8'), 'fase 12 do Deck');
+  assert.ok(fs.readdirSync(at('nuvem/copias'), { recursive: true }).some(f => f.endsWith('fase.sav') && fs.readFileSync(at('nuvem/copias/' + f.replaceAll('\\', '/')), 'utf8') === 'fase 10 do PC'), 'o save do PC ficou guardado');
+
+  // Versões.
+  await until(has('cloud-versions-' + ID), 'versões'); await click('cloud-versions-' + ID);
+  await until(has('cloud-restore-1'), 'lista de versões');
+  await wait(300); await capture('nuvem-versoes');
+  await click('cloud-keep-1'); await until("document.querySelector('[data-nav-key=cloud-keep-1]').getAttribute('aria-pressed') === 'true'", 'para sempre');
+  await click('cloud-restore-1'); await until(has('cloud-version-ok'), 'confirmação');
+  assert.equal(await key(), 'cloud-version-back');
+  await click('cloud-version-ok'); await until("!document.querySelector('.folder-dialog')", 'versão de volta');
+  assert.equal(fs.readFileSync(at('Documents/Castelo Azul/fase.sav'), 'utf8'), 'fase 1');
+
+  // Jogo que o GameModeSync já cuida: só mostra.
+  const state = fs.readFileSync(at('Roaming/GameModeSync/estado.json'), 'utf8');
+  await open(OTHER);
+  await until(`(${panel}).includes('GameModeSync deste PC cuida')`, 'dono dos saves');
+  assert.equal(await js(has('cloud-connect-' + OTHER)), false);
+  await see('nuvem-gamemodesync');
+  // Selos nas capas.
+  await js("window.__debug.go('library')"); await until("document.querySelectorAll('.card-cloud.synced').length >= 2", 'selos');
+  await wait(600); await capture('nuvem-selos');
+
+  // Emulador: a pasta vale para todos os jogos dele.
+  await until('window.api.retroState().then(s => s.data.games.length === 1)', 'ROM');
+  const rom = await js('window.api.retroState().then(s => s.data.games[0].id)');
+  const view = await js(`window.api.cloudView(${JSON.stringify('retro:' + rom)})`);
+  assert.deepEqual(view.slots.map(s => s.key), ['emu:emu-000snes9:saves']);
+  await js("window.__debug.go('museum')");
+  await until("window.Museum?.isActive() && !window.Museum.isWide() && !window.Museum.isFilling()", 'estante');
+  await js("window.__debug.go('shelf-x')"); await until(has('sheet-details'), 'ficha'); await click('sheet-details');
+  await until(has('rg-tab-3'), 'página'); await js("[...document.querySelectorAll('.rg-tabs button')].find(b => b.textContent.includes('Saves')).click()");
+  await until(has('cloud-connect-emu:emu-000snes9:saves'), 'nuvem do emulador');
+  assert.match(await js(panel), /todos os jogos deste emulador/);
+  await see('nuvem-retro');
+  await click('cloud-connect-emu:emu-000snes9:saves'); await until("document.querySelector('[data-nav-key=cloud-ok]')?.disabled === false", 'conexão');
+  await click('cloud-ok'); await until(`(${panel}).includes('Em dia')`, 'emulador na nuvem');
+
+  // Configurações.
+  await js("window.__debug.go('settings-nuvem')");
+  await until("document.querySelectorAll('.cloud-list > div').length === 2", 'lista de jogos na nuvem');
+  await wait(500); await capture('nuvem-config');
+  // Dados do launcher na conta: liga, recebe o que veio de outro PC e a tela muda sem reabrir.
+  const mine = at('NuvemDeTeste/GameModeHub/Configs/Launcher/Principal/dados.json');
+  assert.equal(await js("document.querySelector('[data-nav-key=cloud-launcher]').getAttribute('aria-checked')"), 'false'); assert.ok(!fs.existsSync(mine));
+  await click('cloud-launcher'); await until(`(document.querySelector('[data-nav-key=cloud-launcher-now]')?.innerText ?? '').includes('Última vez')`, 'dados na conta');
+  const saved = JSON.parse(fs.readFileSync(mine, 'utf8')); assert.ok(!/[A-Z]:\\\\/.test(JSON.stringify(saved)), 'sem caminhos');
+  saved.dados.userData.favorites.push(ID); saved.dados.settings.hideClock = true; saved.dados.settings.contrast = true; fs.writeFileSync(mine, JSON.stringify(saved));
+  await wait(300); await click('cloud-launcher-now');
+  await until("document.documentElement.classList.contains('high-contrast') || document.documentElement.dataset.contrast !== undefined || !!document.querySelector('html[data-contrast]')", 'preferência aplicada');
+  assert.ok((await js('window.api.getCatalog()')).userData.favorites.includes(ID));
+  await js("window.__debug.settings({ contrast: false })"); await js("document.querySelector('[data-nav-key=cloud-launcher]').scrollIntoView({ block: 'center' })"); await wait(500); await capture('nuvem-launcher');
+  await js("window.__debug.settings({ pcTheme: 'light' })"); await wait(600); await capture('nuvem-config-claro');
+  await open(ID); await see('nuvem-claro');
+  await click('cloud-versions-' + ID); await until(has('cloud-version-close'), 'versões'); await wait(400); await capture('nuvem-versoes-claro');
+  await pad(1); await wait(300);
+  await js("window.__debug.settings({ pcTheme: 'dark' })");
+  await click('cloud-off-' + ID); await until(has('cloud-leave-ok'), 'confirmação'); assert.equal(await key(), 'cloud-leave-cancel');
+  await click('cloud-leave-ok'); await until(has('cloud-connect-' + ID), 'solto');
+  assert.ok(fs.existsSync(at('Documents/Castelo Azul/fase.sav')));
+  // Os canais não aceitam caminhos nem chaves inventadas.
+  await assert.rejects(js("window.api.cloudConnect('C:/Windows', null)"), /expirou/);
+  await assert.rejects(js("window.api.cloudSync('C:/Windows', null)"), /não está na nuvem/);
+  await assert.rejects(js("window.api.cloudOptions('C:/Windows', 'x')"), /inválido/);
+  await js('window.api.cloudLeave()');
+  assert.equal(fs.readFileSync(at('Roaming/GameModeSync/estado.json'), 'utf8'), state, 'o GameModeSync não foi tocado');
+  assert.ok(!(await js('JSON.stringify([document.body.innerHTML])')).includes('SEGREDO'));
+  console.log('Cloud OK');
+}, dir => {
+  at = p => path.join(dir, ...p.split('/'));
+  put = (file, body = '') => { fs.mkdirSync(path.dirname(at(file)), { recursive: true }); fs.writeFileSync(at(file), body); return at(file); };
+  picked = put('Outra/x.sav', 'x');
+  require('electron').dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path.dirname(picked)] });
+  const local = (id, name, exe) => ({ id, name, exe: put(exe), args: [], cwd: path.dirname(at(exe)) });
+  put('local-games.json', JSON.stringify({ version: 1, games: [local(ID, 'Castelo Azul', 'Jogos/Castelo/castelo.exe'), local(OTHER, 'Trem Noturno', 'Jogos/Trem/trem.exe')] }));
+  put('Documents/Castelo Azul/fase.sav', 'fase 1');
+  put('nuvem/pastas.json', JSON.stringify([{ name: 'Castelo Azul', steam: 0, saves: ['<winDocuments>/Castelo Azul'] }]));
+  put('SavesTrem/a', 'x');
+  put('Roaming/GameModeSync/estado.json', JSON.stringify({ provedor: 'google', senha: 'SEGREDO', jogos: [{ id: 'z', pasta: at('SavesTrem'), nomeConhecido: 'Trem Noturno', ultimaSyncUtc: new Date().toISOString() }] }));
+  put('Emu/snes9x.exe'); put('Emu/Saves/a.srm', 'save'); put('roms/Aurora.sfc', 'ROM de teste');
+  put('catalog.json', JSON.stringify({ version: 1, library: null, migrated: true, onboardingDone: true, userData: { favorites: [], progress: {} },
+    retro: { emulators: [{ id: 'emu-000snes9', preset: 'snes9x', name: 'Snes9x', exe: at('Emu/snes9x.exe'), args: ['{rom}'], workdir: null, systems: ['snes'] }], games: [], play: {},
+      systems: { snes: { dirs: [at('roms')], recursive: false, emulator: 'emu-000snes9', alt: null } } } }));
+});

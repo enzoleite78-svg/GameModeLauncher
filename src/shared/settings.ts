@@ -48,6 +48,8 @@ export interface Settings {
   hidDirect: boolean;
   achievementPopup: boolean;
   achievementCorner: Choice<'achievementCorner'>;
+  /** v1.7: nuvem de saves antes de abrir, ao fechar e de tempos em tempos. */
+  cloudAuto: boolean;
   epicLibrary: boolean;
   gogLibrary: boolean;
   returnAfterGame: boolean;
@@ -96,7 +98,7 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
   autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, pauseFreeze:true, launchOnTop:true, retroAutoArt:true, hidDirect:false, achievementPopup:true, achievementCorner:'bottom-right',
-  epicLibrary:false, gogLibrary:false,
+  cloudAuto:true, epicLibrary:false, gogLibrary:false,
   returnAfterGame:true, shutdownOnMenuExit:false,
   diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
   keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
@@ -119,7 +121,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

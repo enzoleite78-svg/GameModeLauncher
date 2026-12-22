@@ -45,6 +45,8 @@ export interface Catalog {
   hubSuggestions?: { romFolder?: string; importBackup?: string };
   /** v1.2: desvio do giroscópio parado, por controle HID ("dualsense:<série>"). Vínculo deste PC. */
   motionCalibration?: Record<string, [number, number, number]>;
+  /** v1.7: com quais dados da conta este catálogo já se juntou. Some junto com ele, e aí a próxima vez só soma. */
+  accountMark?: string;
   customAvatar?: string;
   soundPacks?: SoundPack[];
   /** v1.3: música de fundo do modo PC (o arquivo fica só neste PC). */
@@ -109,6 +111,7 @@ export function validateCatalog(raw:unknown):Catalog {
         (data.retro !== undefined && !validRetro(data.retro)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
+    if(data.accountMark!==undefined&&(typeof data.accountMark!=='string'||data.accountMark.length>64))throw new Error('Catálogo incompatível');
     if(data.music!==undefined&&!validMusic(data.music))throw new Error('Catálogo incompatível');
     if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
     if(data.hubSuggestions!==undefined&&!validSuggestions(data.hubSuggestions))throw new Error('Catálogo incompatível');
@@ -206,6 +209,10 @@ export class CatalogStore {
         migrated:true,prefsMigrated:true});
     });
   }
+
+  /** Os dados e a troca usados pela conta (v1.7). A mudança parte sempre da última versão gravada. */
+  get accountState() { if (this.readOnly) throw new Error('O catálogo deste PC está só para leitura.'); return structuredClone(this.data); }
+  updateAccount(change: (current: Catalog) => Catalog) { return this.update(current => validateCatalog(change(current))); }
 
   snapshot(): CatalogSnapshot {
     const { library, userData, migrated, avatar, onboardingDone } = this.data;

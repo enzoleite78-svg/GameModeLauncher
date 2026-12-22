@@ -43,6 +43,8 @@ import type { Settings } from '../shared/settings';
 import { Details } from './screens/Details';
 import { Discord } from './screens/Discord';
 import { Maintenance } from './screens/Maintenance';
+import { CloudGuard } from './components/CloudSaves';
+import { ipcMessage } from './lib/retro';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'discord' } | { name: 'game'; id: string }
   | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
@@ -261,6 +263,12 @@ export function App() {
       if (l.error) toast(l.error, 'warn');
     };
     const offLib = api.onLibraryUpdated(showLibrary);
+    // v1.7: preferências, favoritos e coleções que vieram da conta.
+    const offAccount = api.onCloudApplied(() => void loadCatalog(message => toast(message, 'warn')).then(saved => {
+      if (!active) return;
+      setOrganization(saved.organization); setData(saved.collections); initSettings(saved.settings);
+      setAvatar(saved.avatar); setSections(saved.homeSections); setMotion(saved.homeMotion ?? true);
+    }).catch(() => {}));
     void loadCatalog((message) => toast(message, 'warn')).then(async (saved) => {
       if (!active) return;
       setArtwork(saved.artwork);
@@ -301,7 +309,7 @@ export function App() {
     });
     return () => {
       active = false;
-      offLib();
+      offLib(); offAccount();
       offState();
     };
   }, [toast]);
@@ -374,8 +382,10 @@ export function App() {
       launchFocus.current = document.activeElement as HTMLElement;
       sfx.launch();
       setLaunching(g);
-      void api.launch(g.source==='steam'?g.appId:g.id).catch(() => {
+      void api.launch(g.source==='steam'?g.appId:g.id).catch(err => {
         setLaunching(null);
+        // A nuvem já abriu a pergunta na tela.
+        if (ipcMessage(err, '').startsWith('Escolha qual save')) return;
         toast('Não foi possível iniciar. Confira a instalação e tente novamente.', 'warn');
       });
     },
@@ -687,6 +697,7 @@ export function App() {
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>
+      <CloudGuard toast={toast}/>
       <Rest games={all} />
     </div>
   );
@@ -819,6 +830,7 @@ export function App() {
       </aside>}
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>
+      <CloudGuard toast={toast}/>
       <Rest games={all} />
       {statsOpen&&<Statistics key={lib.steamId64??''} close={()=>{setReturnFromStats(true);setStatsOpen(false);setProfileOpen(true);}}/>}
       {shelfOrigin && <AchievementShelfPanel key={lib.steamId64 ?? ''} close={closeShelf} />}

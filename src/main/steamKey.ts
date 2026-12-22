@@ -9,6 +9,10 @@ async function requireProtection() {
   }
 }
 
+/** Cifra e abre textos do próprio launcher (conta da nuvem). */
+export const protect = async (text: string) => { await requireProtection(); return (await safeStorage.encryptStringAsync(text)).toString('base64'); };
+export const unprotect = async (text: string) => { await requireProtection(); return (await safeStorage.decryptStringAsync(Buffer.from(text, 'base64'))).result; };
+
 // A dupla de desenvolvedor é obrigatória. A conta pessoal é opcional, sempre em par.
 function screenCredentials(raw: unknown): ScreenCredentials | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

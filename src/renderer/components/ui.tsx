@@ -1,6 +1,7 @@
 import { storeNames } from '../../shared/stores';
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import type { Game } from '../../shared/types';
+import { CardCloud } from './CloudSaves';
 import { DEFAULT_GLOW, extractColor, getColor } from '../lib/color';
 import { cleanName, hasArt, img } from '../lib/format';
 import { controllerGlyph, getDevice, glyphFamily, onDeviceChange, type Action, type Device } from '../lib/input';
@@ -185,6 +186,7 @@ export function GameCard({
           </div>
         )}
         {game.source!=='steam'&&<span className="card-store">{storeNames[game.source]}</span>}
+        <CardCloud id={game.id} />
         {details}
         {badge}
         {!game.installed && <span className="card-badge">{game.download === undefined ? 'Não instalado' : `Baixando ${game.download}%`}</span>}

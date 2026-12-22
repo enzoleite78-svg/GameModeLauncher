@@ -15,7 +15,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, pad, click, wait, cap
   await pad(1); await wait(100);
   assert.equal(await key(), 'cat-contas');
   await pad(5); await wait(100);
-  assert.equal(await key(), 'cat-aparencia');
+  assert.equal(await key(), 'cat-nuvem');
   await pad(4); await wait(100);
   assert.equal(await key(), 'cat-contas');
   // Link da chave e colagem.
@@ -26,7 +26,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, pad, click, wait, cap
   assert.equal(await js("document.querySelector('[data-nav-key=steam-input]').value.length"), 32);
   assert.equal(await key(), 'steam-save');
   // Nenhuma linha pode passar da coluna, em nenhuma categoria.
-  for (const id of ['perfil','contas','aparencia','inicio','som','controles','social','rapido','rede','retro','sistema','backup']) {
+  for (const id of ['perfil','contas','nuvem','aparencia','inicio','som','controles','social','rapido','rede','retro','sistema','backup']) {
     await click('cat-' + id);
     assert.deepEqual(await js("[...document.querySelectorAll('.settings-pane [data-nav]')].filter(e => { const p = document.querySelector('.settings-pane').getBoundingClientRect(), r = e.getBoundingClientRect(); return r.right > p.right || r.left < p.left || e.scrollWidth > e.clientWidth + 2; }).map(e => e.dataset.navKey)"), [], id);
   }

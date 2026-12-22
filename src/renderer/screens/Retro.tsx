@@ -350,7 +350,7 @@ function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { o
       {reading && <ImageReader key={reading.id} start={reading.page} pages={Array.from({ length: reading.pages }, (_, i) => readingPage(reading, i))}
         onPage={n => void window.api.readingPage(reading.id, n).catch(() => {})}
         close={() => { setReading(null); void loadReading(); requestAnimationFrame(() => focusByKey(room ? 'read-' + reading.id : 'shelf', false)); }} />}
-      {detailed && <RetroGamePage key={detailed.id} game={detailed} state={state} close={closePage}
+      {detailed && <RetroGamePage key={detailed.id} game={detailed} state={state} toast={toast} close={closePage}
         summary={<Summary game={detailed} state={state} toast={toast} close={closePage} />} />}
       {launching && <div className="launch-overlay retro-launch" data-nav-layer>
         <div className="launch-card"><strong>{displayTitle(state.data, launching)}</strong><div className="spinner" /><p>Abrindo no emulador…</p></div>

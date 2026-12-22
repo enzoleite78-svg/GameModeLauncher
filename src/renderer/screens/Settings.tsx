@@ -6,6 +6,7 @@ import type { Avatar, LibraryPayload } from '../../shared/types';
 import { ApiKey, KeyLink } from '../components/ApiKey';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { LookSettings } from '../components/LookSettings';
+import { CloudSettings } from '../components/CloudSaves';
 import { BackupControls, ModSettings } from '../components/BackupControls';
 import { nav } from '../components/Modal';
 import { MusicSettings } from '../components/MusicSettings';
@@ -26,6 +27,7 @@ import './settings.css';
 const categories = {
   perfil: ['Perfil', 'Quem está usando o launcher', 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20c.8-3.6 3.8-5.5 7.5-5.5s6.700 1.900 7.500 5.500'],
   contas: ['Contas e chaves', 'Lojas e serviços ligados a este perfil', 'M14.500 9.500a4.500 4.500 0 1 0-4.200 4.500L12 15.700v2h2v2h3.500v-3.300l-4-4a4.500 4.500 0 0 0 1-2.900ZM8.800 8.500h.01'],
+  nuvem: ['Nuvem de saves', 'Seus saves no seu Google Drive', 'M7 18.500h10a4.200 4.200 0 0 0 .7-8.340A6 6 0 0 0 6.200 9.300 4.700 4.700 0 0 0 7 18.500ZM12 16v-4.500M10 13.300l2-2 2 2'],
   aparencia: ['Tela e aparência', 'Tamanho, cores e proteção da tela', 'M3.500 5h17v11.500h-17zM8.500 20h7M12 16.500V20'],
   inicio: ['Tela inicial', 'O que aparece no Início e em que ordem', 'M4 11.500 12 4.500l8 7M6 10v9.500h12V10M10 19.500v-5h4v5'],
   som: ['Som e música', 'Música de fundo e efeitos', 'M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0ZM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0Z'],
@@ -176,6 +178,7 @@ export function SettingsScreen(p: SettingsProps) {
       <Group title="ScreenScraper" note="Peça as credenciais no site. Elas são preenchidas no modo Retrô, em Fontes de artes e dados.">
         <KeyLink provider="screen" k="screen-link" toast={toast} /></Group>
     </>,
+    nuvem: () => <CloudSettings toast={toast} />,
     aparencia: () => <>
       <Group title="Jogos do PC" note="Layout e cores. A Vitrine põe o jogo em destaque e as caixas numa fileira."><LookSettings mode="pc" toast={toast} />
         <Toggle k="pcBox3d" label="Caixas em 3D na Vitrine do PC" toast={toast} /></Group>

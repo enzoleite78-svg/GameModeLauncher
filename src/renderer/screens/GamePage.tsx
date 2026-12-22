@@ -4,6 +4,7 @@ import type { Artwork } from '../../shared/artwork';
 import { PersonalPanel } from '../components/PersonalPanel';
 import { GameControlPanel } from '../components/GameControls';
 import { EditLocalGame } from '../components/AddGame';
+import { CloudChip, CloudPanel } from '../components/CloudSaves';
 import { ArtPicker } from '../components/ArtPicker';
 import type { Game } from '../../shared/types';
 import { useOrganization } from '../lib/organization';
@@ -77,6 +78,7 @@ export function GamePage({
               {steam&&<SteamIcon />} {storeNames[game.source]}
             </span>
             <span>{game.installed ? 'Instalado' : game.download === undefined ? 'Não instalado' : 'Baixando pela Steam'}</span>
+            <CloudChip id={game.id} />
             {data.hidden.includes(game.id) && <span>Oculto</span>}
             {game.installDir && <span className="gp-path">{game.installDir}</span>}
           </div>
@@ -173,6 +175,7 @@ export function GamePage({
             ))}
           </div>
         </div>
+        <CloudPanel key={'cloud-' + game.id} id={game.id} toast={onToast} />
         <PersonalPanel key={game.id} appId={identity} />
         <GameControlPanel key={'controls-' + game.id} id={steam ? 'steam:' + game.appId : game.id} steam={steam ? game.appId : undefined} />
         {steam&&<Achievements id={game.appId} onSettings={onSettings} />}

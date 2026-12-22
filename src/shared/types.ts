@@ -215,6 +215,34 @@ export interface LauncherApi {
   saveHomeCancel(): Promise<void>;
   /** null abre a pasta única. */
   saveHomeOpen(emulatorId: string | null): Promise<void>;
+  // v1.7: nuvem de saves. Ids, chaves e tokens; nunca caminhos.
+  cloudView(id: string, check?: boolean): Promise<import('./cloud').CloudView>;
+  cloudBadges(): Promise<Record<string, import('./cloud').CloudBadge>>;
+  cloudOverview(): Promise<import('./cloud').CloudOverview>;
+  /** Escolhe o arquivo da chave do Google. null = cancelado. */
+  cloudKey(): Promise<import('./cloud').CloudAccount | null>;
+  cloudEnter(): Promise<import('./cloud').CloudAccount>;
+  cloudCancelEnter(): Promise<void>;
+  cloudLeave(): Promise<import('./cloud').CloudAccount>;
+  cloudOptions(id: string, key: string): Promise<import('./cloud').CloudConnect>;
+  cloudPick(id: string, key: string): Promise<import('./cloud').CloudOption | null>;
+  cloudConnect(token: string, cloudId: string | null): Promise<import('./cloud').CloudResult>;
+  cloudDisconnect(key: string): Promise<void>;
+  cloudSync(key: string, choice: import('./cloud').CloudChoice | null): Promise<import('./cloud').CloudResult>;
+  cloudSyncAll(): Promise<void>;
+  cloudVersions(key: string): Promise<import('./cloud').CloudVersion[]>;
+  cloudRestore(key: string, version: number): Promise<import('./cloud').CloudResult>;
+  cloudForever(key: string, version: number, on: boolean): Promise<import('./cloud').CloudVersion[]>;
+  cloudFolder(key: string, copies: boolean): Promise<void>;
+  /** Deixa a próxima abertura passar sem resolver o conflito. */
+  cloudSkip(key: string): Promise<void>;
+  /** Dados do launcher na conta: liga, desliga ou (null) confere agora. */
+  cloudLauncher(on: boolean | null): Promise<import('./cloud').CloudOverview>;
+  /** Chegaram dados da conta: a tela lê o catálogo de novo. */
+  onCloudApplied(cb: () => void): () => void;
+  onCloudChanged(cb: () => void): () => void;
+  onCloudNotice(cb: (n: import('./cloud').CloudNotice) => void): () => void;
+  onCloudConflict(cb: (c: { id: string; key: string }) => void): () => void;
   onSaveHomeProgress(cb: (p: import('./saveHome').SaveHomeProgress) => void): () => void;
   retroDetect(): Promise<DetectCandidate[] | null>;
   retroAddDetected(tokens: string[]): Promise<RetroState>;

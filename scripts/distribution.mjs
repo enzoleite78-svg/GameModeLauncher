@@ -2,6 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { build, Platform } from 'electron-builder';
 
 const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+// A versão publicada leva a chave do Google: a pessoa só clica em "Entrar no Google". Quem compila para si pode usar --sem-chave.
+const embedded = /[\w-]{10,}\.apps\.googleusercontent\.com/.test(await readFile(new URL('../dist/main/index.cjs', import.meta.url), 'utf8'));
+if (!embedded && !process.argv.includes('--sem-chave')) throw new Error('Este build está sem a chave do Google. Defina LAUNCHER_GOOGLE_KEY com o caminho do arquivo e rode "npm run dist" de novo, ou use "npm run dist -- --sem-chave".');
 // O repositório é informado pelo dono do projeto. O build local também
 // funciona antes de existir uma página de releases.
 const repository = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url ?? '';

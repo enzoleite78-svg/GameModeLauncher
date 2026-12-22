@@ -6,6 +6,7 @@ import { Modal, nav, TextPad } from '../components/Modal';
 import { Gallery } from '../components/Gallery';
 import { RetroManualPanel } from '../components/RetroManualPanel';
 import { RetroAchievementsPanel } from '../components/RetroAchievements';
+import { CloudChip, CloudPanel } from '../components/CloudSaves';
 import { RetroSavesPanel } from '../components/RetroSaves';
 import { RetroShader } from '../components/RetroRuntime';
 import { GameControlPanel } from '../components/GameControls';
@@ -23,7 +24,8 @@ type Tab = typeof tabs[number];
 const fields = Object.keys(META_FIELDS) as MetaField[];
 
 // Camada própria de navegação. A estante segue montada com a caixa que abriu a página.
-export function RetroGamePage({ game, state, summary, close }: {
+export function RetroGamePage({ game, state, summary, close, toast }: {
+  toast: (text: string, tone?: 'info' | 'ok' | 'warn') => void;
   game: RetroGame; state: RetroState; summary: ReactNode; close: () => void;
 }) {
   const [media, setMedia] = useState<'art' | 'manual' | 'captures'>('art');
@@ -82,7 +84,7 @@ export function RetroGamePage({ game, state, summary, close }: {
   return <section className="retro-game-page scroll" aria-label="Página do jogo retrô" data-nav-layer>
     <div className="rg-body">
       <header className="rg-heading">
-        <div><p>{systemById(shelfOf(game))?.name}</p><h1>{title}</h1></div>
+        <div><p>{systemById(shelfOf(game))?.name}</p><h1>{title}</h1><CloudChip id={'retro:' + game.id} /></div>
         <button className="btn-ghost" {...nav('rg-back')} onClick={close}>Voltar à estante</button>
       </header>
       <ModButtons scope="retro"/>
@@ -139,7 +141,7 @@ export function RetroGamePage({ game, state, summary, close }: {
         {media === 'captures' && <Gallery appId={game.id} onToast={setError} />}
         {error && !editing && <p role="status">{error}</p>}
       </>}
-      {tab === 'Saves' && <RetroSavesPanel id={game.id} />}
+      {tab === 'Saves' && <><CloudPanel id={'retro:' + game.id} toast={toast} /><RetroSavesPanel id={game.id} /></>}
       {tab === 'Conquistas' && <RetroAchievementsPanel game={game} retroarch={emulator?.preset === 'retroarch'} />}
       {editing && <FieldEditor key={editing} field={editing}
         initial={editing === 'args' ? joinArgs(profile?.args ?? emulator?.args ?? ['{rom}'])

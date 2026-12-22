@@ -2,7 +2,8 @@
 import { safeMode } from './safeBoot';
 import { mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { homedir, tmpdir } from 'node:os';
+import { homedir, hostname, tmpdir } from 'node:os';
+import { setTimeout as later } from 'node:timers';
 import { captureShelf } from './captureShelf';
 import { validCaptureStep, captureLibrary, captureGridSource, capturePcCount, captureRetroLibrary, capturePerformanceImage } from './captureLibrary';
 import { measureCapture } from './capturePerformance';
@@ -83,6 +84,10 @@ import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { currentUser, findSteamPath, getRunningAppId, regQuery, scanSteam, steamAccounts } from './steam';
 import { SaveHome } from './saveHome';
+import { CloudService, type CloudTarget } from './cloudService';
+import { SteamCloud } from './steamCloud';
+import type { Emulator, RetroGame } from '../shared/retro';
+import { protect, unprotect } from './steamKey';
 import { configurePortableProfile } from './portableProfile';
 import { Profiles } from './profiles';
 import { MAIN_PROFILE, type ProfileInput, type ProfilesState } from '../shared/profiles';
@@ -237,6 +242,20 @@ async function finishExternal(partial=false){
 }
 let installations = new Map<string,Installation>();
 // v1.6: jogos adicionados pela pessoa, jogos das contas Epic/GOG e capas de tudo que não é da Steam.
+// v1.7: nuvem de saves. Criada em start(); os monitores de partida avisam quando um jogo fecha.
+declare const __GOOGLE_KEY__: string;
+let cloud: CloudService|undefined;
+let achievementsHere: AchievementShelfService|undefined;
+let preparing = false;
+/** Confere a nuvem antes de abrir. Um clique repetido enquanto baixa não abre o jogo duas vezes. */
+async function cloudBefore(id: string, emulator?: string | null) {
+  if (!cloud) return;
+  if (preparing) throw new Error('A nuvem ainda está conferindo este jogo.');
+  preparing = true;
+  try { await cloud.before(id, emulator ? catalog.retro.emulators.find(e => e.id === emulator) : undefined); } finally { preparing = false; }
+}
+/** O jogo pode gravar por último ao fechar: espera um pouco antes de enviar. */
+function cloudAfter(id: string, emulator?: Emulator) { later(() => void cloud?.after(id, emulator).catch(() => {}), 3000).unref(); }
 let localGames: LocalGames|undefined, ownedStores: OwnedStores|undefined, storeArt: StoreArt|undefined;
 let storeOwned = new Map<string,OwnedEntry>();
 /** Pasta de dados da Epic nova. Testes de interface nunca leem a conta de quem roda a suíte. */
@@ -283,6 +302,7 @@ function refreshLibrary() {
       const app=await storeArt?.app(entry.name);
       if(app)artApps.set(id,app);else artApps.delete(id);
     }
+    setImmediate(()=>void cloud?.refreshSteam().catch(()=>{}));
     return {...steam,games:[...steam.games.map(game=>({...game,store:'steam' as const})),...externalGames()]};
   })().finally(() => { refreshing = undefined; });
 }
@@ -402,7 +422,7 @@ async function finishSession(partial = false) {
 }
 
 function sendState(s: GameState) {
-  if (s.phase === 'stopped') { overlay?.dismiss('quit'); closeHud?.(); endGameWindow(!session || session.appId === s.appId); }
+  if (s.phase === 'stopped') { cloudAfter('steam:' + s.appId); overlay?.dismiss('quit'); closeHud?.(); endGameWindow(!session || session.appId === s.appId); }
   if (s.phase === 'running') { armCapture(s.appId); gameFront.confirmed(); }
   else if (s.phase === 'stopped' && s.appId === shortcutApp) disarmCapture();
   win?.webContents.send('game:state', s);
@@ -1338,14 +1358,15 @@ async function start() {
   // v1.5: pasta única de saves. Copia, confere e só depois muda a opção do próprio emulador.
   // Testes e capturas usam pastas do perfil descartável, nunca as dos emuladores reais.
   const sandbox = captureDir || process.env.SAVE_HOME_SANDBOX ? app.getPath('userData') : null;
+  const saveHomeMachine = {
+    documents: sandbox ? path.join(sandbox, 'Documents') : app.getPath('documents'),
+    roaming: sandbox ? path.join(sandbox, 'Roaming') : app.getPath('appData'),
+    local: sandbox ? path.join(sandbox, 'Local') : process.env.LOCALAPPDATA ?? path.join(app.getPath('home'), 'AppData', 'Local'),
+    registry: sandbox ? async () => null : regQuery,
+  };
   const saveHome = new SaveHome({
     file: path.join(app.getPath('userData'), 'save-home.json'),
-    machine: {
-      documents: sandbox ? path.join(sandbox, 'Documents') : app.getPath('documents'),
-      roaming: sandbox ? path.join(sandbox, 'Roaming') : app.getPath('appData'),
-      local: sandbox ? path.join(sandbox, 'Local') : process.env.LOCALAPPDATA ?? path.join(app.getPath('home'), 'AppData', 'Local'),
-      registry: sandbox ? async () => null : regQuery,
-    },
+    machine: saveHomeMachine,
     emulators: () => catalog.retro.emulators,
     roms: emu => catalog.retro.games.filter(g => g.kind === 'rom' && !g.missing && (g.emulator === emu.id
       || catalog.retroSystem(g.system).emulator === emu.id || catalog.retroSystem(g.system).alt === emu.id)).flatMap(g => [...new Set([g.path, ...g.files])]),
@@ -1378,6 +1399,91 @@ async function start() {
     const failed = await shell.openPath(await saveHome.folder(id ?? null));
     if (failed) throw new Error('Não foi possível abrir a pasta.');
   });
+  // v1.7: nuvem de saves no Google Drive da pessoa. A Steam Cloud é só lida.
+  const machine = saveHomeMachine, home = sandbox ?? app.getPath('home');
+  const retroTarget = (g: RetroGame): CloudTarget => {
+    if (g.kind !== 'rom') return { id: 'retro:' + g.id, name: catalog.retro.meta?.[g.id]?.title ?? g.title, dir: path.dirname(g.path) };
+    const cfg = catalog.retroSystem(g.system), emulator = [g.emulator, cfg.emulator, cfg.alt].map(id => catalog.retro.emulators.find(e => e.id === id && e.systems.includes(g.system))).find(Boolean);
+    return { id: 'retro:' + g.id, name: g.title, emulator, note: emulator ? undefined : 'Configure um emulador para este console.' };
+  };
+  const steamTarget = (g: Game): CloudTarget => ({ id: g.id, name: g.name, steam: g.appId, dir: installed.get(g.appId) });
+  const outsideTarget = (id: string, x: Installation): CloudTarget => ({ id, name: x.name, dir: x.only ? undefined : x.dir });
+  const steamGames = () => (catalog.snapshot().library?.games ?? []).filter(g => g.source === 'steam');
+  cloud = captureDir ? undefined : new CloudService({
+    dir: path.join(app.getPath('userData'), 'nuvem'), syncApp: path.join(machine.roaming, 'GameModeSync'), machine,
+    places: { home, documents: machine.documents, roaming: machine.roaming, local: machine.local, publicDir: process.env.PUBLIC, programData: process.env.ProgramData, windows: process.env.SystemRoot },
+    forbidden: () => [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, machine.documents, machine.roaming, machine.local, path.dirname(machine.local), home, path.dirname(home),
+      app.getPath('desktop'), app.getPath('downloads'), path.join(home, 'Saved Games'), path.join(machine.documents, 'My Games')].filter((p): p is string => !!p),
+    deviceName: hostname().slice(0, 40) + ' · Launcher', embeddedKey: typeof __GOOGLE_KEY__ === 'string' ? __GOOGLE_KEY__ : '', protect, unprotect,
+    steam: new SteamCloud(() => steamDir), steamAccount: () => steamId64 ? String(BigInt(steamId64) - 76561197960265728n) : null,
+    target: id => {
+      if (id.startsWith('retro:')) { const g = catalog.retro.games.find(x => 'retro:' + x.id === id); return g ? retroTarget(g) : null; }
+      if (/^steam:\d{1,10}$/.test(id)) {
+        const g = steamGames().find(x => x.id === id);
+        return g ? steamTarget(g) : { id, name: 'Jogo da Steam', steam: Number(id.slice(6)), note: 'Instale o jogo para guardar os saves na nuvem.' };
+      }
+      const x = installations.get(id);
+      return x ? outsideTarget(id, x) : null;
+    },
+    targets: () => [...steamGames().map(steamTarget), ...[...installations].map(([id, x]) => outsideTarget(id, x)), ...catalog.retro.games.map(retroTarget)],
+    emulators: () => catalog.retro.emulators,
+    running: async key => {
+      const emu = /^emu:(.+):\w+$/.exec(key)?.[1], tool = emu && catalog.retro.emulators.find(e => e.id === emu);
+      if (tool) {
+        const names = new Set([path.basename(tool.exe).toLowerCase(), ...(presetById(tool.preset)?.exes ?? [])]);
+        return processFiles(file => names.has(path.basename(file).toLowerCase())).length ? 'o ' + tool.name : null;
+      }
+      if (emu) return null;
+      if (session && 'steam:' + session.appId === key || externalRunning?.id === key || externalPending?.id === key) return 'o jogo';
+      const port = catalog.retro.games.find(g => 'retro:' + g.id === key);
+      if (port) return processFiles(file => file.toLowerCase() === port.path.toLowerCase()).length ? 'o jogo' : null;
+      const dir = key.startsWith('steam:') ? installed.get(Number(key.slice(6))) : undefined;
+      if (dir) return processFiles(file => file.toLowerCase().startsWith(dir.toLowerCase() + path.sep)).length ? 'o jogo' : null;
+      return installations.has(key) && externalPids(key).size ? 'o jogo' : null;
+    },
+    auto: () => !safeMode && catalog.settings.cloudAuto,
+    idle: () => !session && !externalPending && !externalRunning && !runningRetro?.busy && !preparing && !configuring && !backup.writing && !saves.writing && !saveHome.busy && !releases.applying,
+    openUrl: url => shell.openExternal(url),
+    notify: n => win?.webContents.send('cloud:notice', n), changed: () => win?.webContents.send('cloud:changed'),
+    conflict: (id, key) => win?.webContents.send('cloud:conflict', { id, key }),
+    launcher: {
+      // Cada pessoa tem a própria pasta. Em outro PC, vale o perfil com o mesmo nome.
+      profile: () => profiles.activeId === MAIN_PROFILE ? 'Principal' : 'Perfil ' + (profiles.active.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || profiles.activeId),
+      catalog: () => catalog.accountState, update: change => catalog.updateAccount(change), achievements: async () => await achievementsHere?.local() ?? [],
+      applied: () => {
+        overlay?.window?.webContents.send('quick:settings', catalog.settings);
+        win?.webContents.send('cloud:applied'); win?.webContents.send('retro:changed');
+      },
+    },
+    // Só com o perfil de teste: a nuvem vira uma pasta e nada sai para a internet.
+    fixture: sandbox ? process.env.CLOUD_FIXTURE ?? path.join(sandbox, 'NuvemDeTeste') : undefined,
+  });
+  const clouds = () => { if (!cloud) throw new Error('Indisponível no modo captura.'); return cloud; };
+  handle('cloud:view', (_, id, check) => clouds().view(id, check === true && !safeMode));
+  handle('cloud:badges', () => cloud?.badges() ?? {});
+  handle('cloud:overview', () => clouds().overview());
+  handle('cloud:key', async () => {
+    const picked = await dialog.showOpenDialog(needWin(), { title: 'Chave do Google (arquivo JSON)', properties: ['openFile', 'dontAddToRecent'], filters: [{ name: 'JSON', extensions: ['json'] }] });
+    return picked.canceled || !picked.filePaths[0] ? null : clouds().useKey(picked.filePaths[0]);
+  });
+  handle('cloud:enter', () => clouds().enter());
+  handle('cloud:cancelEnter', () => clouds().cancelEnter());
+  handle('cloud:leave', () => clouds().leave());
+  handle('cloud:options', (_, id, key) => clouds().options(id, key));
+  handle('cloud:pick', async (_, id, key) => {
+    const picked = await dialog.showOpenDialog(needWin(), { title: 'Pasta de saves do jogo', properties: ['openDirectory', 'dontAddToRecent'] });
+    return picked.canceled || !picked.filePaths[0] ? null : clouds().picked(id, key, picked.filePaths[0]);
+  });
+  handle('cloud:connect', (_, token, cloudId) => { idle(); return clouds().connect(token, cloudId); });
+  handle('cloud:disconnect', (_, key) => clouds().disconnect(key));
+  handle('cloud:sync', (_, key, choice) => { idle(); return clouds().run(key, choice); });
+  handle('cloud:syncAll', () => { idle(); return clouds().cycle(true); });
+  handle('cloud:launcher', (_, on) => { idle(); return clouds().keepLauncher(on); });
+  handle('cloud:versions', (_, key) => clouds().versions(key));
+  handle('cloud:restore', (_, key, version) => { idle(); return clouds().restore(key, version); });
+  handle('cloud:forever', (_, key, version, on) => clouds().forever(key, version, on));
+  handle('cloud:folder', async (_, key, copies) => { if (await shell.openPath(await clouds().folder(key, copies))) throw new Error('Não foi possível abrir a pasta.'); });
+  handle('cloud:skip', (_, key) => clouds().skipOnce(key));
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
   handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
@@ -1417,8 +1523,9 @@ async function start() {
   });
 
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
+  let lastEmulator: Emulator | undefined;
   const retroLauncher = new RetroLauncher(catalog, {
-    ready: emu => saveHome.ensureAvailable(emu),
+    ready: emu => { lastEmulator = emu; return saveHome.ensureAvailable(emu); },
     statesDir: emu => saveHome.statesDir(emu),
     state: s => win?.webContents.send('retro:run', s),
     running: game => {
@@ -1427,7 +1534,7 @@ async function start() {
       if (!safeMode) { gameFront.begin(retroPids, false); gameFront.confirmed(); }
     },
     beforeGame: game => saves.begin(game),
-    afterGame: game => saves.end(game),
+    afterGame: game => { cloudAfter('retro:' + game.id, game.kind === 'rom' ? lastEmulator : undefined); return saves.end(game); },
     saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
       endGameWindow();
@@ -1456,6 +1563,8 @@ async function start() {
     if (session || externalPending || externalRunning) throw new Error('Feche o jogo de PC antes de abrir um jogo retrô.');
     if (configuring) throw new Error('Feche o emulador aberto para configuração antes de jogar.');
     if (saves.writing) throw new Error('Aguarde a operação de saves antes de jogar.');
+    await cloudBefore('retro:' + id, typeof emulatorId === 'string' ? emulatorId : null);
+    if (session || externalPending || externalRunning) throw new Error('Feche o jogo de PC antes de abrir um jogo retrô.');
     await retroLauncher.launch(id, emulatorId, resume === true);
   });
   // "Escanear agora": um console (id) ou todos (null). Resolve quando a leitura termina.
@@ -1465,6 +1574,7 @@ async function start() {
     return retro.state();
   });
   void scanner.start();
+  if (!safeMode) later(() => cloud?.start(), 4000).unref();
 
   const details = new GameDetails(app.getPath('userData'), catalog);
   handle('game:achievements', async (_, id, refresh) => {
@@ -1649,7 +1759,8 @@ async function start() {
     return {...calculateStatistics(games),achievements:{steam,retro:recentRetro}};
   });
   // Estante de conquistas (v1.2, C3): só caches locais e arquivos do RPCS3, nunca a rede.
-  const shelf = new AchievementShelfService({
+  const shelf = achievementsHere = new AchievementShelfService({
+    saved: async () => cloud?.launcher.achievements() ?? [],
     steamKey: () => !!catalog.encryptedSteamKey,
     steam: async () => {
       const hidden = new Set(catalog.snapshot().organization.hidden);
@@ -1862,6 +1973,8 @@ async function start() {
       const entry=installations.get(appId);
       if(captureDir||!entry||!storeVisible(entry.store)||session||externalPending||externalRunning||runningRetro?.busy)
         throw new Error('Instalação indisponível ou outro jogo em execução.');
+      await cloudBefore(appId);
+      if(session||externalPending||externalRunning||runningRetro?.busy)throw new Error('Já existe um jogo em execução ou iniciando.');
       const pending: { id:string;start:number;opening:boolean }={id:appId,start:Date.now(),opening:true};
       externalPending=pending;
       try {
@@ -1884,6 +1997,8 @@ async function start() {
     if (session?.running && session.appId === appId && resumeGame?.()) return;
     if (externalRunning || externalPending) throw new Error('Já existe um jogo em execução ou iniciando.');
     if (simulated || typeof appId !== 'number' || !Number.isInteger(appId) || appId <= 0 || appId > 0xffffffff) throw new Error('Jogo inválido.');
+    if (!session?.running || session.appId !== appId) await cloudBefore('steam:' + appId);
+    if (externalRunning || externalPending) throw new Error('Já existe um jogo em execução ou iniciando.');
     await launch(appId);
   });
   // v1.4: jogos da conta que não estão no PC e instalação pela Steam.
@@ -2205,7 +2320,7 @@ async function start() {
   }
   function emitExternal(id:string,phase:GameState['phase'],flags:Partial<GameState>={}){
     if(phase==='running')gameFront.confirmed();
-    if(phase==='stopped')endGameWindow();
+    if(phase==='stopped'){endGameWindow();cloudAfter(id);}
     win?.webContents.send('game:state',{appId:0,gameId:id,phase,...flags});
   }
   // Consulta de processos só quando há instalações externas. Duas ausências encerram a sessão.
@@ -2678,6 +2793,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  cloud?.stop();
   globalShortcut.unregisterAll();
   captures?.dispose();
   scanner?.dispose();

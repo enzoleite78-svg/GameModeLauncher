@@ -1,0 +1,366 @@
+// Nuvem de saves do launcher (v1.7): conta, jogos, telas e os momentos certos de sincronizar.
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { setInterval, setTimeout } from 'node:timers';
+import { look, overlap } from './cloudFiles';
+import { emulatorPlaces } from './cloudPlaces';
+import { DriveStore, FolderStore, GoogleLogin, googleKey, LoginExpired, type CloudStore, type GoogleKey } from './cloudStore';
+import { AccountSync, type AccountSyncOptions } from './accountData';
+import { CloudSync, plain, type Result } from './cloudSync';
+import { SaveDatabase, type Places } from './ludusavi';
+import type { Machine } from './saveLayouts';
+import type { SteamCloud } from './steamCloud';
+import type { Emulator } from '../shared/retro';
+import type { CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudNotice, CloudOption, CloudOverview, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
+
+/** Um jogo como a nuvem precisa dele. */
+export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; emulator?: Emulator; note?: string }
+export interface CloudServiceOptions {
+  dir: string;
+  /** Pasta de dados do GameModeSync deste PC. Só leitura. */
+  syncApp: string;
+  machine: Machine;
+  places: Places;
+  forbidden: () => string[];
+  deviceName: string;
+  embeddedKey: string;
+  protect: (text: string) => Promise<string>;
+  unprotect: (text: string) => Promise<string>;
+  steam: SteamCloud;
+  steamAccount: () => string | null;
+  target: (id: string) => CloudTarget | null;
+  targets: () => CloudTarget[];
+  emulators: () => Emulator[];
+  running: (key: string) => Promise<string | null>;
+  auto: () => boolean;
+  idle: () => boolean;
+  openUrl: (url: string) => Promise<unknown>;
+  notify: (n: CloudNotice) => void;
+  changed: () => void;
+  conflict: (id: string, key: string) => void;
+  /** Dados do launcher na conta. */
+  launcher: Omit<AccountSyncOptions, 'dir' | 'store' | 'deviceName' | 'changed'>;
+  /** Testes: uma pasta no papel da nuvem. */
+  fixture?: string;
+  database?: SaveDatabase;
+}
+interface Account { key?: GoogleKey; token?: string; name?: string }
+const ALERT = new Set<CloudStatus>(['conflict', 'strange', 'empty', 'error', 'gone']);
+export const CONFLICT = 'Escolha qual save usar antes de jogar.';
+/** Situações em que a pessoa precisa decidir antes de jogar. */
+const ASK = new Set<CloudStatus>(['conflict', 'empty']);
+
+export class CloudService {
+  readonly sync: CloudSync;
+  readonly launcher: AccountSync;
+  readonly login: GoogleLogin;
+  private readonly drive: CloudStore;
+  private readonly file: string;
+  private account?: Promise<Account>;
+  private expired = false;
+  private signing?: AbortController;
+  private free: number | null = null;
+  private tokens = new Map<string, { id: string; key: string; folder: string; at: number }>();
+  private skip = new Set<string>();
+  private foreign?: { at: number; games: { folder: string; name: string; steam: number; when: number }[] };
+  private placed = new Map<string, { at: number; found: ReturnType<typeof emulatorPlaces> }>();
+  private steamIds = new Set<number>();
+  private timer?: NodeJS.Timeout;
+  private announce?: NodeJS.Timeout;
+  private readonly database: SaveDatabase;
+
+  constructor(private readonly o: CloudServiceOptions) {
+    this.file = path.join(o.dir, 'conta.json');
+    this.database = o.database ?? new SaveDatabase(path.join(o.dir, 'pastas.json'), o.fixture ? null : fetch);
+    this.login = new GoogleLogin(async () => (await this.read()).key ?? googleKey(o.embeddedKey), {
+      read: async () => (await this.read()).token ?? null,
+      save: async token => { if (!token) this.expired = true; await this.save({ token: token ?? undefined }); this.touch(); },
+    });
+    this.drive = o.fixture ? new FolderStore(o.fixture) : new DriveStore(this.login);
+    this.sync = new CloudSync({ file: path.join(o.dir, 'saves.json'), dir: o.dir, deviceName: o.deviceName, store: () => this.drive, running: o.running,
+      foreign: async folder => (await this.syncGames()).some(g => overlap(g.folder, folder)), forbidden: o.forbidden, changed: () => this.touch() });
+    this.launcher = new AccountSync({ ...o.launcher, dir: o.dir, store: () => this.drive, deviceName: o.deviceName, changed: () => this.touch() });
+  }
+
+  // ---------- conta ----------
+  private read() {
+    return this.account ??= (async (): Promise<Account> => {
+      let text: string;
+      try { text = await fs.readFile(this.file, 'utf8'); } catch { return {}; }
+      try { const a = JSON.parse(await this.o.unprotect(text)) as Account; return { key: googleKey(a.key && { client_id: a.key.id, client_secret: a.key.secret }) ?? undefined, token: typeof a.token === 'string' ? a.token : undefined, name: typeof a.name === 'string' ? a.name.slice(0, 120) : undefined }; }
+      catch { return {}; }
+    })();
+  }
+  private async save(change: Partial<Account>) {
+    const next = { ...await this.read(), ...change }, temp = this.file + '.tmp';
+    await fs.mkdir(this.o.dir, { recursive: true });
+    await fs.writeFile(temp, await this.o.protect(JSON.stringify(next)));
+    await fs.rename(temp, this.file);
+    this.account = Promise.resolve(next);
+  }
+  async state(): Promise<CloudAccount> {
+    const a = await this.read(), ownKey = !!a.key;
+    if (this.signing) return { state: 'signing-in', ownKey };
+    if (a.token) return { state: 'connected', name: a.name, free: this.free, ownKey };
+    if (!this.o.fixture && !a.key && !googleKey(this.o.embeddedKey)) return { state: 'no-key', ownKey };
+    return { state: this.expired ? 'expired' : 'signed-out', ownKey };
+  }
+  private connected = async () => !!(await this.read()).token;
+  /** Guarda a chave do projeto do Google, cifrada. O conteúdo nunca vai para a tela nem para o registro. */
+  async useKey(file: string) {
+    const stat = await fs.stat(file);
+    const key = stat.size < 20_000 ? googleKey(await fs.readFile(file, 'utf8')) : null;
+    if (!key) throw new Error('Esse arquivo não é a chave de aplicativo do Google (JSON do tipo "App para computador").');
+    await this.save({ key });
+    this.touch();
+    return this.state();
+  }
+  async enter() {
+    if (this.signing) throw new Error('O login já está aberto no navegador.');
+    const cancel = this.signing = new AbortController();
+    this.touch();
+    try {
+      if (this.o.fixture) await this.save({ token: 'teste', name: 'conta de teste' });
+      else await this.login.enter(this.o.openUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]));
+      this.expired = false;
+      this.sync.forget();
+      await this.about();
+    } finally { this.signing = undefined; this.touch(); }
+    void this.cycle();
+    return this.state();
+  }
+  cancelEnter() { this.signing?.abort(); }
+  private async about() {
+    if (!(this.drive instanceof DriveStore)) return;
+    void this.drive.locate(AbortSignal.timeout(30_000)).then(() => this.touch(), () => {});
+    try { const a = await this.drive.about(AbortSignal.timeout(15_000)); this.free = a.free; await this.save({ name: a.name }); } catch { /* só enfeite */ }
+  }
+  /** Sai da conta. Pastas, nuvem e jogos ligados ficam como estão. */
+  async leave() {
+    await this.save({ token: undefined, name: undefined });
+    await this.login.leave();
+    this.expired = false; this.free = null;
+    this.sync.forget();
+    this.touch();
+    return this.state();
+  }
+
+  /** Avisa a tela uma vez, mesmo com várias mudanças juntas. */
+  private touch() { this.announce ??= setTimeout(() => { this.announce = undefined; this.o.changed(); }, 60); }
+
+  // ---------- GameModeSync deste PC ----------
+  /** Só as pastas e os nomes. O arquivo também guarda senhas: nada mais sai daqui. */
+  private async syncGames() {
+    if (this.foreign && Date.now() - this.foreign.at < 15_000) return this.foreign.games;
+    let games: NonNullable<typeof this.foreign>['games'] = [];
+    try {
+      const raw = JSON.parse((await fs.readFile(path.join(this.o.syncApp, 'estado.json'), 'utf8')).replace(/^\uFEFF/, ''));
+      if (raw.provedor && Array.isArray(raw.jogos)) games = raw.jogos.flatMap((j: Record<string, unknown>) => typeof j?.pasta === 'string' && path.isAbsolute(j.pasta)
+        ? [{ folder: path.resolve(j.pasta), name: String(j.nomeConhecido ?? '').slice(0, 120), steam: Number(j.steamId) || 0, when: Date.parse(String(j.ultimaSyncUtc ?? '')) || 0 }] : []);
+    } catch { /* não instalado */ }
+    this.foreign = { at: Date.now(), games };
+    return games;
+  }
+
+  // ---------- jogos ----------
+  private emulator(emu: Emulator) {
+    const saved = this.placed.get(emu.id);
+    if (saved && Date.now() - saved.at < 30_000) return saved.found;
+    const found = emulatorPlaces(emu, this.o.machine);
+    this.placed.set(emu.id, { at: Date.now(), found });
+    return found;
+  }
+  private async slots(t: CloudTarget): Promise<{ slots: { key: string; label: string; folder?: string }[]; note?: string }> {
+    if (!t.emulator) return { slots: [{ key: t.id, label: 'Saves' }] };
+    const { places, note } = await this.emulator(t.emulator), prefix = `emu:${t.emulator.id}:`;
+    const slots = places.map(p => ({ key: prefix + p.slug, label: p.label, folder: p.folder }));
+    return { slots, note };
+  }
+  private async slot(t: CloudTarget, s: { key: string; label: string; folder?: string }): Promise<CloudSlot> {
+    const link = (await this.sync.links())[s.key], other = await this.syncGames();
+    const folder = link?.folder ?? s.folder, same = folder ? other.find(g => overlap(g.folder, folder)) : t.emulator ? undefined
+      : other.find(g => t.steam && g.steam === t.steam || !!g.name && plain(g.name) === plain(t.name) || !!t.dir && overlap(g.folder, t.dir));
+    const base = { key: s.key, label: s.label, folder: folder ?? same?.folder, busy: this.sync.busy(s.key) };
+    if (same) return { ...base, owner: 'sync-app', status: same.when ? 'synced' : 'unknown', detail: same.when ? 'O GameModeSync deste PC cuida destes saves.' : 'Está no GameModeSync, mas ainda não sincronizou neste PC.', at: same.when, name: same.name };
+    if (!link) return { ...base, owner: 'none', status: 'unknown', detail: '', at: 0 };
+    return { ...base, owner: 'launcher', ...this.sync.result(s.key), at: link.at, name: link.name };
+  }
+  private find(id: unknown) {
+    const t = typeof id === 'string' && id.length < 300 ? this.o.target(id) : null;
+    if (!t) throw new Error('Jogo inválido.');
+    return t;
+  }
+
+  async refreshSteam() {
+    const ids = this.o.targets().flatMap(t => t.steam && !t.emulator ? [t.steam] : []);
+    const found = await this.o.steam.supported(ids, this.o.steamAccount());
+    if (!found || found.size === this.steamIds.size && [...found].every(id => this.steamIds.has(id))) return;
+    this.steamIds = found;
+    this.touch();
+  }
+
+  async view(id: unknown, check = false): Promise<CloudView> {
+    const t = this.find(id), account = await this.state();
+    if (t.steam && (this.steamIds.has(t.steam) || (await this.o.steam.supported([t.steam], this.o.steamAccount()))?.has(t.steam)))
+      return { id: t.id, kind: 'steam', steam: await this.o.steam.state(t.steam, this.o.steamAccount()), slots: [], account };
+    if (t.note) return { id: t.id, kind: 'unavailable', slots: [], note: t.note, account };
+    const { slots, note } = await this.slots(t);
+    if (!slots.length) return { id: t.id, kind: 'unavailable', slots: [], note, account };
+    const list = await Promise.all(slots.map(s => this.slot(t, s)));
+    if (check && account.state === 'connected') for (const s of list) if (s.owner === 'launcher' && !s.busy) void this.sync.check(s.key, AbortSignal.timeout(20_000)).catch(() => {});
+    return { id: t.id, kind: 'slots', slots: list, note, account };
+  }
+
+  /** Selo de cada jogo, para as capas. */
+  async badges(): Promise<Record<string, CloudBadge>> {
+    const links = await this.sync.links(), out: Record<string, CloudBadge> = {}, emus = new Map<string, CloudBadge | undefined>();
+    const of = (slots: CloudSlot[]): CloudBadge | undefined => {
+      const on = slots.filter(s => s.owner !== 'none');
+      return !on.length ? undefined : on.some(s => s.owner === 'launcher' && ALERT.has(s.status)) ? 'alert' : 'synced';
+    };
+    for (const t of this.o.targets()) {
+      if (t.steam && this.steamIds.has(t.steam)) { out[t.id] = 'steam'; continue; }
+      let badge: CloudBadge | undefined;
+      if (t.emulator) {
+        if (!emus.has(t.emulator.id)) emus.set(t.emulator.id, of(await Promise.all((await this.slots(t)).slots.map(s => this.slot(t, s)))));
+        badge = emus.get(t.emulator.id);
+      } else if (links[t.id] || (await this.syncGames()).length) badge = of([await this.slot(t, { key: t.id, label: '' })]);
+      if (badge) out[t.id] = badge;
+    }
+    return out;
+  }
+  async overview(): Promise<CloudOverview> {
+    const links = await this.sync.links();
+    const drive = this.drive instanceof DriveStore ? this.drive : null;
+    return { account: await this.state(), syncApp: (await this.syncGames()).length, launcher: await this.launcher.view(), folder: drive ? drive.place : 'GameModeSync', waiting: drive?.waiting ?? [],
+      entries: Object.entries(links).map(([key, l]) => ({ key, name: l.name, ...this.sync.result(key), at: l.at, busy: this.sync.busy(key) })).map(({ key, name, status, detail, busy, at }) => ({ key, name, status, detail, busy, at }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) };
+  }
+
+  // ---------- ligar um jogo ----------
+  private async option(id: string, key: string, folder: string, from: CloudOption['from']): Promise<CloudOption> {
+    const problem = await this.sync.problem(folder, key), here = problem ? null : await look(folder, false), token = randomUUID();
+    this.tokens.set(token, { id, key, folder, at: Date.now() });
+    return { token, path: folder, from, files: here?.files.length ?? 0, bytes: here?.bytes ?? 0, newest: here?.newest ?? 0, problem: problem ?? here?.error };
+  }
+  private async pick(id: unknown, key: unknown) {
+    const t = this.find(id), slot = (await this.slots(t)).slots.find(s => s.key === key);
+    if (!slot) throw new Error('Pasta inválida.');
+    if (t.steam && this.steamIds.has(t.steam)) throw new Error('Este jogo já usa a nuvem da Steam.');
+    return { t, slot };
+  }
+  async options(id: unknown, key: unknown): Promise<CloudConnect> {
+    const { t, slot } = await this.pick(id, key);
+    for (const [token, x] of this.tokens) if (Date.now() - x.at > 600_000) this.tokens.delete(token);
+    const name = t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name;
+    const games = this.sync.games(name, AbortSignal.timeout(30_000));
+    games.catch(() => {});
+    let options: CloudOption[], note: string | undefined;
+    if (slot.folder) options = [await this.option(t.id, slot.key, slot.folder, 'emulator')];
+    else {
+      const known = await this.database.ready();
+      options = await Promise.all((await this.database.folders({ name: t.name, steam: t.steam ?? 0, dir: t.dir }, this.o.places)).map(f => this.option(t.id, slot.key, f, 'database')));
+      if (!options.length) note = known ? 'Não conheço a pasta deste jogo. Escolha a pasta onde ele guarda os saves.' : 'Não consegui consultar o banco de pastas. Escolha a pasta de saves do jogo.';
+    }
+    return { name, options, games: await games, note };
+  }
+  async picked(id: unknown, key: unknown, folder: string) { const { t, slot } = await this.pick(id, key); return this.option(t.id, slot.key, folder, 'picked'); }
+  async connect(token: unknown, cloudId: unknown) {
+    const x = typeof token === 'string' ? this.tokens.get(token) : undefined;
+    if (!x || Date.now() - x.at > 600_000) throw new Error('Essa escolha expirou. Abra de novo.');
+    if (cloudId !== null && (typeof cloudId !== 'string' || !/^[\w-]{1,64}$/.test(cloudId))) throw new Error('Jogo da nuvem inválido.');
+    const { t, slot } = await this.pick(x.id, x.key);
+    this.tokens.delete(token as string);
+    return this.sync.connect(slot.key, t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name, x.folder, cloudId as string | null);
+  }
+  private async linked(key: unknown) {
+    if (typeof key !== 'string' || !Object.hasOwn(await this.sync.links(), key)) throw new Error('Este jogo não está na nuvem.');
+    return key;
+  }
+  async disconnect(key: unknown) { await this.sync.disconnect(await this.linked(key)); }
+  async run(key: unknown, choice: unknown) {
+    if (choice !== null && choice !== 'local' && choice !== 'cloud') throw new Error('Escolha inválida.');
+    const k = await this.linked(key);
+    if (!await this.align(k)) throw new Error('O GameModeSync deste PC cuida destes saves.');
+    return this.sync.sync(k, choice as CloudChoice | null);
+  }
+  async versions(key: unknown) { return this.sync.versions(await this.linked(key), AbortSignal.timeout(20_000)); }
+  async restore(key: unknown, number: unknown) { return this.sync.restore(await this.linked(key), number); }
+  async forever(key: unknown, number: unknown, on: unknown) { return this.sync.forever(await this.linked(key), number, on === true); }
+  /** Pasta para "Abrir pasta": a dos saves ou a das cópias guardadas neste PC. */
+  async folder(key: unknown, copies: unknown) {
+    const k = await this.linked(key), dir = copies === true ? this.sync.copies(k) : (await this.sync.links())[k].folder;
+    if (copies === true) await fs.mkdir(dir, { recursive: true });
+    return dir;
+  }
+
+  /** Segue a pasta que o emulador usa hoje. false = o GameModeSync cuida dela. */
+  private async align(key: string) {
+    const link = (await this.sync.links())[key], [, id, slug] = /^emu:(.+):(\w+)$/.exec(key) ?? [];
+    if (!link) return false;
+    const emu = id && this.o.emulators().find(e => e.id === id), now = emu && (await this.emulator(emu)).places.find(p => p.slug === slug)?.folder;
+    if (now && path.relative(now.toLowerCase(), link.folder.toLowerCase())) await this.sync.relocate(key, now);
+    const folder = (await this.sync.links())[key].folder;
+    return !(await this.syncGames()).some(g => overlap(g.folder, folder));
+  }
+
+  // ---------- momentos de sincronizar ----------
+  private async mine(id: string, emulator?: Emulator) {
+    const t = this.o.target(id);
+    if (!t) return [];
+    const links = await this.sync.links(), at = emulator ?? t.emulator, prefix = at ? `emu:${at.id}:` : '';
+    return Object.keys(links).filter(k => at ? k.startsWith(prefix) : k === id);
+  }
+  /** Antes de abrir: traz o save mais novo. Nunca impede de jogar sem internet; só um conflito pede decisão. */
+  async before(id: string, emulator?: Emulator) {
+    if (!this.o.auto() || !await this.connected()) return;
+    for (const key of await this.mine(id, emulator)) {
+      if (!await this.align(key)) continue;
+      let result: Result = await this.sync.check(key, AbortSignal.timeout(8_000));
+      if (result.status === 'download' || result.status === 'merge') {
+        this.o.notify({ text: 'Baixando o save da nuvem…', tone: 'info' });
+        result = await this.sync.sync(key, null, { auto: true, incoming: true, signal: AbortSignal.timeout(90_000) });
+      }
+      if (ASK.has(result.status) && !this.skip.delete(key)) { this.o.conflict(id, key); throw new Error(CONFLICT); }
+    }
+  }
+  async skipOnce(key: unknown) { this.skip.add(await this.linked(key)); }
+  /** Depois de fechar: envia o que mudou. */
+  async after(id: string, emulator?: Emulator) {
+    if (!this.o.auto() || !await this.connected()) return;
+    for (const key of await this.mine(id, emulator)) {
+      if (!await this.align(key)) continue;
+      const r = await this.sync.sync(key, null, { auto: true });
+      if (r.status === 'synced') { if (r.detail === 'Enviado para a nuvem.') this.o.notify({ text: 'Save enviado para a nuvem.', tone: 'ok' }); }
+      else if (ALERT.has(r.status)) this.o.notify({ text: 'Nuvem: ' + r.detail, tone: 'warn' });
+      else if (r.status === 'offline') this.o.notify({ text: 'Sem internet: o save vai para a nuvem depois.', tone: 'warn' });
+    }
+    await this.launcher.run(true);
+  }
+  /** Tudo o que está ligado, sem avisos. */
+  async cycle(manual = false) {
+    if (!await this.connected() || !manual && (!this.o.auto() || !this.o.idle())) return;
+    await this.launcher.run(manual);
+    for (const key of Object.keys(await this.sync.links())) {
+      if (!manual && !this.o.idle()) return;
+      if (!await this.align(key).catch(() => false)) continue;
+      const r = await this.sync.sync(key, null, { auto: true }).catch(() => null);
+      if (r?.status === 'offline') return;
+    }
+  }
+  /** Liga, desliga ou confere os dados do launcher na conta. */
+  async keepLauncher(on: unknown) {
+    if (!await this.connected()) throw new Error('Entre no Google primeiro.');
+    if (typeof on === 'boolean') await this.launcher.turn(on); else await this.launcher.run(true);
+    return this.overview();
+  }
+  start() {
+    void this.refreshSteam().catch(() => {});
+    void this.connected().then(on => on ? this.about() : undefined).then(() => this.cycle()).catch(() => {});
+    this.timer = setInterval(() => void this.cycle().catch(() => {}), 5 * 60_000);
+    this.timer.unref();
+  }
+  stop() { clearInterval(this.timer); this.signing?.abort(); }
+}
+export { LoginExpired };

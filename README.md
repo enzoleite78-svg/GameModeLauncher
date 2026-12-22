@@ -39,6 +39,14 @@ A biblioteca local da Steam funciona sem chave. O launcher guarda as credenciais
 
 Use suas próprias ROMs, BIOS e instalações de emuladores. O launcher não baixa esses arquivos.
 
+### Nuvem de saves
+
+A página de cada jogo mostra se os saves estão na nuvem. Jogos com Steam Cloud usam a da própria Steam. Os outros, e os emuladores, podem ser guardados no seu Google Drive, na pasta `GameModeHub/Saves`, no mesmo formato do [GameModeSync](https://github.com/enzoleite78-svg/GameModeSync). O launcher só enxerga os arquivos que ele e o GameModeSync criaram com a mesma chave. Quem já usava a pasta antiga `GameModeSync` não precisa fazer nada: ela muda de lugar sozinha quando todos os aparelhos estiverem no GameModeSync 0.16 ou mais novo.
+
+**Launcher na conta** (opcional, em Configurações › Nuvem de saves) guarda preferências, favoritos, progresso, coleções, notas, horas e conquistas de cada perfil em `GameModeHub/Configs/Launcher`, para continuar em outro PC. Chaves, senhas, caminhos, jogos e emuladores nunca são enviados.
+
+Nas versões publicadas basta clicar em **Entrar no Google**. Quem compila o próprio launcher precisa de uma chave de aplicativo do Google (JSON do tipo "App para computador", com a API do Drive ativada): aponte `LAUNCHER_GOOGLE_KEY` para o arquivo antes de `npm run dist`, ou gere sem ela com `npm run dist -- --sem-chave` e escolha o arquivo em Configurações › Nuvem de saves. A chave nunca vai para o repositório.
+
 ## Desenvolvimento
 
 Requer Node.js 22.12 ou mais recente e npm. Execute os comandos na raiz do repositório.
@@ -135,6 +143,7 @@ GameModeLauncher is a controller-friendly Windows launcher for Steam, optional l
 
 - [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô, das medidas das caixas em 3D, das fontes e regras de título da busca de artes e da busca de revistas, guias e manuais. A tela "Montar a caixa" é inspirada no Art Studio dele.
 - [Internet Archive](https://archive.org) — revistas, guias e manuais de acesso público, baixados só quando a pessoa pede.
+- [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) (MIT, de mtkennerly) — lista de onde cada jogo de PC guarda os saves, baixada só ao conectar um jogo à nuvem.
 - [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) e [LaunchBox Games Database](https://gamesdb.launchbox-app.com/) — imagens dos jogos retrô, baixadas só em tempo de execução.
 - [Emufii](https://github.com/jojodogm-ctrl/emufii) — inspiração visual para o modo Retrô.
 
