@@ -65,6 +65,15 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.2.0
+
+- Aba do Discord dentro do launcher, com chamadas de voz. Durante a chamada, o aviso "Em chamada" fica no topo.
+- DualSense e Switch Pro lidos direto por USB ou Bluetooth, com giroscópio, calibração e uso por cima do jogo (opção desligada por padrão).
+- Troféus do PS3 pelo RPCS3, com pop-up próprio durante a partida.
+- Conquistas do RetroArch ligadas pelo launcher, com revisão e cópia de segurança do arquivo de configuração. A senha continua só no RetroArch.
+- Ajustes de controle por jogo: vibração, gestos do pause e do painel e modo mouse.
+- Tela Conquistas pelo Perfil e pelo painel rápido, reunindo Steam, RetroAchievements e PS3.
+
 ### 1.1.0
 
 - Pop-up de conquistas durante a partida, para Steam e RetroAchievements, num canto à escolha e com som próprio.
