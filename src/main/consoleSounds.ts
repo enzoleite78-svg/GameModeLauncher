@@ -11,7 +11,11 @@ export const CONSOLE_SOUND_LIMIT = 3 * 1024 ** 2;
 const mime = { wav: 'audio/wav', ogg: 'audio/ogg', mp3: 'audio/mpeg' };
 
 export function consoleSoundKind(bytes: Uint8Array): ConsoleSoundExt | null {
-  if (bytes.length > CONSOLE_SOUND_LIMIT) return null;
+  return bytes.length > CONSOLE_SOUND_LIMIT ? null : audioHeader(bytes);
+}
+
+/** Formato pelos primeiros bytes, sem confiar na extensão. */
+export function audioHeader(bytes: Uint8Array): ConsoleSoundExt | null {
   const kind = soundKind(bytes);
   if (kind) return kind;
   if ((bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||

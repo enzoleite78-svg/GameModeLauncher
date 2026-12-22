@@ -87,7 +87,7 @@ export function GamePage({
               onMouseEnter={hoverFocus}
             >
               <PlayIcon />
-              {isRunning ? 'JOGANDO' : game.installed ? 'JOGAR' : 'INSTALAR'}
+              {isRunning ? 'VOLTAR AO JOGO' : game.installed ? 'JOGAR' : 'INSTALAR'}
             </button>
             <button
               className={`btn-ghost${fav ? ' on' : ''}`}

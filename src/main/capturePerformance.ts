@@ -47,7 +47,7 @@ async function measureRenderer(started: number, retro: boolean) {
   let shelfMs: number | undefined;
   if (retro) {
     start = performance.now();
-    window.__debug!.go('retro');
+    window.__debug!.go('museum');
     await wait('#museum canvas.on');
     shelfMs = performance.now() - start;
   }
@@ -63,11 +63,11 @@ async function cycleRenderer(cycles: number) {
   const screens = [
     ['avatar', '[data-nav-key^="pick-"]'], ['accounts', '[data-nav-key="steam-input"]'], ['play', '.ready-profile'],
     ['library', '.library .card-slot'], ['game', '.game-page'], ['details', '.details-empty, .details-area'],
-    ['folders', '.folder-list'], ['settings', '.settings-body'], ['controllers-tester', '.control-tester'],
+    ['folders', '.folder-list'], ['settings', '.settings-screen'], ['controllers-tester', '.control-tester'],
     ['system-main', '.system-page'], ['wireless-main', '.system-page'], ['storage-main', '.storage'],
     ['maintenance-main', '.maintenance'], ['quick-panel', '.quick-drawer[open]'],
     ['profile', '.profile-panel'], ['social-news', '.news-panel'], ['statistics', '.stats-page'],
-    ['retro-setup', '.retro-setup'], ['retro', 'html[data-shelf]'], ['retro-game', '.retro-game-page'],
+    ['retro-setup', '.retro-setup'], ['museum', 'html[data-shelf]'], ['retro-game', '.retro-game-page'],
   ];
   const go = window.__debug!.go;
   const ready = async (selector: string, step: string, cycle: number) => {
@@ -76,7 +76,12 @@ async function cycleRenderer(cycles: number) {
       await frame();
       const element = document.querySelector<HTMLElement>(selector);
       if (element) return element;
-      if (performance.now() > deadline) throw new Error(`Ciclo ${cycle}: ${step} não abriu`);
+      if (performance.now() > deadline) {
+        // O estado da tela separa uma falha de abertura de uma troca de tela que não chegou.
+        const w = window as unknown as Record<string, unknown>;
+        throw new Error(`Ciclo ${cycle}: ${step} não abriu ` + JSON.stringify({ app: document.querySelector('.app')?.className, retro: [...document.querySelectorAll('.retro-picker, .retro-load, .retro-setup, .rgrid, .retro-sheet, .retro-game-page, .retro')].map(e => e.className),
+          focus: document.activeElement?.getAttribute('data-nav-key'), on: w.__museumOn, off: w.__museumOff, visible: document.visibilityState, toast: document.querySelector('.toast')?.textContent }));
+      }
     }
   };
   for (let i = 0; i < cycles; i++) {

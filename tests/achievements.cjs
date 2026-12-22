@@ -77,3 +77,15 @@ test('pop-up escapa o texto, aceita só ícone data: e silencia com volume zero'
   assert.ok(html.includes('const v=0;'));
   assert.ok(popupHTML({source:'retro',title:'x',description:'',game:'J',points:10},undefined,1,'top-left').includes('10 pts'));
 });
+
+test('conjuntos da Steam: jogo base primeiro, DLC marcada, grupos vazios e de desenvolvedor fora',()=>{
+  const {parseSets}=load('details');
+  const a=(internal_name,groupid)=>({internal_name,groupid});
+  const groups=[{groupid:2,localized_name:'Era Espacial',dlcappid:20,order:1},{groupid:0,localized_name:'',dlcappid:0,order:5},
+    {groupid:1,localized_name:'Expansão',dlcappid:10,order:0},{groupid:3,localized_name:'Vazio',dlcappid:0,order:2},{groupid:4,localized_name:'Interno',developeronly:true}];
+  const {sets,of}=parseSets({response:{groups,achievements:[a('B1',0),a('D1',1),a('D2',2),a('I',4)]}});
+  assert.deepEqual(sets,[{name:'Jogo base',dlc:false},{name:'Expansão',dlc:true},{name:'Era Espacial',dlc:true}]);
+  assert.deepEqual([...of],[['B1',0],['D1',1],['D2',2]]);
+  assert.equal(parseSets({response:{groups:[groups[1]],achievements:[a('B1',0)]}}),null,'um conjunto só: sem filtro');
+  for(const bad of [null,{},{response:{groups:'x'}},{response:{groups,achievements:null}}])assert.equal(parseSets(bad),null);
+});

@@ -9,7 +9,7 @@ require('./electron-ui.cjs')(__filename,async({js,key,click,pad,catalog,wait})=>
     assert.fail(code);
   };
   assert.equal((await catalog()).settings.gogLibrary,false);
-  await js("window.__debug.go('settings')");await wait(200);
+  await js("window.__debug.go('settings-contas')");await wait(200);
   await click('set-gogLibrary');
   assert.equal((await catalog()).settings.gogLibrary,true);
   await js("window.__debug.go('library')");await until("!!document.querySelector('[data-nav-key=filter-store]')");
@@ -24,7 +24,7 @@ require('./electron-ui.cjs')(__filename,async({js,key,click,pad,catalog,wait})=>
   await pad(1);
   await until("!!document.querySelector('[data-nav-key=filter-store]')");
   assert.match(await js("document.querySelector('[data-nav-key=filter-store]').textContent"),/GOG/);
-  await js("window.__debug.go('settings')");await wait(200);
+  await js("window.__debug.go('settings-contas')");await wait(200);
   await click('set-gogLibrary');
   assert.equal((await catalog()).settings.gogLibrary,false);
   await js("window.__debug.go('library')");

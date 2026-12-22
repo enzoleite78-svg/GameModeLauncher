@@ -12,7 +12,7 @@ import { Storage } from './screens/Storage';
 import { WirelessControls } from './components/WirelessControls';
 import { SystemControls } from './components/SystemControls';
 import { ControllerScreen, type ControlTab } from './screens/Controllers';
-import { QuickPanel } from './components/QuickPanel';
+import { QuickPanel, quickTab } from './components/QuickPanel';
 import { Backdrop, GameLogo, glyphText, Hints, Toasts, type ToastMsg } from './components/ui';
 import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
@@ -23,8 +23,11 @@ import { GamePage } from './screens/GamePage';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
 import { Setup, type Panel } from './screens/Setup';
+import { SettingsScreen, settingsAction, settingsCategory } from './screens/Settings';
+import { useMusic } from './lib/music';
+import { useDiscordState } from './lib/discord';
 import { setControllerGame } from './lib/input';
-import { Retro } from './screens/Retro';
+import { Retro, type RetroView } from './screens/Retro';
 import { RetroSetup } from './screens/RetroSetup';
 import { Statistics } from './components/Statistics';
 import { ProfilePanel } from './components/ProfilePanel';
@@ -191,7 +194,7 @@ export function App() {
   const runningGame = games.find((g) => (g.source==='steam'?g.appId:g.id) === runningId) ?? null;
   // Jogo retrô aberto pelo emulador (v0.5): mesmo efeito de "jogando" (pausa trailers/animações e a estante).
   const [retroRun, setRetroRun] = useState<RetroRun | null>(null);
-  const [shelfOn, setShelfOn] = useState(false); // estante 3D aberta (muda as dicas)
+  const [shelfOn, setShelfOn] = useState<RetroView>(null); // estante 3D aberta (muda as dicas)
   useEffect(() => {
     setControllerGame(retroRun?.phase === 'running' ? retroRun.gameId :
       runningId ? typeof runningId === 'number' ? 'steam:' + runningId : runningId : undefined);
@@ -292,6 +295,8 @@ export function App() {
   // ---- Navegação entre telas ----
   const setMode = useCallback((m: Mode) => {
     if (m === st.current.mode) return;
+    // Vale já: outra troca antes da próxima renderização compara com o modo pedido, não com o que está na tela.
+    st.current = { ...st.current, mode: m };
     sfx.mode();
     setModeState(m);
     document.documentElement.dataset.mode = m;
@@ -301,9 +306,10 @@ export function App() {
 
   const setTab = useCallback(
     (t: Tab) => {
+      const was = st.current.mode;
       setMode('pc');
       const cur = st.current.stack[st.current.stack.length - 1];
-      if (st.current.mode === 'pc' && cur.name === t) return;
+      if (was === 'pc' && cur.name === t) return;
       sfx.tab();
       setStack([{ name: t }]);
     },
@@ -332,7 +338,8 @@ export function App() {
   const play = useCallback(
     (g: Game) => {
       if (runningId === (g.source==='steam'?g.appId:g.id)) {
-        toast(`${cleanName(g.name)} já está aberto`);
+        // O jogo já está rodando: o botão volta para ele.
+        void api.launch(g.source==='steam'?g.appId:g.id).catch(() => toast('Não encontrei a janela do jogo.', 'warn'));
         return;
       }
       if (st.current.launching) return;
@@ -380,7 +387,8 @@ export function App() {
       const next = cycleTabs[Math.min(cycleTabs.length - 1, Math.max(0, i + delta))];
       if (next === cur && stack.length === 1) return;
       if (next === 'retro') setMode('retro');
-      else setTab(next);
+      // Sair do Retrô abre sempre o Início, nunca a aba vizinha da barra (Discord).
+      else setTab(mode === 'retro' ? 'home' : next);
     },
     [setMode, setTab],
   );
@@ -400,10 +408,12 @@ export function App() {
             if(wirelessPage){closeWireless();return true;}
             if(systemPage){closeSystem();return true;}
             if(controlTab){closeControls();return true;}
+            if (panel === 'settings' && settingsAction(a)) return true;
             sfx.back();
             setPanel(panel === 'settings' ? null : panel === 'play' ? 'accounts' : 'avatar');
             return true;
           }
+          if (panel === 'settings' && !maintenancePage && !storagePage && !wirelessPage && !systemPage && !controlTab && settingsAction(a)) return true;
           if (a !== 'accept' && !['up', 'down', 'left', 'right'].includes(a)) return true;
         }
         switch (a) {
@@ -480,17 +490,23 @@ export function App() {
         if(/^controllers(?:-tester|-remap)?$/.test(step)){
           setPanel('settings');setControlDemo(true);setControlTab(step==='controllers-tester'?'tester':step==='controllers-remap'?'remap':'profiles');
         }
-        if(step==='quick-panel'||step==='quick-system'||step==='quick-wireless')setQuick(true);
+        if(step==='quick-panel'||step==='quick-system'||step==='quick-wireless'||step.startsWith('quick-tab-')){
+          const next=step==='quick-system'?'sistema':step==='quick-wireless'?'rede':step.startsWith('quick-tab-')?step.slice(10):'inicio';
+          quickTab(next as Parameters<typeof quickTab>[0]);
+          setQuick(false);setTimeout(()=>setQuick(true),50);
+        }
         if(step==='quick-panel-settings'){
           setQuick(false);
           // Aguarda o fechamento do dialog antes de abrir as Configurações.
           setTimeout(()=>{
+            settingsCategory('rapido');
             setPanel('settings');
             setTimeout(()=>focusByKey('set-quickInterval',false),300);
           },150);
         }
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
-        if (step === 'steam-popup-help') document.querySelector<HTMLElement>('[data-nav-key="set-steam-popup-help"]')?.click();
+        if (step === 'steam-popup-help') { settingsCategory('social'); setPanel('settings'); }
+        if (step === 'steam-popup-help') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="set-steam-popup-help"]')?.click(), 250);
         if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid', 'safe-retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
         if (step === 'game-controls' || step === 'retro-controls') focusPreview('gc-mouseOnPause');
@@ -505,7 +521,9 @@ export function App() {
           move('right');
           move('right');
         }
+        if(step.startsWith('settings-')){settingsCategory(step.slice(9) as Parameters<typeof settingsCategory>[0]);setPanel('settings');}
         if(step==='stores-settings'){
+          settingsCategory('contas');
           setPanel('settings');
           setTimeout(()=>focusByKey('set-epicLibrary',false),250);
         }
@@ -563,6 +581,9 @@ export function App() {
         if (['capture-0', 'viewer-next', 'viewer-delete'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'achievements') document.querySelector<HTMLElement>('[data-nav-key="achievement-0"]')?.focus();
         if (step === 'retro' || step === 'safe-retro') { setMode('retro'); setRetroView('shelf'); }
+        if (step === 'museum' || step === 'retro-grid') (window as unknown as { __museumOn?: boolean }).__museumOn = true;
+        if (step === 'museum') { setPanel(null); setMode('retro'); setRetroView('shelf'); setTimeout(() => window.dispatchEvent(new Event('open-museum')), 60); }
+        if (['rp-view', 'rp-museum', 'sheet-art', 'found-kind-media', 'found-close'].includes(step)) document.querySelector<HTMLElement>(`[data-nav-key="${step}"]`)?.click();
         if (step === 'retro-grid') { (window as unknown as { __museumOff?: boolean }).__museumOff = true; setMode('pc'); setTimeout(() => setMode('retro'), 50); }
         // Retrô (v0.5): tela de consoles com um console focado e a visão de emuladores.
         if (step.startsWith('retro-setup') || step === 'retro-emus') { setPanel(null); setMode('retro'); setRetroView('setup'); }
@@ -603,6 +624,9 @@ export function App() {
     };
   }, [setTab, setMode, openGame]);
 
+  const discordCall = useDiscordState().call;
+  useMusic(!!lib && mode === 'pc' && !launching && !runningId && !retroRun && !discordCall);
+
   if (!lib) return <div className="boot" />;
 
   const warning = catalogReadOnly && <div className="catalog-warning" role="status">Catálogo somente leitura</div>;
@@ -618,16 +642,19 @@ export function App() {
         <header><h1>Sistema</h1><button className="system-row" data-nav data-nav-key="system-back" onClick={closeSystem}
           ref={button=>{if(button&&!document.activeElement?.closest('.system-page'))button.focus({preventScroll:true});}}>Voltar</button></header>
         <SystemControls groups={['console','display','power','audio']}/>
-      </main> : controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : <Setup motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar}
-        library={lib} update={setLib} toast={toast}
+      </main> : controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : panel !== 'settings' ? <Setup key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar} library={lib} toast={toast}/>
+        : <SettingsScreen motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} avatar={avatar} choose={setAvatar}
+        library={lib} update={setLib} toast={toast} close={()=>setPanel(null)}
         openStorage={()=>setStoragePage('storage-main')}
         openMaintenance={() => setMaintenancePage(true)}
-        restoreMaintenanceFocus={() => { const requested = restoreMaintenanceFocus.current; restoreMaintenanceFocus.current = false; return requested; }}
-        restoreStorageFocus={()=>{const restore=restoreStorage.current;restoreStorage.current=false;return restore;}}
-        restoreWirelessFocus={()=>{const restore=restoreWireless.current;restoreWireless.current=false;return restore;}}
-        restoreSystemFocus={()=>{const restore=restoreSystem.current;restoreSystem.current=false;return restore;}}
-        restoreControlFocus={()=>{const restore=restoreControls.current;restoreControls.current=false;return restore;}}
-        retroSetup={panel === 'settings' ? () => { setPanel(null); setMode('retro'); setRetroView('setup'); } : undefined} />}
+        restore={() => {
+          // Cada tela interna marca a própria volta. A marca vale uma vez.
+          let key: string | undefined;
+          for (const [mark, id] of [[restoreControls,'set-controllers'],[restoreSystem,'set-system'],[restoreStorage,'set-storage'],
+            [restoreWireless,'set-wireless'],[restoreMaintenanceFocus,'set-maintenance']] as const) if (mark.current) { mark.current=false; key=id; }
+          return key;
+        }}
+        retroSetup={() => { setPanel(null); setMode('retro'); setRetroView('setup'); }} />}
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>
@@ -646,8 +673,8 @@ export function App() {
   } else if (mode === 'retro') {
     screen = <Retro key="retro" recent={recentRetro} clearRecent={() => setRecentRetro(undefined)} onToast={toast} onSetup={() => setRetroView('setup')} run={retroRun} onShelf={setShelfOn} />;
     // Na estante: A pega/abre, X ficha, Y luz (ver screens/Retro.tsx).
-    hints = shelfOn
-      ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
+    hints = shelfOn === 'picker' ? [['accept', 'Abrir'], ['x', 'Detalhes'], ['y', 'Favorito'], ['lb', 'Consoles'], ['select', 'Modo PC']]
+      : shelfOn ? [['accept', 'Pegar'], ['x', 'Ficha'], ['y', 'Luz / Abrir caixa'], ['back', 'Voltar'], ['select', 'Modo PC']]
       : [['accept', 'Selecionar'], ['lb', 'Abas'], ['select', 'Modo PC']];
   } else if (route.name === 'discord') {
     screen = <Discord covered={!!shelfOrigin || profileOpen || statsOpen || newsOpen || !!launching || quick || !!steamAttention} exit={exitDetails} />;
@@ -748,7 +775,8 @@ export function App() {
         returnFromShelf={returnFromShelf}
         onShelf={() => { setProfileOpen(false); setShelfOrigin('profile'); }}
         onStatistics={()=>{setReturnFromShelf(false);setProfileOpen(false);setStatsOpen(true);}}
-        onSettings={()=>{setProfileOpen(false);setPanel('settings');}}
+        onSettings={()=>{setProfileOpen(false);settingsCategory('contas');setPanel('settings');}}
+        onPeople={()=>{setProfileOpen(false);settingsCategory('perfil');setPanel('settings');}}
         avatar={avatar} profile={lib.profile} games={all} choose={setAvatar} toast={toast}
         open={g => { setMode('pc'); setStack([{ name: 'home' }, { name: 'game', id: g.id }]); }}
         close={() => { setReturnFromShelf(false); setProfileOpen(false); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-nav-key="profile"]')?.focus()); }} />}
@@ -773,7 +801,7 @@ export function App() {
           <div className="launch-card">
             <GameLogo game={launching} className="launch-logo" />
             <div className="spinner" />
-            <p>Iniciando pela Steam…</p>
+            <p>{launching.source === 'steam' ? 'Iniciando…' : 'Iniciando pela loja…'}</p>
           </div>
         </div>
       )}

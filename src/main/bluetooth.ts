@@ -1,7 +1,48 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { system32 } from './native/dll';
-import type { BluetoothDevice } from '../shared/wireless';
+import { runBluetoothTool, type ToolRun } from './bluetoothTool';
+
+/** Aparelho pareado. Um mesmo aparelho pode ter um endereço clássico e outro LE. */
+export interface PairedDevice { ids:string[]; name:string; connected:boolean|null }
+export interface NearbyDevice { ids:string[]; name:string }
+
+const blank=/^0{8}(?:-0{4}){3}-0{12}$/;
+const deviceId=(v:unknown):v is string=>typeof v==='string'&&/^Bluetooth(?:LE)?#[\w:#.{}-]{1,200}$/i.test(v);
+
+export async function bluetoothRadio():Promise<boolean|null>{
+  let state:boolean|null=null;
+  await runBluetoothTool({op:'radios'},p=>{if(p[0]==='RADIO'&&p[1]==='Bluetooth')state=state||p[2]==='On';},15_000).done;
+  return state;
+}
+export const setBluetoothRadio=async(on:boolean)=>(await runBluetoothTool({op:'radio',kind:'Bluetooth',on},()=>{},30_000).done).ok;
+
+/** Procura por alguns segundos aparelhos em modo de pareamento. */
+export async function scanBluetooth(seconds=12):Promise<NearbyDevice[]|null>{
+  const rows:string[][]=[];
+  const {ok}=await runBluetoothTool({op:'scan',seconds},p=>{if(p[0]==='DEV'&&rows.length<200)rows.push(p);},(seconds+20)*1000).done;
+  return ok?mergeFound(rows):null;
+}
+export function mergeFound(rows:string[][]):NearbyDevice[]{
+  const found=new Map<string,NearbyDevice>();
+  for(const [,id,rawName='',container=''] of rows){
+    const name=rawName.trim().slice(0,160);
+    if(!deviceId(id)||!name)continue;
+    const key=container&&!blank.test(container)?container:id;
+    const old=found.get(key);
+    // O endereço clássico vem primeiro: controles e fones usam esse caminho.
+    if(old)old.ids=/^BluetoothLE#/i.test(id)?[...old.ids,id]:[id,...old.ids];
+    else found.set(key,{ids:[id],name});
+  }
+  return [...found.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+}
+export const pairBluetooth=(id:string,code:(kind:string,pin:string)=>void):ToolRun=>
+  runBluetoothTool({op:'pair',id},p=>{if(p[0]==='PIN')code(p[1]??'',(p[2]??'').slice(0,16));},150_000);
+export async function unpairBluetooth(ids:string[]){
+  let ok=ids.length>0;
+  for(const id of ids)ok=(await runBluetoothTool({op:'unpair',id},()=>{},60_000).done).ok&&ok;
+  return ok;
+}
 
 // PnP fornece o inventário de nomes. Status "OK" só descreve o driver.
 // DeviceInformation fornece pareamento e conexão para Classic e LE.
@@ -45,25 +86,25 @@ $rows=@(foreach($selector in $selectors){
 })
 ConvertTo-Json -InputObject $rows -Compress
 `;
-export function parseBluetooth(text:string):BluetoothDevice[]|null{
+export function parseBluetooth(text:string):PairedDevice[]|null{
   try{
     const data:unknown=JSON.parse(text.replace(/^\uFEFF/,''));
     if(!Array.isArray(data))return null;
-    const found=new Map<string,BluetoothDevice>();
+    const found=new Map<string,PairedDevice>();
     for(const row of data.slice(0,256)){
       if(!row || typeof row.name!=='string' || !row.name.trim())continue;
       const name=row.name.trim().slice(0,160);
-      const key=typeof row.key==='string'&&row.key&&!/^0{8}(?:-0{4}){3}-0{12}$/.test(row.key)?row.key:
+      const key=typeof row.key==='string'&&row.key&&!blank.test(row.key)?row.key:
         typeof row.id==='string'&&row.id?row.id:name;
       const previous=found.get(key);
       const connected=previous?.connected===true||row.connected===true?true:
         previous?.connected===false||row.connected===false?false:null;
-      found.set(key,{name,connected});
+      found.set(key,{ids:[...previous?.ids??[],...deviceId(row.id)?[row.id]:[]],name,connected});
     }
     return [...found.values()].sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
   }catch{return null;}
 }
-export function listBluetooth():Promise<BluetoothDevice[]|null>{
+export function listBluetooth():Promise<PairedDevice[]|null>{
   return new Promise(resolve=>{
     if(process.platform!=='win32'){resolve(null);return;}
     execFile(path.join(system32,'WindowsPowerShell','v1.0','powershell.exe'),

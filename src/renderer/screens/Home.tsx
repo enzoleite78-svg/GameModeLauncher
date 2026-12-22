@@ -130,7 +130,7 @@ export function Home({
             onMouseEnter={hoverFocus}
           >
             <PlayIcon />
-            {isRunning ? 'JOGANDO' : hero.installed ? 'JOGAR' : 'INSTALAR'}
+            {isRunning ? 'VOLTAR AO JOGO' : hero.installed ? 'JOGAR' : 'INSTALAR'}
           </button>
           <button className="btn-ghost wheel-launch" data-nav data-nav-key="home-wheel" data-nav-group="hero"
             data-nav-left="home-play" data-nav-up="tab-home" data-nav-down={target(0) ?? 'home-all'}

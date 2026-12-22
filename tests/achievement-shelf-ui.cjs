@@ -47,7 +47,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait }) =
   assert.equal(await key(), 'award-all');
   await pad(1);
   await wait(400);
-  assert.equal(await key(), 'quick-back');
+  assert.equal(await key(), 'quick-tab-inicio');
 }, () => {
   // Substitui exclusivamente os dois canais da estante no perfil isolado do Electron.
   const { ipcMain } = require('electron');

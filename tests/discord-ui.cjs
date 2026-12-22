@@ -4,7 +4,7 @@ const electron = require('electron');
 
 // Um botão toca áudio para simular a voz de uma chamada.
 const page = `<!doctype html><title>Discord de teste</title><body style="background:#313338;color:#fff;font:20px sans-serif">
-<p>Discord de teste</p><input id="msg"><button id="call" onclick="const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=.02;o.connect(g).connect(a.destination);o.start();window.call=a">Chamada</button></body>`;
+<p>Discord de teste</p><input id="msg" onkeydown="window.keys=(window.keys||'')+event.key+' '"><p id="chat" style="margin-top:300px">conversa</p><button id="call" onclick="const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();g.gain.value=.02;o.connect(g).connect(a.destination);o.start();window.call=a">Chamada</button></body>`;
 
 require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, press, capture }) => {
   const { BrowserWindow, session } = electron;
@@ -43,6 +43,38 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, press, c
   await until(async () => (await state()).focused, 'Foco dentro do Discord');
   view().webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   await until(async () => !(await state()).focused, 'Esc devolve o foco');
+
+  // Clique do controle num campo abre o teclado do launcher, que escreve no site.
+  const site = code => view().webContents.executeJavaScript(code, true);
+  const clickOn = async id => {
+    const [x, y] = await site(`(() => { const r = document.getElementById('${id}').getBoundingClientRect(); return [Math.round(r.x + 8), Math.round(r.y + 8)]; })()`);
+    for (const type of ['mouseDown', 'mouseUp']) view().webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 });
+    await wait(300);
+  };
+  await click('discord-use');
+  await until(async () => (await state()).focused, 'Foco dentro do Discord de novo');
+  await clickOn('msg');
+  assert.ok(!(await state()).typing, 'clique do mouse físico não abre o teclado');
+  process.env.UI_PAD_CLICK = '1';
+  await clickOn('chat');
+  assert.ok(!(await state()).typing, 'clicar na conversa não abre o teclado');
+  const full = view().getBounds().height;
+  await clickOn('msg');
+  await until(async () => (await state()).typing, 'Teclado aberto');
+  await until(() => js("document.activeElement?.dataset.navKey==='key-0'"), 'Foco no teclado');
+  await until(() => view().getBounds().height < full - 100, 'Site encolhe para o teclado');
+  await click('shift'); await click('key-0'); await click('space'); await click('key-1');
+  await until(async () => await site("document.getElementById('msg').value") === 'a b', 'Texto chegou ao site');
+  await click('erase');
+  await until(async () => await site("document.getElementById('msg').value") === 'a ', 'Apagar chegou ao site');
+  await click('enter');
+  await until(async () => /Enter/.test(await site('window.keys')), 'Enter chegou ao site');
+  await capture('discord-keyboard');
+  assert.equal(await js("window.api.discordKey('F5')"), false);
+  await click('done');
+  await until(async () => (await state()).focused && !(await state()).typing, 'Pronto volta ao site');
+  view().webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  await until(async () => !(await state()).focused, 'Esc devolve o foco outra vez');
 
   // Sair sem chamada destrói a vista.
   await click('discord-back');

@@ -13,7 +13,7 @@ import { isUserData } from '../shared/userData';
 import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
   gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions, type ArtKind, type ArtRef } from '../shared/retro';
 import { defaultControllers, validControllers, type Controllers } from '../shared/controllers';
-import { normalizeSettings, packId, packSounds, validSettingsPatch, type Settings, type SoundPack } from '../shared/settings';
+import { normalizeSettings, packId, packSounds, validMusic, validSettingsPatch, type MusicTrack, type Settings, type SoundPack } from '../shared/settings';
 import { validRestoreArea, type RestoreArea } from '../shared/maintenance';
 import { resetArea } from './maintenance';
 
@@ -46,6 +46,8 @@ export interface Catalog {
   motionCalibration?: Record<string, [number, number, number]>;
   customAvatar?: string;
   soundPacks?: SoundPack[];
+  /** v1.3: música de fundo do modo PC (o arquivo fica só neste PC). */
+  music?: MusicTrack;
   /** Modo Retrô (v0.5): consoles, emuladores, jogos e uso. Ver src/shared/retro.ts. */
   retro?: RetroData;
   encryptedSteamKey?: string;
@@ -106,6 +108,7 @@ export function validateCatalog(raw:unknown):Catalog {
         (data.retro !== undefined && !validRetro(data.retro)) ||
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
+    if(data.music!==undefined&&!validMusic(data.music))throw new Error('Catálogo incompatível');
     if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
     if(data.hubSuggestions!==undefined&&!validSuggestions(data.hubSuggestions))throw new Error('Catálogo incompatível');
     if(data.motionCalibration!==undefined&&!validCalibration(data.motionCalibration))throw new Error('Catálogo incompatível');
@@ -152,6 +155,12 @@ export class CatalogStore {
   get modApps() { return this.data.modApps??{}; }
   get hubSuggestions() { return this.data.hubSuggestions??{}; }
 
+  get music() { return this.data.music; }
+  saveMusic(track:MusicTrack|null) {
+    if(track&&!validMusic(track))throw new Error('Música inválida.');
+    return this.update(current=>({...current,music:track??undefined}));
+  }
+
   get motionCalibration() { return this.data.motionCalibration??{}; }
   /** Grava (ou apaga, com null) a calibração de um controle. Guarda no máximo 32. */
   saveMotionCalibration(key:string,bias:[number,number,number]|null) {
@@ -190,7 +199,7 @@ export class CatalogStore {
       const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
         // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
         games:local.games,ignored:local.ignored,profiles:local.profiles,consoleSounds:local.consoleSounds,manuals:{...local.manuals,...manuals}} : current.retro;
-      return validateCatalog({...newData,retro,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,motionCalibration:current.motionCalibration,
+      return validateCatalog({...newData,retro,music:current.music,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,motionCalibration:current.motionCalibration,
         encryptedSteamKey:current.encryptedSteamKey,encryptedGridKey:current.encryptedGridKey,
         encryptedScreenCredentials:current.encryptedScreenCredentials,encryptedRaCredentials:current.encryptedRaCredentials,
         migrated:true,prefsMigrated:true});

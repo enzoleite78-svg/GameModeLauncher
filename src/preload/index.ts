@@ -34,8 +34,8 @@ const api: LauncherApi = {
   onGuide: cb => subscribe('input:guide',cb),
   onPauseAction: cb => subscribe('pause:action', cb),
   onPauseFamily(cb) {
-    const listener = (_: unknown, _action: unknown, family: unknown) => {
-      if (family === 'xbox' || family === 'playstation' || family === 'nintendo') cb(family);
+    const listener = (_: unknown, _action: unknown, family: unknown, xinput: unknown) => {
+      if (family === 'xbox' || family === 'playstation' || family === 'nintendo' || family === 'generic') cb(family, xinput !== false);
     };
     ipcRenderer.on('pause:action', listener);
     return () => ipcRenderer.removeListener('pause:action', listener);
@@ -67,6 +67,8 @@ const api: LauncherApi = {
   retroUpdateEmulator: (id, patch) => ipcRenderer.invoke('retro:updateEmulator', id, patch),
   retroEmulatorWorkdir: (id, reset) => ipcRenderer.invoke('retro:emulatorWorkdir', id, reset),
   retroRemoveEmulator: id => ipcRenderer.invoke('retro:removeEmulator', id),
+  retroConfigureEmulator: id => ipcRenderer.invoke('retro:configureEmulator', id),
+  onEmulatorConfig: cb => subscribe('retro:configuring', cb),
   retroTestEmulator: id => ipcRenderer.invoke('retro:testEmulator', id),
   retroCheevosReview: (id, hardcore) => ipcRenderer.invoke('retro:cheevosReview', id, hardcore),
   retroCheevosApply: token => ipcRenderer.invoke('retro:cheevosApply', token),
@@ -165,6 +167,22 @@ const api: LauncherApi = {
     ipcRenderer.on('details:exit', h);
     return () => ipcRenderer.removeListener('details:exit', h);
   },
+  discordKey: token => ipcRenderer.invoke('discord:key', token),
+  boxArtStatus: () => ipcRenderer.invoke('boxart:status'),
+  boxArtStart: mode => ipcRenderer.invoke('boxart:start', mode),
+  boxArtCancel: () => ipcRenderer.invoke('boxart:cancel'),
+  boxArtOptions: (id, kind, query) => ipcRenderer.invoke('boxart:options', id, kind, query),
+  boxArtPick: (id, kind, token) => ipcRenderer.invoke('boxart:pick', id, kind, token),
+  music: () => ipcRenderer.invoke('music:get'),
+  importMusic: () => ipcRenderer.invoke('music:import'),
+  removeMusic: () => ipcRenderer.invoke('music:remove'),
+  profiles: () => ipcRenderer.invoke('profiles:state'),
+  createProfile: (input, retro) => ipcRenderer.invoke('profiles:create', input, retro),
+  editProfile: (id, input) => ipcRenderer.invoke('profiles:edit', id, input),
+  removeProfile: id => ipcRenderer.invoke('profiles:remove', id),
+  switchProfile: id => ipcRenderer.invoke('profiles:switch', id),
+  pasteKey: () => ipcRenderer.invoke('keys:paste'),
+  openKeyPage: provider => ipcRenderer.invoke('keys:page', provider),
   importSoundPack: () => ipcRenderer.invoke('sounds:import'),
   importConsoleSound: id => ipcRenderer.invoke('consoleSound:import', id),
   removeConsoleSound: id => ipcRenderer.invoke('consoleSound:remove', id),

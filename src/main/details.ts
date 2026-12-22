@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { Achievement, AchievementResult } from '../shared/types';
+import type { Achievement, AchievementResult, AchievementSet } from '../shared/types';
 import type { CatalogStore } from './catalog';
 import { noLinks } from './realPath';
 import { readLimited } from './retroArt';
@@ -43,7 +43,32 @@ export function iconPath(id: number, src?: string) {
   return file ? `gameimg://achievement/${id}/${file}` : null;
 }
 
+/** Conjuntos de conquistas (jogo base e DLCs). Consulta pública, sem a chave. Só interessa quando há mais de um. */
+export function parseSets(body: unknown): { sets: AchievementSet[]; of: Map<string, number> } | null {
+  const data = (body as { response?: { groups?: unknown; achievements?: unknown } })?.response;
+  if (!Array.isArray(data?.groups) || !Array.isArray(data.achievements) || data.groups.length > 200) return null;
+  const groups = (data.groups as Record<string, unknown>[]).filter(g => g && Number.isSafeInteger(g.groupid) && !g.developeronly)
+    .sort((a, b) => Number(a.groupid !== 0) - Number(b.groupid !== 0) || (Number(a.order) || 0) - (Number(b.order) || 0) || Number(a.groupid) - Number(b.groupid));
+  const used = new Set<unknown>((data.achievements as Record<string, unknown>[]).map(a => a?.groupid ?? 0));
+  const shown = groups.filter(g => used.has(g.groupid));
+  if (shown.length < 2) return null;
+  const index = new Map<unknown, number>(shown.map((g, i) => [g.groupid, i]));
+  const of = new Map<string, number>();
+  for (const a of data.achievements as Record<string, unknown>[]) {
+    const at = index.get(a?.groupid ?? 0);
+    if (typeof a?.internal_name === 'string' && at !== undefined) of.set(a.internal_name, at);
+  }
+  return { of, sets: shown.map(g => ({
+    name: (typeof g.localized_name === 'string' && g.localized_name.trim().slice(0, 120)) || (g.groupid === 0 ? 'Jogo base' : `Conjunto ${g.groupid}`),
+    dlc: Number(g.dlcappid) > 0 })) };
+}
+async function loadSets(id: number) {
+  const res = await request(`https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/?appid=${id}&language=brazilian`);
+  return res.ok ? parseSets(await res.json()) : null;
+}
+
 async function loadAchievements(id: number, player: string, key: string): Promise<AchievementResult> {
+  const grouping = loadSets(id).catch(() => null);
   const [schema, progress] = await Promise.allSettled([
     stats('GetSchemaForGame/v2', `appid=${id}`, key),
     stats('GetPlayerAchievements/v1', `appid=${id}&steamid=${player}`, key),
@@ -57,22 +82,27 @@ async function loadAchievements(id: number, player: string, key: string): Promis
   if (!state?.success || !Array.isArray(state.achievements)) throw new Error();
   const progressList: PlayerEntry[] = state.achievements;
   const done = new Set(progressList.filter((a) => a.achieved === 1).map((a) => a.apiname));
+  const groups = await grouping;
   const items = entries.map((entry): Achievement => {
+    const set = groups?.of.get(entry.name);
     const unlocked = done.has(entry.name);
     return {
       name: entry.displayName || entry.name,
       description: entry.description || 'Descrição não divulgada pela Steam.',
       unlocked,
       icon: iconPath(id, unlocked ? entry.icon : entry.icongray || entry.icon),
+      ...(set !== undefined && { set }),
     };
   });
   items.sort((a, b) => Number(b.unlocked) - Number(a.unlocked));
-  return { status: 'ok', items };
+  return { status: 'ok', items, ...(groups && { sets: groups.sets }) };
 }
 
 function validResult(result: AchievementResult) {
   return result?.status === 'empty' || (result?.status === 'ok' && Array.isArray(result.items) &&
-    result.items.length > 0 && result.items.every((a) => a && typeof a.name === 'string' &&
+    (result.sets === undefined || Array.isArray(result.sets) && result.sets.every(s => s && typeof s.name === 'string' && typeof s.dlc === 'boolean')) &&
+    result.items.length > 0 && result.items.every(a => a?.set === undefined || Number.isInteger(a.set) && a.set >= 0 && a.set < (result.sets?.length ?? 0)) &&
+    result.items.every((a) => a && typeof a.name === 'string' &&
       typeof a.description === 'string' && typeof a.unlocked === 'boolean' &&
       (a.icon === null || /^gameimg:\/\/achievement\/\d+\/[\w-]+\.jpg$/i.test(a.icon))));
 }

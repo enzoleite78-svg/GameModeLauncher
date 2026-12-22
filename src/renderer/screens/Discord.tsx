@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Keyboard } from '../components/Keyboard';
 import { hoverFocus } from '../components/ui';
 import { useDiscordState } from '../lib/discord';
 import { onAction } from '../lib/input';
@@ -40,19 +41,19 @@ export function Discord({ covered, exit }: { covered: boolean; exit: () => void 
   // Ao voltar do Discord (Esc ou B segurado), o foco volta para "Usar o Discord".
   const wasFocused = useRef(false);
   useEffect(() => {
-    if (wasFocused.current && !state.focused) focusByKey('discord-use', false);
+    if (wasFocused.current && !state.focused && !state.typing) focusByKey('discord-use', false);
     wasFocused.current = state.focused;
-  }, [state.focused]);
+  }, [state.focused, state.typing]);
 
   // Direcional rola a conversa; B sai da aba. Dentro do Discord, o controle vira mouse.
   useEffect(() => {
-    if (covered) return;
+    if (covered || state.typing) return;
     return onAction(a => {
       if (a === 'up' || a === 'down') { void window.api.discordCommand('scroll', a === 'up' ? -320 : 320); return true; }
       if (a === 'left' || a === 'right') { if (move(a)) sfx.move(); return true; }
       if (a === 'back') { exit(); return true; }
     });
-  }, [covered, exit]);
+  }, [covered, exit, state.typing]);
 
   const tool = (key: string, label: string, run: () => void, disabled = false) =>
     <button data-nav data-nav-key={key} data-nav-group="discord-tools" aria-disabled={disabled} onMouseEnter={hoverFocus}
@@ -69,6 +70,11 @@ export function Discord({ covered, exit }: { covered: boolean; exit: () => void 
           <small>{state.focused ? 'Analógico move o mouse e A clica · segure B ou aperte Esc para voltar' : 'Direcional rola a conversa'}</small></span>
         {state.phase === 'loading' && <span className="spinner small" aria-label="Carregando" />}
       </div>
+      {/* O teclado ocupa a parte de baixo e o site encolhe, então o campo continua à vista. */}
+      {state.typing && <div className="discord-keyboard" data-nav-layer>
+        <Keyboard value="" change={() => {}} external={token => void window.api.discordKey(token).catch(() => {})}
+          cancel={() => { sfx.back(); void window.api.discordKey(null); }} />
+      </div>}
       <div className="details-area" ref={area}>
         {state.phase === 'error' ? <div className="details-error">
           <p>Não foi possível abrir o Discord. Confira a conexão.</p>

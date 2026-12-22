@@ -185,7 +185,8 @@ export interface RetroPlay {
 export const META_FIELDS = { title: 'Título', year: 'Ano', dev: 'Estúdio', pub: 'Publicadora',
   genre: 'Gênero', players: 'Jogadores', desc: 'Descrição', rating: 'Avaliação (0 a 5)' } as const;
 export type MetaField = keyof typeof META_FIELDS;
-export type RetroSource = 'local' | 'screenscraper' | 'manual';
+/** `auto`: imagem trazida pelo motor de artes (boxArt.ts). */
+export type RetroSource = 'local' | 'screenscraper' | 'manual' | 'auto';
 
 export interface RetroMeta {
   title?: string;
@@ -308,7 +309,7 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-const validSource = (v: unknown) => v === 'local' || v === 'screenscraper' || v === 'manual';
+const validSource = (v: unknown) => v === 'local' || v === 'screenscraper' || v === 'manual' || v === 'auto';
 
 export function validMetaValue(key: MetaField, value: unknown): boolean {
   if (key === 'year') return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 9999;

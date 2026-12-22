@@ -12,9 +12,9 @@ require('./electron-ui.cjs')(__filename,async({js,click,key,pad,wait})=>{
  await js("window.__debug.go('keyboard-neon')");await wait(100);
  assert.equal(await js("document.querySelector('.wide-keys').dataset.theme"),'Neon');
  await pad(9);
- await js("window.__debug.go('settings')");await wait(250);
+ await js("window.__debug.go('settings-contas')");await wait(250);
  const password=await js("document.querySelector('input[type=password]').dataset.navKey");
- const save=password.replace(/-input$/,'-save');
+ const save=password.replace(/-input$/,'-paste');
  // Foco direto pelo teclado físico não deve abrir o painel.
  await js('document.querySelector("[data-nav-key='+password+']").focus()');
  assert.ok(!await js("document.querySelector('.wide-keys')"));

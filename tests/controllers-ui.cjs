@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 require('./electron-ui.cjs')(__filename,async({js,key,pad,click,wait,catalog})=>{
   const focus=id=>js('document.querySelector("[data-nav-key='+id+']").focus()');
-  await js("window.__debug.go('settings')");await wait(250);
+  await js("window.__debug.go('settings-controles')");await wait(250);
   await focus('set-controllers');await pad(0);
   assert.equal(await key(),'control-tab-profiles');
   await focus('control-stick');await pad(0);await wait(150);

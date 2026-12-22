@@ -50,7 +50,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, capture }) =>
   await until("consoleMedia.length === 2 && consoleMedia[1].currentTime > 0", 'Voltar toca novamente');
   await js("window.__museumOff = false; window.__debug.go('retro-setup-wiiu')");
   await until("!!document.querySelector('[data-nav-key=rs-console-sound-remove]')", 'Saiu da grade');
-  await js("window.__debug.go('retro')");
+  await js("window.__debug.go('museum')");
   await until("window.Museum?.isActive() && !window.Museum.isFilling() && !window.Museum.isWide()", 'Museu aberto na prateleira');
   await until("consoleMedia.length === 3 && consoleMedia[2].currentTime > 0", 'Entrada efetiva na prateleira 3D');
   await js('window.Museum.move(1, 0)');

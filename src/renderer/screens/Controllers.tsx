@@ -1,8 +1,8 @@
 import { useEffect,useLayoutEffect,useRef,useState } from 'react';
 import {
-  actions, controllerFamily, defaultControllers, defaultProfile, families, gestureNames, gestures,
+  actions, controllerFamily, deviceFamily, deviceKey, deviceProfile, isXInput, defaultControllers, defaultProfile, families, gestureNames, gestures,
   physicalButton, physicalLabel, profileFor, remap, shortcutActions, standard,
-  type ControllerProfile, type Controllers as Configuration, type ControllerStatus, type Family, type Shortcuts,
+  type ControllerProfile, type Controllers as Configuration, type ControllerStatus, type DeviceChoice, type Family, type Shortcuts,
 } from '../../shared/controllers';
 import { options } from '../../shared/settings';
 import type { HidPadStatus } from '../../shared/types';
@@ -11,6 +11,7 @@ import { focusByKey } from '../lib/nav';
 import { pulse } from '../lib/haptics';
 import { useSettings } from '../lib/settings';
 import { catalogReadOnly } from '../lib/store';
+import { Modal,TextPad } from '../components/Modal';
 import { Cycle,Toggle } from '../components/SettingRows';
 import './controllers.css';
 
@@ -109,7 +110,21 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
     </button>;
   }
   const raw=readings.find(p=>p.index===selected);
-  const tester=raw ? profileFor(config,controllerFamily(raw.id)) : profile;
+  const familyOf=(r:Reading)=>deviceFamily(config,r.id,r.index);
+  const nameOf=(r:Reading)=>config.devices?.[deviceKey(r.id,r.index)]?.name;
+  const tester=raw ? deviceProfile(config,familyOf(raw),isXInput(raw.id)) : profile;
+  const selectedKey=raw && deviceKey(raw.id,raw.index);
+  const chosen=selectedKey ? config.devices?.[selectedKey] : undefined;
+  const [naming,setNaming]=useState<string>();
+  function saveDevice(change:DeviceChoice){
+    if(!selectedKey)return;
+    const next:DeviceChoice={...chosen,...change};
+    if(!next.name)delete next.name;
+    if(!next.family)delete next.family;
+    const devices={...config.devices};
+    if(Object.keys(next).length)devices[selectedKey]=next;else delete devices[selectedKey];
+    void save({...config,devices});
+  }
 
   return <main className="screen scroll controller-screen" data-nav-layer>
     <header><div><h1>Controles</h1><p>Ajustes e diagnóstico de P1 a P4</p></div>
@@ -120,14 +135,31 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       const device=readings.find(p=>p.index===index);
       return <button data-nav data-nav-key={'control-player-'+index} key={index} aria-pressed={selected===index} onClick={()=>{
         select(index);
-        if(device)setFamily(controllerFamily(device.id));
+        if(device)setFamily(familyOf(device));
       }}>
         <strong>P{index+1} {device?.active&&<small>Ativo</small>}</strong>
-        <span>{device?.id??'Desconectado'}</span>
-        {device&&<small>{labels[controllerFamily(device.id)]} · {device.type===1?'Com fio':device.level===undefined?'Bateria indisponível':
+        <span>{device?nameOf(device)??device.id:'Desconectado'}</span>
+        {device&&<small>{labels[familyOf(device)]} · {device.type===1?'Com fio':device.level===undefined?'Bateria indisponível':
           (device.type===2?'Pilhas':device.type===3?'Recarregável':'Bateria')+' · '+(batteryLevel[device.level]??'Nível desconhecido')}</small>}
       </button>;
     })}</div>
+    {raw&&<section className="control-identity" aria-label={'Controle P'+(selected+1)}>
+      <button data-nav data-nav-key="control-name" disabled={catalogReadOnly} onClick={()=>setNaming(chosen?.name??'')}>
+        Nome do controle <b>{chosen?.name??'Dar um nome'}</b></button>
+      <button data-nav data-nav-key="control-type" disabled={catalogReadOnly} onClick={()=>{
+        const list=[undefined,...families];
+        const next=list[(list.indexOf(chosen?.family)+1)%list.length];
+        saveDevice({family:next});setFamily(next??controllerFamily(raw.id));
+      }}>Tipo <b>{chosen?.family?labels[chosen.family]:'Automático · '+labels[controllerFamily(raw.id)]} ›</b></button>
+      <p>{physicalLabel(familyOf(raw),physicalButton(tester,'accept'),isXInput(raw.id))} seleciona · {physicalLabel(familyOf(raw),physicalButton(tester,'back'),isXInput(raw.id))} volta</p>
+    </section>}
+    {naming!==undefined&&<Modal initial="key-0" close={()=>{setNaming(undefined);requestAnimationFrame(()=>focusByKey('control-name',false));}}>
+      <h2 id="folder-title">Nome do controle P{selected+1}</h2>
+      <TextPad value={naming} change={text=>setNaming(text.replace(/[\x00-\x1f]/g,'').slice(0,40))} cancel={()=>{
+        saveDevice({name:naming.trim()||undefined});
+        setNaming(undefined);requestAnimationFrame(()=>focusByKey('control-name',false));
+      }}/>
+    </Modal>}
     {error&&<p role="alert" className="control-error">{error}</p>}
     {tab==='tester'?<><section className="control-card control-tester">
       <h2>Testador · P{selected+1}</h2>
@@ -138,7 +170,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       <p>Zona morta do analógico · {tester.stick.toLocaleString('pt-BR')}</p>
       <div className="control-test-buttons">{[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16].map(i=>
         <span key={i} data-button={i} data-pressed={(raw?.buttons[i]??0)>(i===6||i===7?tester.trigger:.5)}>
-          {({6:'LT',7:'RT',10:'L3',11:'R3',12:'↑',13:'↓',14:'←',15:'→',16:'Guide'} as Record<number,string>)[i]??physicalLabel(raw?controllerFamily(raw.id):family,i)}
+          {({6:'LT',7:'RT',10:'L3',11:'R3',12:'↑',13:'↓',14:'←',15:'→',16:'Guide'} as Record<number,string>)[i]??physicalLabel(raw?familyOf(raw):family,i,raw?isXInput(raw.id):false)}
         </span>)}</div>
       <button data-nav data-nav-key="control-test-vibration" onClick={()=>pulse('select')}>Testar vibração</button>
       <GuideTest/>
@@ -158,7 +190,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
         </section>
         <section className="control-card"><h2>Confirmação e vibração</h2>
           <button data-nav data-nav-key="control-confirm" disabled={catalogReadOnly} onClick={()=>patch({confirm:profile.confirm==='xbox'?'nintendo':'xbox'})}>
-            Confirmar / Voltar <b>{profile.confirm==='xbox'?'Xbox':'Nintendo'}</b>
+            Selecionar / Voltar <b>{physicalLabel(family,physicalButton(profile,'accept'))} / {physicalLabel(family,physicalButton(profile,'back'))}</b>
           </button>
           <Toggle k="haptics" label="Vibração" toast={setError}/>
           <Cycle k="hapticStrength" label="Força" values={options.hapticStrength} names={strength} toast={setError}/>

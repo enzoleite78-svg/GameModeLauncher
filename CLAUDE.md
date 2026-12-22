@@ -80,11 +80,30 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/main/discordView.ts` e `src/renderer/screens/Discord.tsx` — aba Discord (v1.2): site oficial em `persist:discord`, só microfone e notificações, navegação presa ao Discord, vista destruída ao sair exceto em chamada (aviso "Em chamada" no Header). Dentro do site o controle vira mouse; Esc ou B segurado devolve ao launcher.
 - `src/main/discord.ts` — Discord Rich Presence pelo pipe local `discord-ipc-N`, sem dependência. Jogos ocultos nunca aparecem. `DISCORD_CLIENT_ID` é público.
 - `src/main/hubSetup.ts` — `hub-setup.json` gravado pelo GameModeHub: lido uma vez antes do onboarding, campo a campo, depois renomeado. Nunca traz chaves.
+- `src/main/profiles.ts` e `src/shared/profiles.ts` — perfis de pessoas (v1.3): cada um tem a própria pasta em `userData/perfis/<id>` (catálogo, chaves, amigos, conquistas), escolhida antes da trava de instância; o principal usa a pasta-base. Trocar reinicia o launcher.
+- `src/main/gameFront.ts`, `gameFreeze.ts` e `native/freeze.ts` — launcher por cima durante a abertura, janela do jogo trazida para a frente e jogo suspenso enquanto o menu do botão Home está aberto (`launchOnTop`, `pauseFreeze`).
+- `src/main/music.ts` e `renderer/lib/music.ts` — música de fundo escolhida pela pessoa, só no modo PC e sem jogo aberto.
+- `src/main/bluetoothTool.ts` — procura, pareamento, remoção e rádio Bluetooth por WinRT (C# compilado pelo PowerShell do Windows). `wireless.ts` guarda os endereços e entrega só tokens; os testes trocam o `spawn` em `tests/electron-ui.cjs`.
+- `src/main/boxArt.ts`, `src/shared/boxArt.ts` e `components/ArtFinder.tsx` — motor de artes do Retrô: capas do libretro-thumbnails (GitHub) e base do LaunchBox (112 MB, só a pedido), resumidas em `userData/boxart`. Fonte `auto` nunca substitui arte local, escolhida ou removida; a escolha usa tokens (`gameimg://boxart/<token>`). Sem rede em testes e capturas (`BOXART_FIXTURE`, `BOXART_NAMES`).
+- `src/renderer/screens/RetroPicker.tsx` — tela inicial do Retrô (v1.3). A estante 3D abre pelo botão Museu (passo de teste `museum`).
+- `src/renderer/screens/Settings.tsx`, `components/SettingBlocks.tsx` e `ApiKey.tsx` — Configurações em categorias; `Setup.tsx` ficou só com o onboarding.
+- `details.ts` (`parseSets`) — conjuntos de conquistas da Steam (jogo base e DLCs), consulta pública sem chave.
 - `scripts/distribution.mjs`, `src/main/portableProfile.ts`, `releases.ts`, `updateRuntime.ts` e `build/updates.nsh` — distribuição, perfil `dados`, consulta a GitHub Releases, aplicação explícita e cópia do instalador por versão.
 - `src/main/safeBoot.ts`, `native/startupButtons.ts`, `diagnosticLog.ts`, `maintenance.ts` e `src/renderer/screens/Maintenance.tsx` — modo seguro, logs rotativos redigidos, diagnóstico local e cópias das preferências por área antes de restaurar padrões.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 
-## Estado atual (v1.1 — em andamento)
+## Estado atual (v1.3 — implementada, validação física pendente)
+
+Os 19 pedidos do teste físico da v1.2.0 estão prontos (lista em PLAN.md): partida por cima da Steam e jogo congelado no menu do botão Home, Configurações em categorias, perfis por pessoa, música, acesso rápido em abas, Bluetooth, teclado no Discord, seletor e artes do Retrô e filtro de conquistas por DLC.
+
+**Testes físicos pendentes da v1.3**
+
+- Jogos reais: diálogo da Steam coberto, jogo vindo à frente, congelar e soltar no menu do botão Home (jogos online podem cair se ficarem parados muito tempo).
+- Parear e remover um controle e um fone Bluetooth, com e sem código; desligar e ligar o rádio.
+- Clicar em um campo do Discord real com o controle. Trocar de perfil com outra conta da Steam.
+- Busca de artes numa biblioteca retrô grande.
+
+## Estado anterior (v1.1 e v1.2)
 
 C1–C7, X1 e X2 prontas: Steam silenciosa, pop-up de conquistas, Discord, atalhos só na partida, escolhas do GameModeHub, nomes GameModeSync/GameModeOn, controle na Steam e teste do Guide, som ao entrar em cada console (`consoleSounds.ts`, `renderer/lib/consoleSound.ts`) e ajuda para desligar o pop-up da Steam (`SteamPopupHelp.tsx`). Discord ligado ao app GameModeLauncher; falta só subir a arte `logo` (Rich Presence → Art Assets) para o Retrô ter imagem. Detalhes em PLAN.md.
 

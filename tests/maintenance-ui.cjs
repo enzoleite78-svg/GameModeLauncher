@@ -21,7 +21,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, catalog, 
   for (let attempt = 0; attempt < 60 && !await js('!!document.querySelector(".retro-grid")'); attempt++) await wait(100);
   assert.equal(await js('!!document.querySelector(".retro-grid") && !window.Museum'), true);
 
-  await js("window.__debug.go('settings')");
+  await js("window.__debug.go('settings-sistema')");
   for (let attempt = 0; attempt < 30 && !await js('!!document.querySelector("[data-nav-key=set-maintenance]")'); attempt++) await wait(100);
   assert.equal(await js('!!document.querySelector("[data-nav-key=pack-import]")'), false);
   await click('set-maintenance');

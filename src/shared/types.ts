@@ -98,10 +98,14 @@ export interface Achievement {
   /** v1.2: data do desbloqueio (ms) e pontos, quando a fonte informa. */
   date?: number;
   points?: number;
+  /** v1.3: conjunto da conquista (índice em `sets`). */
+  set?: number;
 }
+/** Conjunto de conquistas da Steam: jogo base, DLC ou outra divisão feita pelo estúdio. */
+export interface AchievementSet { name: string; dlc: boolean }
 
 export type AchievementResult =
-  | { status: 'ok'; items: Achievement[]; stale?: boolean }
+  | { status: 'ok'; items: Achievement[]; sets?: AchievementSet[]; stale?: boolean }
   | { status: 'no-key' | 'no-player' | 'private' | 'error' | 'empty' };
 
 // ---- Retrô (v0.5) ----
@@ -132,7 +136,7 @@ export interface HidPadStatus {
   motion?: { gyro: [number, number, number]; accel: [number, number, number] };
 }
 /** Aba Discord (v1.2). `background`: vista viva fora da aba (em chamada). */
-export interface DiscordState { phase: 'closed' | 'loading' | 'ready' | 'error'; focused: boolean; call: boolean; background: boolean; title: string }
+export interface DiscordState { phase: 'closed' | 'loading' | 'ready' | 'error'; focused: boolean; typing?: boolean; call: boolean; background: boolean; title: string }
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
@@ -146,7 +150,7 @@ export interface LauncherApi {
   quick(command: 'open'|'read'|'close'|import('./quickPanel').QuickAction): Promise<{
     metrics?: import('./quickPanel').QuickMetrics; settings?: Settings; hud?: boolean; error?: string;
   }>;
-  wireless(action:'state'|'review'|'confirm'|'cancel'|'release',value?:import('./wireless').WirelessChange|string,secret?:string):Promise<import('./wireless').WirelessReply>;
+  wireless(action:'state'|'review'|'confirm'|'cancel'|'release'|'scan',value?:import('./wireless').WirelessChange|string,secret?:string):Promise<import('./wireless').WirelessReply>;
   system(action:'state'|'review'|'confirm'|'cancel'|'keep'|'revert',value?:import('./system').SystemChange|string):Promise<import('./system').SystemReply>;
   onSystemNotice(cb:(message:string)=>void):()=>void;
   controllers():Promise<import('./controllers').Controllers>;
@@ -163,7 +167,7 @@ export interface LauncherApi {
   onGuide(cb:(held:boolean)=>void):()=>void;
   onPauseAction(cb: (action: import('../renderer/lib/input').Action) => void): () => void;
   /** v1.2: família do controle que mandou a última ação do pause (glyphs). */
-  onPauseFamily(cb: (family: 'xbox' | 'playstation' | 'nintendo') => void): () => void;
+  onPauseFamily(cb: (family: import('./controllers').Family, xinput: boolean) => void): () => void;
   onPauseRoute(cb: (route: 'home' | 'settings' | 'discord' | 'shelf') => void): () => void;
   raUsername(): Promise<string | null>;
   raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
@@ -186,6 +190,8 @@ export interface LauncherApi {
   retroUpdateEmulator(id: string, patch: { name?: string; args?: string; systems?: string[] }): Promise<RetroState>;
   retroEmulatorWorkdir(id: string, reset: boolean): Promise<RetroState | null>;
   retroRemoveEmulator(id: string): Promise<RetroState>;
+  retroConfigureEmulator(id: string): Promise<void>;
+  onEmulatorConfig(cb: (id: string | null) => void): () => void;
   retroTestEmulator(id: string): Promise<{ ok: boolean; message: string }>;
   /** v1.2 (C4): revisão e gravação das conquistas no retroarch.cfg. */
   retroCheevosReview(emulatorId: string, hardcore: boolean): Promise<import('./retro').CheevosReview>;
@@ -257,6 +263,25 @@ export interface LauncherApi {
   hidForget(key: string): Promise<boolean>;
   achievementShelfGame(source: import('./achievementShelf').ShelfSource, key: string): Promise<import('./achievementShelf').ShelfEntry[] | null>;
   onDetailsExit(cb: () => void): () => void;
+  /** Teclado virtual escrevendo no Discord; `null` fecha o teclado. */
+  discordKey(token: string | null): Promise<boolean>;
+  boxArtStatus(): Promise<import('./boxArt').BoxArtStatus>;
+  /** `all`: base + artes de todos os jogos. `base`: só a base de cartuchos e discos. */
+  boxArtStart(mode: 'all' | 'base'): Promise<void>;
+  boxArtCancel(): Promise<void>;
+  boxArtOptions(id: string, kind: import('./boxArt').FoundKind, query?: string): Promise<import('./boxArt').BoxArtOptions>;
+  boxArtPick(id: string, kind: import('./boxArt').FoundKind, token: string): Promise<RetroState>;
+  music(): Promise<import('./settings').MusicTrack | null>;
+  importMusic(): Promise<import('./settings').MusicTrack | null>;
+  removeMusic(): Promise<void>;
+  profiles(): Promise<import('./profiles').ProfilesState>;
+  createProfile(input: import('./profiles').ProfileInput, retro: boolean): Promise<import('./profiles').ProfilesState>;
+  editProfile(id: string, input: import('./profiles').ProfileInput): Promise<import('./profiles').ProfilesState>;
+  removeProfile(id: string): Promise<import('./profiles').ProfilesState>;
+  /** Reinicia o launcher no perfil escolhido. */
+  switchProfile(id: string): Promise<void>;
+  openKeyPage(provider: import('./keyPages').KeyProvider): Promise<void>;
+  pasteKey(): Promise<string | null>;
   importSoundPack(): Promise<SoundPack | null>;
   importConsoleSound(id: string): Promise<RetroState | null>;
   removeConsoleSound(id: string): Promise<RetroState>;

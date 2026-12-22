@@ -1,6 +1,6 @@
 import { useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode } from 'react';
 import type { SystemChange,SystemReply,SystemState } from '../../shared/system';
-import { onAction,type Action } from '../lib/input';
+import { onAction,onNativeAction,type Action } from '../lib/input';
 import { activate,focusByKey,move } from '../lib/nav';
 import './systemControls.css';
 
@@ -111,7 +111,7 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
       return true;
     }
     const off=onAction(act);
-    const native=external?window.api.onPauseAction(act):undefined;
+    const native=external?onNativeAction(act):undefined;
     return ()=>{off();native?.();};
   },[token,external]);
 

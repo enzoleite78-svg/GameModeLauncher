@@ -139,12 +139,24 @@ interface SteamUser {
   name: string | null;
 }
 
-export async function currentUser(steamPath: string): Promise<SteamUser | null> {
+/** Contas que já entraram na Steam deste PC, com a mais recente primeiro. */
+export async function steamAccounts(steamPath: string) {
+  try {
+    const users = vobj(await readVdf(path.join(steamPath, 'config', 'loginusers.vdf')), 'users') ?? {};
+    return Object.entries(users).flatMap(([id, u]) => typeof u === 'object' && /^7656119\d{10}$/.test(id)
+      ? [{ id, name: (vstr(u, 'PersonaName') ?? 'Conta Steam').slice(0, 64), at: Number(vstr(u, 'Timestamp') ?? 0) }] : [])
+      .sort((a, b) => b.at - a.at).slice(0, 20).map(({ id, name }) => ({ id, name }));
+  } catch { return []; }
+}
+
+/** `choice`: 'auto' = última conta conectada, 'none' = perfil sem Steam, ou o SteamID64 fixado no perfil. */
+export async function currentUser(steamPath: string, choice = 'auto'): Promise<SteamUser | null> {
+  if (choice === 'none') return null;
   try {
     const users = vobj(await readVdf(path.join(steamPath, 'config', 'loginusers.vdf')), 'users') ?? {};
     let best: { id: string; ts: number; recent: boolean; name: string | null } | null = null;
     for (const [id, u] of Object.entries(users)) {
-      if (typeof u !== 'object') continue;
+      if (typeof u !== 'object' || (choice !== 'auto' && id !== choice)) continue;
       const recent = vstr(u, 'MostRecent') === '1';
       const ts = Number(vstr(u, 'Timestamp') ?? 0);
       if (!best || (recent && !best.recent) || (recent === best.recent && ts > best.ts)) {
@@ -163,7 +175,7 @@ export async function currentUser(steamPath: string): Promise<SteamUser | null> 
   }
 }
 
-export async function scanSteam(steamPath: string): Promise<SteamScan> {
+export async function scanSteam(steamPath: string, choice = 'auto'): Promise<SteamScan> {
   let partial = false;
   let hasHistory = false;
   const incomplete = () => { partial = true; };
@@ -174,7 +186,7 @@ export async function scanSteam(steamPath: string): Promise<SteamScan> {
   const byId = new Map<number, Game>();
   for (const g of all) if (!byId.has(g.appId) || g.installed) byId.set(g.appId, g);
 
-  const user = await currentUser(steamPath);
+  const user = await currentUser(steamPath, choice);
   let avatarPath: string | null = null;
   if (user) {
     try {

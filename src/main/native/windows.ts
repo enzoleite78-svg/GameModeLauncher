@@ -157,25 +157,42 @@ const ownerWindow = user?.('GetWindow', 'uintptr_t', 'uintptr_t', 'uint32');
 const text = user?.('GetWindowTextW', 'int', 'uintptr_t', 'void *', 'int');
 const show = user?.('ShowWindow', 'int', 'uintptr_t', 'int');
 
-export interface TopWindow { hwnd: number | bigint; pid: number; title: string; owned: boolean }
-export function topWindows(pids: ReadonlySet<number>): TopWindow[] {
+export interface TopWindow { hwnd: number | bigint; pid: number; title: string; owned: boolean; width?: number; height?: number }
+export function topWindows(pids: ReadonlySet<number>, minimized = false): TopWindow[] {
   const found: TopWindow[] = [];
   if (!findWindow || !owner || !visible || !pids.size) return found;
   let hwnd: number | bigint = 0;
   for (let n = 0; n < 4096; n++) {
     hwnd = findWindow(0, hwnd, null, null);
     if (!hwnd) break;
-    if (!visible(hwnd) || iconic?.(hwnd)) continue;
+    if (!visible(hwnd) || !!iconic?.(hwnd) !== minimized) continue;
     const pid = Buffer.alloc(4);
     if (!owner(hwnd, pid) || !pids.has(pid.readUInt32LE())) continue;
     const buffer = Buffer.alloc(512);
     const length = text?.(hwnd, buffer, 256) ?? 0;
     // GW_OWNER (4): diálogos têm dono; a janela principal da Steam não.
-    found.push({ hwnd, pid: pid.readUInt32LE(), title: buffer.toString('utf16le', 0, length * 2), owned: !!ownerWindow?.(hwnd, 4) });
+    const area = Buffer.alloc(16);
+    const sized = !!rect?.(hwnd, area);
+    found.push({ hwnd, pid: pid.readUInt32LE(), title: buffer.toString('utf16le', 0, length * 2), owned: !!ownerWindow?.(hwnd, 4),
+      width: sized ? area.readInt32LE(8) - area.readInt32LE(0) : undefined, height: sized ? area.readInt32LE(12) - area.readInt32LE(4) : undefined });
   }
   return found;
 }
 /** SW_SHOWMINNOACTIVE: minimiza sem roubar o foco de quem está na frente. */
 export function minimizeQuietly(hwnd: number | bigint) { return !!show?.(hwnd, 7); }
+/** PID da janela em primeiro plano (0 quando nenhuma). */
+export function foregroundPid() {
+  const hwnd = foreground?.();
+  const pid = Buffer.alloc(4);
+  return hwnd && owner?.(hwnd, pid) ? pid.readUInt32LE() : 0;
+}
+/** Traz a janela do jogo sem mudar o tamanho: só restaura se estiver minimizada. */
+export function frontWindow(hwnd: number | bigint) {
+  if (iconic?.(hwnd)) show?.(hwnd, 9);
+  return !!activate?.(hwnd);
+}
+/** Instante de criação do processo, para conferir se o PID ainda é o mesmo. */
+export const processCreated = (pid: number) => inspect(pid)?.created;
+export const processTarget = (pid: number) => inspect(pid);
 /** SW_RESTORE e traz para a frente (botão "Mostrar Steam"). */
 export function restoreWindow(hwnd: number | bigint) { return !!show?.(hwnd, 9) && !!activate?.(hwnd); }

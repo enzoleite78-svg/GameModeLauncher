@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Achievement, AchievementResult } from '../../shared/types';
+import type { Achievement, AchievementResult, AchievementSet } from '../../shared/types';
 import { hoverFocus } from './ui';
 
 const messages = {
@@ -27,7 +27,7 @@ export function Achievements({ id, onSettings }: { id: number; onSettings: () =>
     return () => { active = false; };
   }, [id]);
 
-  if (result?.status === 'ok') return <AchievementList items={result.items} previous="game-steam"
+  if (result?.status === 'ok') return <AchievementList items={result.items} sets={result.sets} previous="game-steam"
     stale={result.stale ? 'Exibindo o último progresso salvo. A atualização depende da conexão com a Steam.' : undefined} />;
   return (
     <div className="panel glass achievements">
@@ -40,9 +40,22 @@ export function Achievements({ id, onSettings }: { id: number; onSettings: () =>
 }
 
 // Steam e Retrô compartilham a mesma lista e as posições de navegação.
-export function AchievementList({ items, previous, stale, hardcore, prefix = 'achievement' }: {
-  items: Achievement[]; previous: string; stale?: string; hardcore?: number; prefix?: string;
+export function AchievementList({ items: all, sets, previous: before, stale, hardcore, prefix = 'achievement' }: {
+  items: Achievement[]; sets?: AchievementSet[]; previous: string; stale?: string; hardcore?: number; prefix?: string;
 }) {
+  // Filtro por conjunto (jogo base e cada DLC), como na Steam. O progresso acompanha o que está à vista.
+  const [set, setSet] = useState(-1);
+  const [missing, setMissing] = useState(false);
+  const group = sets && set < sets.length ? set : -1;
+  const scope = group < 0 ? all : all.filter(a => a.set === group);
+  const items = scope;
+  const listed = missing ? scope.filter(a => !a.unlocked) : scope;
+  const previous = sets ? `${prefix}-set-${group}` : before;
+  const chip = (i: number, name: string) => {
+    const own = i < 0 ? all : all.filter(a => a.set === i);
+    return <button key={i} data-nav data-nav-group="achievement-sets" data-nav-key={`${prefix}-set-${i}`} data-nav-up={before} data-nav-down={`${prefix}-0`}
+      aria-pressed={group === i} onMouseEnter={hoverFocus} onClick={() => setSet(i)}>{name} <small>{own.filter(a => a.unlocked).length}/{own.length}</small></button>;
+  };
   const done = items.filter(item => item.unlocked).length;
   const percent = items.length ? Math.round(100 * done / items.length) : 0;
   return <div className="panel glass achievements">
@@ -50,11 +63,18 @@ export function AchievementList({ items, previous, stale, hardcore, prefix = 'ac
     <progress value={done} max={items.length} aria-label="Conquistas desbloqueadas" />
     {hardcore !== undefined && <p>Hardcore · {hardcore} de {items.length}</p>}
     {stale && <p>{stale}</p>}
-    <ol>
-      {items.map((item, i) => (
+    {sets && <div className="achievement-sets" role="group" aria-label="Filtrar conquistas">
+      {chip(-1, 'Todas')}
+      {sets.map((s, i) => chip(i, s.name))}
+      <button data-nav data-nav-group="achievement-sets" data-nav-key={prefix + '-missing'} data-nav-up={before} data-nav-down={`${prefix}-0`}
+        aria-pressed={missing} onMouseEnter={hoverFocus} onClick={() => setMissing(!missing)}>Só as que faltam</button>
+    </div>}
+    {!listed.length && <p>Nenhuma conquista faltando aqui.</p>}
+    <ol key={group + '/' + missing}>
+      {listed.map((item, i) => (
         <li key={i} data-nav tabIndex={0} data-nav-key={`${prefix}-${i}`}
           data-nav-up={i ? `${prefix}-${i - 1}` : previous}
-          data-nav-down={i + 1 < items.length ? `${prefix}-${i + 1}` : undefined}
+          data-nav-down={i + 1 < listed.length ? `${prefix}-${i + 1}` : undefined}
           className={item.unlocked ? 'unlocked' : ''} onMouseEnter={hoverFocus}>
           <div className="achievement-icon">
             {item.unlocked ? '★' : '☆'}

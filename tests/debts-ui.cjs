@@ -15,7 +15,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, wait, catalog, capt
   assert.ok(!(await active('game-fav')).includes(' on'));
   assert.ok(!(await active('progress-playing')).includes('active'));
   assert.deepEqual((await catalog()).userData, orig.userData);
-  await go('settings');
+  await go('settings-inicio');
   await click('section-continue');
   await click('order-continue-1');
   await click('home-motion');

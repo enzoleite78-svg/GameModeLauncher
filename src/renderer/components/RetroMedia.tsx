@@ -4,6 +4,8 @@ import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage, setRetroState } from '../lib/retro';
 import { catalogReadOnly } from '../lib/store';
+import { ArtFinder } from './ArtFinder';
+import { FOUND_KINDS, type FoundKind } from '../../shared/boxArt';
 import { Modal, nav } from './Modal';
 
 const names: Record<ArtKind, string> = { front: 'Capa', back: 'Verso', spine: 'Lombada', full: 'Caixa completa',
@@ -12,6 +14,7 @@ const names: Record<ArtKind, string> = { front: 'Capa', back: 'Verso', spine: 'L
 export function RetroMedia({ game, data }: { game: RetroGame; data: RetroData }) {
   const [open, setOpen] = useState<ArtKind>();
   const [busy, setBusy] = useState(false);
+  const [finder, setFinder] = useState<FoundKind>();
   const [error, setError] = useState('');
   const art = data.art?.[game.id];
   const hidden = data.artHidden?.[game.id] ?? [];
@@ -42,6 +45,8 @@ export function RetroMedia({ game, data }: { game: RetroGame; data: RetroData })
           onClick={() => src ? setOpen(kind) : void edit(kind, 'choose')}>
           {src ? <img key={src} src={src} alt="" loading="lazy" /> : <span>{catalogReadOnly ? 'Sem imagem' : '＋ Adicionar'}</span>}
         </button>
+        {FOUND_KINDS.includes(kind as FoundKind) && <button {...nav('art-find-' + kind)} disabled={busy || catalogReadOnly}
+          onClick={() => setFinder(kind as FoundKind)}>Procurar</button>}
         {src && <button {...nav('art-choose-' + kind)} disabled={busy || catalogReadOnly}
           onClick={() => edit(kind, 'choose')}>Escolher imagem</button>}
         {src && <button {...nav('art-remove-' + kind)} disabled={busy || catalogReadOnly}
@@ -50,6 +55,7 @@ export function RetroMedia({ game, data }: { game: RetroGame; data: RetroData })
           onClick={async () => { await edit(kind, 'restore'); focusByKey('art-view-' + kind, false); }}>Restaurar automática</button>}
       </article>;
     })}</div>
+    {finder && <ArtFinder game={game} kinds={[finder]} close={() => { setFinder(undefined); requestAnimationFrame(() => focusByKey('art-find-' + finder, false)); }} />}
     {open && <ImageReader key={open} start={ART_KINDS.indexOf(open)} pages={ART_KINDS.map(k => url(k))}
       labels={ART_KINDS.map(k => names[k])} flip={index => {
         const pair = ({ front: 'back', back: 'front', media: 'mediaBack', mediaBack: 'media' } as const);

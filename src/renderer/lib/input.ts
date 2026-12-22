@@ -2,7 +2,7 @@
 // Tudo vira "ações" para a UI. O dispositivo ativo troca em silêncio:
 // mexer o mouse mostra o cursor; apertar o controle/teclado esconde.
 
-import { actions, controllerFamily, defaultControllers, navThreshold, physicalButton, physicalLabel, profileFor, standard, type ButtonAction } from '../../shared/controllers';
+import { actions, defaultControllers, deviceFamily, deviceProfile, isXInput, menuRepeat, navThreshold, physicalButton, physicalLabel, standard, stickDirection, type ButtonAction } from '../../shared/controllers';
 
 let controllerConfig = defaultControllers;
 let playingId: string | undefined;
@@ -25,6 +25,8 @@ const handlers: Handler[] = [];
 const deviceListeners = new Set<(d: Device) => void>();
 let device: Device = 'keyboard';
 let padFamily: Exclude<Device, 'keyboard' | 'mouse'> = 'xbox';
+let padXInput = true;
+const overlay = () => location.hash === '#overlay';
 
 /** Registra um tratador. O mais recente tem prioridade; retornar true consome. */
 export function onAction(h: Handler) {
@@ -56,12 +58,29 @@ function touched() {
 // Só o movimento espacial iniciado pelo controle deve abrir campos ao receber foco.
 export let padMoving=false;
 function emit(a: Action) {
+  // Sobre o jogo, o mesmo aperto pode chegar pelo XInput, pela Gamepad API e pelo teclado que a Steam
+  // simula. A primeira fonte a agir fica com o controle por um instante.
+  if (overlay()) {
+    if (performance.now() - nativeAt < 700) return;
+    otherAt = performance.now();
+  }
   // A camada de teclado tem prioridade sobre o modal que abriu o campo.
   if(typeof window.dispatchEvent==='function' && typeof CustomEvent!=='undefined' && !window.dispatchEvent(new CustomEvent('keyboard-action',{detail:a,cancelable:true})))return;
   if (touched()) return;
   padMoving=['up','down','left','right'].includes(a) && !['mouse','keyboard'].includes(device);
   try { for (const h of [...handlers]) if (h(a) === true) return; }
   finally { padMoving=false; }
+}
+
+let nativeAt = -Infinity, otherAt = -Infinity;
+/** Ações do controle lidas pelo processo principal, sem repetir um aperto que já chegou por outra fonte. */
+export function onNativeAction(handler: (a: Action) => void) {
+  return window.api.onPauseAction(a => {
+    const now = performance.now();
+    if (now - otherAt < 250) return;
+    nativeAt = now;
+    handler(a);
+  });
 }
 
 export function getDevice() {
@@ -94,10 +113,10 @@ export function configureControllers(value:typeof controllerConfig) {
 export function controllerGlyph(action:Action) {
   const family=glyphFamily();
   if(family==='mouse'||family==='keyboard'||!(actions as readonly string[]).includes(action))return;
-  return physicalLabel(family,physicalButton(profileFor(controllerConfig,family),action as ButtonAction));
+  return physicalLabel(family,physicalButton(deviceProfile(controllerConfig,family,padXInput),action as ButtonAction),padXInput);
 }
 window.api?.onControllers?.(configureControllers);
-window.api?.onPauseFamily?.(family=>{padFamily=family;setDevice(family);});
+window.api?.onPauseFamily?.((family,xinput)=>{padFamily=family;padXInput=xinput;setDevice(family);});
 // O overlay também recebe o perfil sem montar o aplicativo nem abrir o catálogo inteiro.
 window.api?.controllers?.().then(configureControllers).catch(()=>{});
 
@@ -152,6 +171,7 @@ window.addEventListener('contextmenu', (ev) => ev.preventDefault());
 // ---------------- Controle ----------------
 // Mapeamento "standard": 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 8 View, 9 Menu, 12-15 D-pad
 const padDirections = new Map<number,string>();
+const padSticks = new Map<number,string>();
 const padAuxiliary = new Map<number,number>();
 const DIRS: Action[] = ['up', 'down', 'left', 'right'];
 let REPEAT_DELAY = 360;
@@ -182,8 +202,8 @@ function pollPads(now: number, resume: boolean) {
     if (!pad || !pad.connected || nativePad(pad)) continue;
     const b =(i: number) => !!pad.buttons[i]?.pressed;
 
-    const family = controllerFamily(pad.id);
-    const profile = profileFor(controllerConfig,family);
+    const family = deviceFamily(controllerConfig,pad.id,pad.index);
+    const profile = deviceProfile(controllerConfig,family,isXInput(pad.id));
     const pressedActions:ButtonAction[] = [];
     for (const action of actions) {
       const i=physicalButton(profile,action);
@@ -201,10 +221,12 @@ function pollPads(now: number, resume: boolean) {
     const ay = pad.axes[1] ?? 0;
     const dirs:Action[]=[];
     const limit=navThreshold(profile);
-    if(b(12)||ay < -limit)dirs.push('up');
-    if(b(13)||ay > limit)dirs.push('down');
-    if(b(14)||ax < -limit)dirs.push('left');
-    if(b(15)||ax > limit)dirs.push('right');
+    const stick=stickDirection(ax,ay,limit,padSticks.get(pad.index));
+    if(stick)padSticks.set(pad.index,stick);else padSticks.delete(pad.index);
+    if(b(12)||stick==='up')dirs.push('up');
+    if(b(13)||stick==='down')dirs.push('down');
+    if(b(14)||stick==='left')dirs.push('left');
+    if(b(15)||stick==='right')dirs.push('right');
     const direction=dirs.join(',');
     const auxiliary = (Math.hypot(pad.axes[2]??0,pad.axes[3]??0)>profile.stick?1:0) |
       ((pad.buttons[6]?.value??0)>profile.trigger?2:0) | ((pad.buttons[7]?.value??0)>profile.trigger?4:0);
@@ -216,11 +238,12 @@ function pollPads(now: number, resume: boolean) {
   }
 
   const active=activeIndex===undefined?undefined:frames.get(activeIndex);
-  const custom=active && controllerConfig.profiles[controllerFamily(active.pad.id)];
+  const custom=active && controllerConfig.profiles[deviceFamily(controllerConfig,active.pad.id,active.pad.index)];
   if(previous!==activeIndex)dirHeld.clear();
   if(active){
     if(active.pressed.length || active.dirs.length){
-      padFamily=controllerFamily(active.pad.id);
+      padFamily=deviceFamily(controllerConfig,active.pad.id,active.pad.index);
+      padXInput=isXInput(active.pad.id);
       setDevice(padFamily);
     }
     for(const action of active.pressed)emit(action);
@@ -233,10 +256,10 @@ function pollPads(now: number, resume: boolean) {
       const next = dirHeld.get(d);
       if (next === undefined) {
         emit(d);
-        dirHeld.set(d, now + (custom?.delay ?? REPEAT_DELAY));
+        dirHeld.set(d, now + Math.max(custom?.delay ?? REPEAT_DELAY, overlay() ? menuRepeat.delay : 0));
       } else if (now >= next) {
         emit(d);
-        dirHeld.set(d, now + (custom?.interval ?? REPEAT_RATE));
+        dirHeld.set(d, now + Math.max(custom?.interval ?? REPEAT_RATE, overlay() ? menuRepeat.interval : 0));
       }
     } else dirHeld.delete(d);
   }
@@ -250,6 +273,7 @@ function stopPolling() {
   prevButtons.clear();
   padDirections.clear();
   padAuxiliary.clear();
+  padSticks.clear();
   dirHeld.clear();
 }
 function loop(now: number) {
@@ -264,7 +288,7 @@ function loop(now: number) {
 // (DualSense ou Switch sem Steam Input) só existem para a Gamepad API e
 // continuam lidos aqui. Sem isso, o menu ficaria sem controle nenhum.
 function nativePad(pad: Gamepad) {
-  return location.hash === '#overlay' && /xinput/i.test(pad.id);
+  return overlay() && isXInput(pad.id);
 }
 function startPolling() {
   if (frame === undefined && document.hasFocus()) frame = requestAnimationFrame(loop);
@@ -275,7 +299,8 @@ window.addEventListener('focus', () => {
   startPolling();
 });
 window.addEventListener('gamepadconnected', (e) => {
-  padFamily = controllerFamily(e.gamepad.id);
+  padFamily = deviceFamily(controllerConfig,e.gamepad.id,e.gamepad.index);
+  padXInput = isXInput(e.gamepad.id);
   startPolling();
   deviceListeners.forEach((cb) => cb(device));
 });

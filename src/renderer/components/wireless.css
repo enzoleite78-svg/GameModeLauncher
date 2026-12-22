@@ -8,7 +8,9 @@
 .wireless nav button:focus{outline:2px solid var(--accent)}
 .wireless-profile{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.4rem}
 .wireless-devices{list-style:none;padding:0;margin:.6rem 0}
-.wireless-devices li{display:flex;justify-content:space-between;gap:.8rem;padding:.6rem;border-bottom:1px solid #ffffff24}
+.wireless-devices li{align-items:center;display:flex;justify-content:space-between;gap:.8rem;padding:.6rem;border-bottom:1px solid #ffffff24}
+.wireless-devices small{display:block;color:#a4dbe9}
+.wireless-devices .system-row{width:auto;flex:none}
 .wireless-devices b{color:#a4dbe9;font-size:.9em;text-align:right}
 .system-page [data-nav-key=wireless-back]{width:auto;flex:none}
 .system-confirm.wireless-keyboard{width:min(70rem,94vw);max-width:94vw}

@@ -90,6 +90,32 @@ module.exports = function run(file, test, prepare) {
       }
       return execFile(exe,args,...rest);
     };
+    // A ferramenta de Bluetooth nunca toca no rádio nem nos aparelhos de quem roda a suíte.
+    const spawn=cp.spawn;
+    cp.spawn=(exe,args,...rest)=>{
+      if(path.basename(String(exe)).toLowerCase()!=='powershell.exe'||!args?.includes('-EncodedCommand'))return spawn(exe,args,...rest);
+      const {EventEmitter}=require('node:events');
+      const {PassThrough}=require('node:stream');
+      const child=Object.assign(new EventEmitter(),{pid:0,stdout:new PassThrough(),stdin:new EventEmitter()});
+      const end=()=>{child.stdout.end();setImmediate(()=>child.emit('close',0));};
+      const say=(...lines)=>child.stdout.write(lines.map(l=>l.join('\t')+'\n').join(''));
+      let asked=false;
+      child.kill=()=>{end();return true;};
+      child.stdin.write=text=>{
+        if(asked){if(text.startsWith('SIM'))say(['OK','Paired']);else say(['FAIL','Rejected']);end();return true;}
+        asked=true;
+        const ask=JSON.parse(text.split('\n')[0]);
+        setTimeout(()=>{
+          if(ask.op==='radios')say(['RADIO','Bluetooth','On'],['OK']);
+          else if(ask.op==='scan')say(['DEV','Bluetooth#Bluetooth00:11-22:33','Fone de teste','','classic'],['OK']);
+          else if(ask.op==='pair'){say(['PIN','ConfirmPinMatch','123456']);return;}
+          else say(['OK']);
+          end();
+        },20);
+        return true;
+      };
+      return child;
+    };
     const promises=require('node:fs/promises');
     const readFile=promises.readFile;
     const history=new Map();

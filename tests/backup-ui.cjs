@@ -8,7 +8,7 @@ require('./electron-ui.cjs')(__filename,async({js,key,click,pad,wait,before})=>{
     for(let i=0;i<75;i++){if(await js(expr))return;await wait(100);}
     assert.fail(expr);
   };
-  await js("window.__debug.go('settings')");
+  await js("window.__debug.go('settings-backup')");
   await until("!!document.querySelector('[data-nav-key=backup-import]')");
   await click('backup-captures');
   assert.equal(await js("document.querySelector('[data-nav-key=backup-captures]').getAttribute('aria-checked')"),'true');
@@ -30,7 +30,7 @@ require('./electron-ui.cjs')(__filename,async({js,key,click,pad,wait,before})=>{
   await js("window.__debug.go('quick-panel')");
   await until("!!document.querySelector('[data-nav-key=quick-mod-sync]')");
   await pad(1);await wait(300);
-  await js("window.__debug.go('settings')");
+  await js("window.__debug.go('settings-backup')");
   await until("!!document.querySelector('[data-nav-key=backup-import]')");
   await click('backup-import');
   await until("!!document.querySelector('.backup-review')");

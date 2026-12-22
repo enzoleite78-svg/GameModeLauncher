@@ -39,7 +39,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key }) => {
   await until("!document.querySelector('[data-nav-key^=\"rs-port-review-\"]') && !!document.querySelector('[data-nav-key=\"rs-port-unignore\"]')", 'ignorado');
 
   await js("window.__debug.go('retro')");
-  await until("!!document.querySelector('.shelf-focus') || !!document.querySelector('.rgrid')", 'estante com o port');
+  await until("!!document.querySelector('.shelf-focus') || !!document.querySelector('.rp-row')", 'estante com o port');
   console.log('Retro ports OK');
 }, dir => {
   const root = path.join(dir, 'Ports');

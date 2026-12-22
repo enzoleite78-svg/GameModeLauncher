@@ -13,7 +13,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, pad, cap
     assert.fail(message);
   }
   await until("window.api.retroState().then(s => s.data.games.length === 2)", 'Leitura das ROMs');
-  await js("window.__debug.go('retro')");
+  await js("window.__debug.go('museum')");
   await until("window.Museum?.isActive() && !window.Museum.isFilling() && !window.Museum.isWide()", 'Estante aberta');
   await pad(0);
   await wait(900);

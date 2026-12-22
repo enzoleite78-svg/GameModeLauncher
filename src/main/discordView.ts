@@ -54,7 +54,38 @@ function prepareSession(onMic: () => void) {
   return ses;
 }
 
+// Teclas especiais do teclado virtual aceitas dentro do site. O resto é texto, um caractere por vez.
+const siteKeys: Record<string, string> = { Backspace: 'Backspace', Enter: 'Enter', Tab: 'Tab', Escape: 'Escape', Left: 'Left', Right: 'Right', Up: 'Up', Down: 'Down' };
+
+// Roda num mundo isolado do site e só responde "um campo de texto recebeu um clique". Não lê o que há nele.
+const watchField = `new Promise(resolve => {
+  const editable = () => {
+    let el = document.activeElement;
+    while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+    if (!el) return false;
+    if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+    return el.tagName === 'INPUT' && /^(text|search|email|password|tel|url|number)$/.test(el.type) && !el.readOnly && !el.disabled;
+  };
+  const check = event => {
+    const target = event.target;
+    // O foco do clique só está pronto depois dos tratadores do próprio site.
+    setTimeout(() => {
+      const el = document.activeElement;
+      if (editable() && el && target instanceof Node && (el.contains(target) || target.contains(el) || (target.closest && target.closest('label')))) {
+        removeEventListener('pointerup', check, true);
+        resolve(true);
+      }
+    }, 60);
+  };
+  addEventListener('pointerup', check, true);
+})`;
+
 export class DiscordView {
+  /** Clique feito pelo controle: só ele chama o teclado virtual. */
+  padClick: () => boolean = () => false;
+  private typing = false;
+  private watch = 0;
+
   private view: WebContentsView | null = null;
   private attached = false;
   private wanted = false;
@@ -82,7 +113,7 @@ export class DiscordView {
 
   state(): DiscordState {
     const wc = this.view?.webContents;
-    return { phase: this.view ? this.phase : 'closed', focused: this.focused, call: this.inCall,
+    return { phase: this.view ? this.phase : 'closed', focused: this.focused, typing: this.typing, call: this.inCall,
       background: !!this.view && !this.attached, title: wc && !wc.isDestroyed() ? wc.getTitle() : '' };
   }
 
@@ -124,7 +155,7 @@ export class DiscordView {
     wc.on('will-navigate', (event) => guard(event, event.url, false, event.isMainFrame));
     wc.on('will-redirect', (event) => guard(event, event.url, false, event.isMainFrame));
     wc.on('did-start-loading', () => this.update(this.phase === 'ready' ? 'ready' : 'loading'));
-    wc.on('did-stop-loading', () => this.update('ready'));
+    wc.on('did-stop-loading', () => { this.update('ready'); this.watchFields(wc); });
     wc.on('page-title-updated', () => this.update());
     // Clicar no site também entra; clicar no launcher sai.
     wc.on('focus', () => { this.engaged = true; this.update(); });
@@ -143,6 +174,47 @@ export class DiscordView {
     this.phase = 'loading';
     void wc.loadURL(DISCORD_HOME).catch(() => this.update('error'));
     return view;
+  }
+
+  private watchFields(wc: Electron.WebContents) {
+    const turn = ++this.watch;
+    const again = () => { if (turn === this.watch && !wc.isDestroyed()) this.watchFields(wc); };
+    void wc.executeJavaScriptInIsolatedWorld(1003, [{ code: watchField }]).then(() => {
+      if (turn !== this.watch) return;
+      if (this.attached && !this.typing && this.padClick()) this.openKeyboard();
+      again();
+    }).catch(() => { /* a página mudou: o próximo carregamento arma de novo */ });
+  }
+
+  private openKeyboard() {
+    this.typing = true;
+    this.engaged = false;
+    const win = this.win();
+    if (win && !win.isDestroyed()) win.webContents.focus();
+    this.update();
+  }
+
+  /** Teclado virtual do launcher escrevendo no campo que está com o cursor no site. */
+  async key(token: unknown) {
+    const wc = this.view?.webContents;
+    if (!this.typing || !wc || wc.isDestroyed() || !this.attached || typeof token !== 'string') return false;
+    const special = Object.hasOwn(siteKeys, token) ? siteKeys[token] : undefined;
+    if (!special) {
+      if (token.length > 2 || [...token].length !== 1 || token.charCodeAt(0) < 32) return false;
+      await wc.insertText(token);
+      return true;
+    }
+    wc.sendInputEvent({ type: 'keyDown', keyCode: special });
+    if (special === 'Enter') wc.sendInputEvent({ type: 'char', keyCode: '\r' });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: special });
+    return true;
+  }
+
+  /** Fecha o teclado e devolve o mouse do controle ao site. */
+  endTyping() {
+    if (!this.typing) return;
+    this.typing = false;
+    if (!this.engage()) this.update();
   }
 
   /** Mostra a vista no espaço reservado pela aba. */
@@ -177,6 +249,7 @@ export class DiscordView {
     if (this.attached && win && !win.isDestroyed()) win.webContents.focus();
     this.attached = false;
     this.engaged = false;
+    this.typing = false;
   }
 
   /** Encerra de vez (botão "Encerrar Discord" ou opção desligada). */

@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 require('./electron-ui.cjs')(__filename,async({js,click,key,pad,wait})=>{
-  await js("window.__debug.go('settings')");await wait(250);
+  await js("window.__debug.go('settings-sistema')");await wait(250);
   await click('set-system');
   assert.equal(await key(),'system-back');
   await click('system-shutdown');
@@ -14,8 +14,9 @@ require('./electron-ui.cjs')(__filename,async({js,click,key,pad,wait})=>{
   await click('system-cancel');
   await pad(1);await wait(180);
   assert.equal(await key(),'set-system');
-  await js("window.__debug.go('quick-panel')");await wait(350);
+  await js("window.__debug.go('quick-tab-desempenho')");await wait(450);
   assert.ok(await js("!!document.querySelector('.quick-drawer [data-system-group=power]')"));
+  await click('quick-tab-sistema');await wait(200);
   await click('system-exit');
   assert.equal(await key(),'system-cancel');
   await pad(1);await wait(200);

@@ -7,7 +7,7 @@ require('./electron-ui.cjs')(__filename,async({js,key,pad,click,wait,catalog,pre
     for(let i=0;i<100;i++){if(await js(expr))return;await wait(100);}
     assert.fail(expr);
   };
-  await js("window.__debug.go('settings')");await wait(250);
+  await js("window.__debug.go('settings-sistema')");await wait(250);
   await click('set-storage');
   await until("!!document.querySelector('[data-nav-key=storage-cache]')");
   assert.equal(await key(),'storage-main');

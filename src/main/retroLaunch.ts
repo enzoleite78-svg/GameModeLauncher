@@ -62,6 +62,8 @@ export class RetroLauncher {
     const pid = path.basename(run.exe).toLowerCase() !== 'steam.exe' && !run.finishing && run.child.exitCode === null && !run.child.signalCode ? run.child.pid : undefined;
     return { game: run.game, start: run.start, pid };
   }
+  /** Executável da partida atual, só no processo principal (trazer a janela para a frente). */
+  get executable() { return this.current?.exe; }
   get busy() { return this.starting || !!this.current; }
 
   /** Escolhe o emulador: o pedido ("Abrir com…") → o do jogo → padrão do console → alternativo. */

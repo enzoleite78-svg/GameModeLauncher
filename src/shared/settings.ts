@@ -19,6 +19,8 @@ export const options = {
   focusGlow: ['low', 'normal', 'high'],
   glass: ['low', 'normal', 'high'],
   volume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+  // v1.3: música de fundo do modo PC.
+  musicVolume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
   hapticStrength: ['low', 'normal', 'high'],
 } as const;
 
@@ -29,6 +31,11 @@ export interface Settings {
   autoUpdate: boolean;
   steamSilentStart: boolean;
   discordPresence: boolean;
+  // v1.3: jogo congelado enquanto o menu do botão Home está aberto; launcher por cima durante a abertura.
+  pauseFreeze: boolean;
+  launchOnTop: boolean;
+  // v1.3: capas do Retrô buscadas sozinhas para jogos novos.
+  retroAutoArt: boolean;
   // v1.2: aba do Discord no topo do modo PC.
   discordTab: boolean;
   // v1.2: DualSense e Switch Pro lidos por HID (com giroscópio). Desligado: nenhum handle aberto.
@@ -64,21 +71,30 @@ export interface Settings {
   consoleSound: boolean;
   volume: Choice<'volume'>;
   soundPack: string;
+  music: boolean;
+  musicVolume: Choice<'musicVolume'>;
   haptics: boolean;
   hapticStrength: Choice<'hapticStrength'>;
   detailsURL: string | null;
 }
 
 export const defaultSettings: Settings = {
-  autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, hidDirect:false, achievementPopup:true, achievementCorner:'bottom-right',
+  autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, pauseFreeze:true, launchOnTop:true, retroAutoArt:true, hidDirect:false, achievementPopup:true, achievementCorner:'bottom-right',
   epicLibrary:false, gogLibrary:false,
   returnAfterGame:true, shutdownOnMenuExit:false,
   diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
   keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
-  sound: true, consoleSound: true, volume: 70, soundPack: 'default', haptics: false, hapticStrength: 'normal',
+  sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
   detailsURL: null,
+};
+
+export interface MusicTrack { id: string; ext: 'mp3' | 'wav' | 'ogg'; name: string }
+export const validMusic = (m: unknown): m is MusicTrack => {
+  const t = m as MusicTrack;
+  return !!t && typeof t === 'object' && /^[0-9a-f]{8}$/.test(t.id) && ['mp3', 'wav', 'ogg'].includes(t.ext) &&
+    typeof t.name === 'string' && t.name.length > 0 && t.name.length <= 120;
 };
 
 export const builtinPacks = { default: 'Padrão', arcade: 'Fliperama', soft: 'Suave' } as const;
@@ -86,7 +102,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['autoUpdate','steamSilentStart','discordPresence','discordTab','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'haptics'] as const;
+const booleans = ['autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

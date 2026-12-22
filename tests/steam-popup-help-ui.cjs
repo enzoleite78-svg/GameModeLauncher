@@ -2,7 +2,7 @@ const assert = require('node:assert/strict');
 const { shell } = require('electron');
 
 require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, pad, press }) => {
-  await js("window.__debug.go('settings')");
+  await js("window.__debug.go('settings-social')");
   await wait(180);
   await click('set-steam-popup-help');
   assert.equal(await key(), 'steam-popup-open');

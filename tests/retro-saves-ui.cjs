@@ -13,7 +13,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait }) =
   }
 
   await until('window.api.retroState().then(s => s.data.games.length === 1)', 'ROM de teste disponível');
-  await js("window.__debug.go('retro')");
+  await js("window.__debug.go('museum')");
   await until("window.Museum?.isActive() && !window.Museum.isWide() && !window.Museum.isFilling()", 'Estante aberta');
   await js("window.__debug.go('shelf-x')");
   await until("!!document.querySelector('.retro-sheet')", 'Ficha aberta');

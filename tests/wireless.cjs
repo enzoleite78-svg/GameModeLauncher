@@ -80,7 +80,8 @@ test('Bluetooth agrupa Classic e LE sem confundir status de driver com conexão'
     {key:'a',name:'Fone',connected:false},{key:'a',name:'Fone',connected:true},
     {key:'b',name:'Controle',status:'OK'},{key:'c',name:'Teclado',connected:false},
   ]));
-  assert.deepEqual(list,[{name:'Controle',connected:null},{name:'Fone',connected:true},{name:'Teclado',connected:false}]);
+  assert.ok(list.every(d=>d.ids.length===0));
+  assert.deepEqual(list.map(({name,connected})=>({name,connected})),[{name:'Controle',connected:null},{name:'Fone',connected:true},{name:'Teclado',connected:false}]);
   assert.equal(parseBluetooth('erro'),null);
   assert.deepEqual(parseBluetooth('[]'),[]);
 });
@@ -125,4 +126,62 @@ test('rede nova recusada pelo Windows não deixa o perfil com a senha para trás
   assert.ok(connect&&remove,'removeu o perfil criado');
   assert.equal(remove.find(a=>a.startsWith('name=')),connect.find(a=>a.startsWith('name=')));
   assert.ok(remove.find(a=>a.startsWith('name=')).startsWith('name=Casa · '));
+});
+
+test('Bluetooth: tokens escondem os endereços, código é conferido e cancelar interrompe',async()=>{
+  const calls=[];
+  const pair=(id,code)=>{
+    let finish;const done=new Promise(resolve=>{finish=resolve;});
+    calls.push(['pair',id]);
+    setImmediate(()=>code('ProvidePin',''));
+    return {done,reply:text=>{calls.push(['reply',text]);finish({ok:true,detail:''});},stop:()=>{calls.push(['stop']);finish({ok:false,detail:''});}};
+  };
+  const manager=new WirelessService({
+    wifi:{interfaces:async()=>[],networks:async()=>({available:true,networks:[]}),profiles:async()=>[],join:async()=>false,known:async()=>false},
+    bluetooth:async()=>[{ids:['Bluetooth#a'],name:'Fone',connected:true},{ids:[],name:'Sem endereço',connected:null}],
+    radio:async()=>true,setRadio:async on=>{calls.push(['radio',on]);return true;},
+    scan:async()=>[{ids:['Bluetooth#novo'],name:'Controle'}],pair,unpair:async ids=>{calls.push(['unpair',...ids]);return true;},
+    open:async()=>{},
+  });
+  assert.ok((await manager.command(1,'scan')).error,'precisa ler o estado antes');
+  const {state}=await manager.command(1,'state');
+  assert.equal(state.radio,true);
+  assert.ok(!JSON.stringify(state).includes('Bluetooth#'));
+  assert.equal(state.bluetooth[1].id,undefined);
+  const {found}=await manager.command(1,'scan');
+  assert.ok(!JSON.stringify(found).includes('Bluetooth#'));
+  assert.ok((await manager.command(1,'review',{kind:'pair',id:'Bluetooth#novo'})).error,'endereço direto é recusado');
+  const ask=async()=>(await manager.command(1,'confirm',(await manager.command(1,'review',{kind:'pair',id:found[0].id})).review.token)).review;
+  const first=await ask();
+  assert.equal(first.pin,true);
+  assert.ok((await manager.command(1,'confirm',first.token,'')).error);
+  assert.match((await manager.command(1,'confirm',first.token,'0000')).message,/pareado/);
+  assert.deepEqual(calls,[['pair','Bluetooth#novo'],['reply','SIM 0000']]);
+  const second=await ask();
+  assert.ok(second.token);
+  assert.match((await manager.command(1,'cancel')).message,/cancelado/);
+  assert.deepEqual(calls.at(-1),['stop']);
+  const remove=await manager.command(1,'review',{kind:'unpair',id:state.bluetooth[0].id});
+  assert.match((await manager.command(1,'confirm',remove.review.token)).message,/removido/);
+  assert.deepEqual(calls.at(-1),['unpair','Bluetooth#a']);
+  const off=await manager.command(1,'review',{kind:'radio',on:false});
+  assert.match(off.review.note,/desconectar/);
+  await manager.command(1,'confirm',off.review.token);
+  assert.deepEqual(calls.at(-1),['radio',false]);
+});
+
+test('Bluetooth: aparelho que termina antes da confirmação na tela ainda informa o resultado',async()=>{
+  let finish;
+  const manager=new WirelessService({
+    wifi:{interfaces:async()=>[]},bluetooth:async()=>[],radio:async()=>true,scan:async()=>[{ids:['Bluetooth#t'],name:'Teclado'}],open:async()=>{},
+    pair:(id,code)=>{const done=new Promise(r=>{finish=r;});setImmediate(()=>code('DisplayPin','4321'));return {done,reply:()=>assert.fail('não há o que responder'),stop:()=>finish({ok:false,detail:''})};},
+  });
+  await manager.command(1,'state');
+  const {found}=await manager.command(1,'scan');
+  const {review}=await manager.command(1,'review',{kind:'pair',id:found[0].id});
+  const step=await manager.command(1,'confirm',review.token);
+  assert.match(step.review.label,/4321/);
+  finish({ok:true,detail:'Paired'});
+  await new Promise(r=>setImmediate(r));
+  assert.match((await manager.command(1,'confirm',step.review.token)).message,/pareado/);
 });

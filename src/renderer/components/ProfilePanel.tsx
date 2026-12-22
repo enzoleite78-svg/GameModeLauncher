@@ -12,9 +12,9 @@ const hours = (ms: number) => {
 };
 
 /** Painel aberto pela bolinha do Header: avatar, nome e últimos jogos da conta atual. */
-export function ProfilePanel({ avatar, profile, games, close, choose, open, toast, player, onSettings, onStatistics, onShelf, returnFromShelf, initialFriends = false, returnFromStats = false }: {
+export function ProfilePanel({ avatar, profile, games, close, choose, open, toast, player, onSettings, onPeople, onStatistics, onShelf, returnFromShelf, initialFriends = false, returnFromStats = false }: {
   onShelf: () => void; returnFromShelf: boolean;
-  player?: string | null; onSettings:()=>void; onStatistics:()=>void; initialFriends?:boolean; returnFromStats?:boolean;
+  player?: string | null; onSettings:()=>void; onPeople:()=>void; onStatistics:()=>void; initialFriends?:boolean; returnFromStats?:boolean;
   avatar: Avatar; profile: Profile | null; games: Game[]; close: () => void;
   choose: (a: Avatar) => void; open: (g: Game) => void; toast: (t: string, tone?: 'info' | 'ok' | 'warn') => void;
 }) {
@@ -57,7 +57,7 @@ export function ProfilePanel({ avatar, profile, games, close, choose, open, toas
             </button>)}
         </div>}
       </>}
-      <footer><button {...nav('profile-statistics')} onClick={onStatistics}>Estatísticas</button><button {...nav('profile-close')} className="folder-primary" onClick={close}>Voltar</button></footer>
+      <footer><button {...nav('profile-people')} onClick={onPeople}>Trocar perfil</button><button {...nav('profile-statistics')} onClick={onStatistics}>Estatísticas</button><button {...nav('profile-close')} className="folder-primary" onClick={close}>Voltar</button></footer>
     </div>
   </Modal>;
 }

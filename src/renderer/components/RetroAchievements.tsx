@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { RetroGame } from '../../shared/retro';
 import type { RaResult } from '../../shared/retroAchievements';
 import { AchievementList } from './Achievements';
+import { KeyLink } from './ApiKey';
 import { Modal, nav, TextPad } from './Modal';
 import { focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
@@ -30,6 +31,7 @@ function AccountEditor({ close, save }: { close: () => void; save: (mask: string
       change={text => pad === 'username' ? setUsername(text.slice(0, 64)) : setKey(text.slice(0, 128))}
       pad={pad === 'key' ? 'secret' : 'name'} cancel={() => setPad(undefined)} /> : <>
       <p>{instructions}</p>
+      <KeyLink provider="retro" k="ra-link" />
       <label className="ss-field"><span>Usuário</span>
         <input {...nav('ra-user-input')} autoComplete="off" value={username} maxLength={64} onChange={e => setUsername(e.target.value)} />
         <button type="button" {...nav('ra-user-pad')} onClick={() => setPad('username')}>Teclado</button>

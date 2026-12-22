@@ -1,0 +1,67 @@
+/* Duas colunas fixas: categorias à esquerda, opções alinhadas numa única coluna à direita. */
+.setup.settings-screen{display:grid;grid-template-columns:23rem minmax(0,1fr);padding:0;overflow:hidden;
+  background:linear-gradient(100deg,#0b121b,#080b11 60%)}
+.settings-rail{display:flex;flex-direction:column;min-height:0;padding:3rem 1.4rem 5.5rem 3rem;border-right:1px solid #ffffff12;background:#ffffff05}
+.setup.settings-screen h1{font-size:2.1rem;margin:0 0 1.6rem .9rem;text-align:left}
+.settings-rail nav{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:.2rem;padding:.3rem;scrollbar-width:none}
+.setup.settings-screen .settings-rail button{display:flex;align-items:center;gap:1rem;width:100%;min-height:3.35rem;padding:.6rem .9rem;border:0;border-radius:.8rem;
+  background:transparent;font-size:1.15rem;font-weight:500;color:#c4cfdc;text-align:left;scroll-margin:.5rem}
+.settings-rail svg{width:1.5rem;height:1.5rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.setup.settings-screen .settings-rail button[aria-current]{background:#5ce4ff1c;color:var(--accent);font-weight:650}
+.setup.settings-screen .settings-rail button:focus{background:var(--accent);color:#06202a;outline:0;box-shadow:none}
+.setup.settings-screen .settings-rail>button{margin:.9rem .3rem 0;width:auto;justify-content:center;background:var(--glass)}
+.settings-pane{overflow-y:auto;padding:3rem 4.500rem 8rem 3.500rem;scroll-padding:3rem 0 8rem}
+.settings-pane>*{max-width:70rem}
+.settings-pane>header{margin-bottom:1.800rem}
+.settings-pane>header h2{font-size:2.200rem;margin:0;letter-spacing:-.02em}
+.setup .settings-pane>header p{margin:.35rem 0 0;font-size:1.150rem}
+.set-group{display:flex;flex-direction:column;gap:.55rem;margin-bottom:2.200rem;text-align:left}
+.set-group>h3{margin:0 0 .35rem;font-size:1.050rem;font-weight:650;letter-spacing:.02em;color:#9fb0c3}
+.set-group .setting-note,.setup .set-group .setting-note{margin:0 0 .5rem;font-size:1.050rem;color:#9fb0c3}
+.setup .settings-pane .setup-line{width:100%;min-height:3.900rem;margin:0;padding:.7rem 1.300rem;border-radius:.85rem;font-size:1.200rem;font-weight:550;text-align:left}
+.setup .settings-pane .setup-line:focus,.setup .settings-pane [data-nav]:focus{outline-offset:-.1rem}
+.setup-line .row-text{min-width:0}
+.setup-line .row-text small,.key-head small,.key-safe{display:block;margin-top:.2rem;font-size:.95rem;font-weight:400;color:#9fb0c3}
+.setup-line .row-file{max-width:28rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.settings-pane .setup-line i{flex:none;width:3.300rem;border-radius:2rem;background:#657284;padding:.24rem}
+.settings-pane .setup-line i::before{content:'';display:block;width:1.350rem;height:1.350rem;border-radius:50%;background:#fff;transition:transform 160ms var(--ease)}
+.settings-pane .setup-line[aria-checked=true] i{background:var(--accent)}
+.settings-pane .setup-line[aria-checked=true] i::before{transform:translateX(1.470rem);background:#09212c}
+.settings-pane .preferences,.settings-pane .capture-folder,.settings-pane .quick-settings{display:flex;flex-direction:column;gap:.55rem;margin:0}
+.settings-pane .backup-card,.settings-pane .panel{margin:0;padding:1.300rem;border-radius:1rem;background:#ffffff08;border:1px solid #ffffff14}
+.settings-pane .backup-card h2,.settings-pane .panel h2{font-size:1.250rem;color:var(--text)}
+.settings-pane .rs-actions{display:flex;gap:.6rem}
+.setup .settings-pane .system-row,.setup .settings-pane .rs-actions button{min-height:3.300rem;padding:.6rem 1.100rem;font-size:1.100rem;border-radius:.75rem}
+.setup .settings-pane .quick-order button{min-height:3.300rem;padding:.4rem 1.100rem;font-size:1.100rem}
+.setup .settings-pane .quick-order button:not(:first-child),.setup .settings-pane .section-setting button:not([role]){width:3.600rem;padding:0}
+.settings-pane .section-setting{grid-template-columns:1fr auto auto;gap:.55rem}
+.settings-pane .settings-avatar{margin:0}.settings-pane .settings-avatar .portraits{justify-content:flex-start}
+/* Chaves */
+.key-box{display:flex;flex-direction:column;gap:.75rem}
+.settings-pane .key-box{padding:1.300rem;border-radius:1rem;font-size:1.200rem}
+.setup .key-box p{margin:0;font-size:1.050rem}
+.key-head{display:flex;justify-content:space-between;gap:1.500rem;align-items:flex-start}
+.key-state{flex:none;padding:.25rem .8rem;border-radius:2rem;background:#ffffff14;font-size:1rem;color:#c4cfdc}
+.key-state[data-ok=true]{background:#5ce4ff22;color:var(--accent)}
+.key-entry{display:flex;gap:.55rem}
+.setup .key-entry [data-nav]{min-height:3.400rem;padding:.5rem 1.150rem;font-size:1.100rem;border-radius:.8rem}
+.setup button.key-link:not(.primary),.folder-dialog .key-link{display:flex;align-items:center;justify-content:space-between;gap:1rem;width:100%;height:auto;min-height:3.300rem;padding:.5rem 1.150rem;
+  border-radius:.8rem;border:1px solid #5ce4ff55;background:#5ce4ff12;text-align:left;font-size:1.100rem}
+.key-link b{color:var(--accent);white-space:nowrap}
+.key-link small{color:#c4cfdc;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Perfis de pessoas */
+.person-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(13rem,1fr));gap:.9rem}
+.setup button.person{display:grid;justify-items:center;gap:.35rem;padding:1.400rem .8rem;border-radius:1rem;font-size:1.150rem;min-width:0}
+.person i{display:grid;place-items:center;width:5rem;height:5rem;margin-bottom:.45rem;border-radius:50%;font-style:normal;font-size:2.200rem;font-weight:700;color:#fff}
+.person i.person-add{background:#ffffff14;font-weight:300}
+.person small{color:#9fb0c3;font-weight:400;font-size:.95rem;text-align:center}
+.setup button.person[aria-pressed=true]{border-color:var(--accent)}
+.person[aria-pressed=true] small{color:var(--accent)}
+.folder-dialog .system-row{height:auto;min-height:3.300rem;margin:.4rem 0}
+@media(orientation:portrait){
+  .setup.settings-screen{grid-template-columns:19rem minmax(0,1fr)}
+  .settings-rail{padding:2.500rem .8rem 5.500rem 1.200rem}
+  .settings-pane{padding:2.500rem 1.500rem 8rem}
+  .key-entry{flex-wrap:wrap}.key-entry input{flex:1 0 100%}
+}
+.setup .folder-dialog button.folder-primary,.setup .folder-dialog button.folder-primary:focus{background:var(--accent);color:#051f28}

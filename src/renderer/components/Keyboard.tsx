@@ -2,7 +2,7 @@ import { useLayoutEffect,useRef,useState } from 'react';
 import { nav } from './Modal';
 import { activate,focusByKey,move } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { padMoving,type Action } from '../lib/input';
+import { onNativeAction,padMoving,type Action } from '../lib/input';
 import './keyboard.css';
 
 type Props={value:string;change:(s:string)=>void;cancel:()=>void;pad?:'hex'|'name'|'secret'|'note'|'args'|'url';masked?:boolean;native?:boolean;external?:(token:string)=>void;theme?:string};
@@ -31,7 +31,7 @@ export function Keyboard({value,change,cancel,pad='name',masked,native,external,
  useLayoutEffect(()=>{
    const handler=(e:Event)=>{e.preventDefault();action((e as CustomEvent<Action>).detail);};
    window.addEventListener('keyboard-action',handler);
-   const off=(external||native)?window.api.onPauseAction(action):undefined;
+   const off=(external||native)?onNativeAction(action):undefined;
    return ()=>{window.removeEventListener('keyboard-action',handler);off?.();};
  });
  useLayoutEffect(()=>{focusByKey('key-0',false);},[]);

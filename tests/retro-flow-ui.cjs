@@ -21,7 +21,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, pad }) => {
     if (expected) assert.equal(await key(), expected);
   }
   await until('window.api.retroState().then(s => s.data.games.length === 1)', 'ROM no perfil de teste');
-  await js("window.__debug.go('retro')");
+  await js("window.__debug.go('museum')");
   await until('window.Museum?.isActive() && !Museum.isFilling() && !Museum.isWide()', 'Estante disponível');
   const original = await js('Museum.current().game.id');
   await push(details, 'sheet-play');

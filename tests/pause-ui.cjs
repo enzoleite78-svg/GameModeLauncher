@@ -62,19 +62,21 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   assert.equal(await inside.key(), 'pause-confirm');
   await inside.action('back');
   assert.equal(await inside.key(), 'pause-close');
+  // O teclado só volta a valer depois da trava que evita o mesmo aperto chegar por duas fontes.
+  await wait(750);
   inside.win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
   await wait(300);
   assert.ok(inside.win.isDestroyed());
   const route = await open();
   await route.click('settings');
-  for (let i = 0; i < 30 && !await js('!!document.querySelector(".guide-tip")'); i++) await wait(100);
+  for (let i = 0; i < 30 && !await js('!!document.querySelector(".settings-screen")'); i++) await wait(100);
   assert.ok(route.win.isDestroyed());
-  assert.ok(await js('!!document.querySelector(".guide-tip")'));
+  assert.ok(await js('!!document.querySelector(".settings-screen")'));
   const home = await open();
   await home.click('home');
-  for (let i = 0; i < 30 && await js('!!document.querySelector(".guide-tip")'); i++) await wait(100);
+  for (let i = 0; i < 30 && await js('!!document.querySelector(".settings-screen")'); i++) await wait(100);
   assert.ok(home.win.isDestroyed());
-  assert.ok(await js('!document.querySelector(".guide-tip")'));
+  assert.ok(await js('!document.querySelector(".settings-screen")'));
   // Ao fechar o emulador, os atalhos são devolvidos ao Windows.
   game.exitCode = 0;
   game.emit('exit', 0);

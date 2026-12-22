@@ -245,6 +245,17 @@ export class RetroArtStore {
     });
   }
 
+  /** Imagem do motor de artes. A automática só ocupa um lugar vazio; a escolhida à mão vence tudo e fica travada. */
+  foundArt(id: string, kind: ArtKind, bytes: Buffer, source: 'auto' | 'manual') {
+    return this.enqueue(async () => {
+      const game = this.game(id);
+      if (source === 'auto' && (this.catalog.retro.art?.[id]?.[kind] || kind === 'front' && game.cover ||
+          this.catalog.retro.artHidden?.[id]?.includes(kind))) return false;
+      await this.replace(id, kind, await this.writeImage(id, kind, bytes, source), false);
+      return true;
+    });
+  }
+
   async serve(url: URL) {
     if (url.hostname !== 'retroart') return null;
     const [, id, type, extra] = url.pathname.split('/');

@@ -1,8 +1,8 @@
 import { useEffect,useLayoutEffect,useRef,useState } from 'react';
 import { focusByKey, activate, move } from '../lib/nav';
-import { onAction,type Action } from '../lib/input';
+import { onAction,onNativeAction,type Action } from '../lib/input';
 import { Keyboard } from './Keyboard';
-import type { WirelessChange,WirelessReply,WirelessState } from '../../shared/wireless';
+import type { FoundDevice,WirelessChange,WirelessReply,WirelessState } from '../../shared/wireless';
 import './wireless.css';
 
 const security={open:'Aberta',wpa2:'WPA2 pessoal',wpa3:'WPA3 pessoal',other:'Gerencie no Windows'};
@@ -16,6 +16,9 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
   const [secret,setSecret]=useState('');
   const [message,setMessage]=useState('');
   const [loading,setLoading]=useState(false);
+  const [found,setFound]=useState<FoundDevice[]>();
+  const [scanning,setScanning]=useState(false);
+  const [working,setWorking]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null);
   const alive=useRef(false);
   const busy=useRef(false);
@@ -24,7 +27,7 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
 
   useEffect(()=>{
     alive.current=true;
-    if(!compact)void refresh();
+    void refresh();
     return ()=>{
       alive.current=false;
       void window.api.wireless('release').catch(()=>{});
@@ -43,6 +46,15 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
     }catch{if(alive.current)setMessage('Não foi possível consultar a rede.');}
     finally{busy.current=false;if(alive.current)setLoading(false);}
   }
+  async function scan(){
+    if(busy.current||scanning)return;
+    setScanning(true);setMessage('');setFound(undefined);
+    try{
+      const reply=await window.api.wireless('scan');
+      if(alive.current){setFound(reply.found);setMessage(reply.error??'');}
+    }catch{if(alive.current)setMessage('Não foi possível procurar aparelhos.');}
+    finally{if(alive.current)setScanning(false);}
+  }
   async function ask(change:WirelessChange){
     if(busy.current)return;
     busy.current=true;
@@ -54,16 +66,32 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
     finally{busy.current=false;}
   }
   async function finish(confirmed:boolean){
+    // Durante o pareamento, Cancelar interrompe o pedido em andamento, que então responde.
+    if(working&&!confirmed){void window.api.wireless('cancel').catch(()=>{});return;}
     if(busy.current||!review)return;
     busy.current=true;
-    const password=confirmed&&review.password?secret:undefined;
+    const password=confirmed&&(review.password||review.pin)?secret:undefined;
     setSecret('');
     setKeyboard(false);
+    setWorking(confirmed);
+    let next:WirelessReply['review'];
+    let done='';
     try{
       const reply=await window.api.wireless(confirmed?'confirm':'cancel',review.token,password);
       if(alive.current)setMessage(reply.error??reply.message??'');
+      // O aparelho pode pedir um código: a mesma janela continua com a próxima etapa.
+      next=reply.review;
+      if(confirmed&&reply.message)done=reply.message;
     }catch{if(alive.current)setMessage('Não foi possível concluir a operação.');}
-    finally{busy.current=false;if(alive.current)setReview(undefined);}
+    finally{
+      busy.current=false;
+      if(alive.current){setWorking(false);setReview(next);}
+    }
+    if(alive.current&&done&&!next){
+      setFound(undefined);
+      await refresh();
+      if(alive.current)setMessage(done);
+    }
   }
   function stopKeyboard(){setKeyboard(false);}
 
@@ -87,9 +115,9 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
       return true;
     }
     const off=onAction(act);
-    const native=external?window.api.onPauseAction(act):undefined;
+    const native=external?onNativeAction(act):undefined;
     return ()=>{off();native?.();};
-  },[review,keyboard,secret,external]);
+  },[review,keyboard,secret,external,working]);
 
   const row=(id:string,label:string,run:()=>void,detail?:string,disabled=false)=>
     <button data-nav data-nav-key={'wireless-'+id} className="system-row" disabled={disabled} onClick={run}>
@@ -130,10 +158,18 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
       </section>
       <section className="system-card">
         <h2>Bluetooth</h2>
+        {typeof data?.radio==='boolean'&&row('radio','Bluetooth',()=>void ask({kind:'radio',on:!data.radio}),data.radio?'Ligado':'Desligado')}
         {data?.bluetooth===null?<p>Informações indisponíveis neste PC.</p>:data?.bluetooth?.length?<ul className="wireless-devices">
-          {data.bluetooth.map((device,i)=><li key={i}><span>{device.name}</span><b>{device.connected===null?'Estado desconhecido':device.connected?'Conectado':'Desconectado'}</b></li>)}
-        </ul>:data?<p>Nenhum aparelho pareado.</p>:<p>Atualize para ver os aparelhos pareados.</p>}
-        {row('bluetooth-settings','Parear nas Configurações do Windows',()=>void ask({kind:'bluetoothSettings'}))}
+          {data.bluetooth.map((device,i)=><li key={i}><span>{device.name}<small>{device.connected===null?'Estado desconhecido':device.connected?'Conectado':'Desconectado'}</small></span>
+            {device.id&&row('unpair-'+i,'Remover',()=>void ask({kind:'unpair',id:device.id!}))}</li>)}
+        </ul>:data?<p>Nenhum aparelho pareado.</p>:<p>Consultando…</p>}
+        {data&&data.radio!==false&&data.bluetooth!==null&&<>
+          {row('scan',scanning?'Procurando aparelhos…':'Procurar aparelhos',()=>void scan(),undefined,scanning)}
+          {scanning&&<p>Deixe o controle ou fone em modo de pareamento (luz piscando). Leva uns 12 segundos.</p>}
+          {found&&!found.length&&<p>Nenhum aparelho novo por perto.</p>}
+          {found?.map((device,i)=><div key={device.id}>{row('pair-'+i,device.name,()=>void ask({kind:'pair',id:device.id}),'Parear')}</div>)}
+        </>}
+        {row('bluetooth-settings','Abrir no Windows',()=>void ask({kind:'bluetoothSettings'}))}
       </section>
     </div>
     <dialog ref={dialog} className={'system-confirm wireless-confirm'+(keyboard?' wireless-keyboard':'')}
@@ -141,11 +177,13 @@ export function WirelessControls({external=false,compact=false}: {external?:bool
       onCancel={e=>{e.preventDefault();if(keyboard)stopKeyboard();else void finish(false);}}>
       {review&&<>
         <h2 id="wireless-title">{review.label}</h2>
+        {!keyboard&&review.note&&<p>{review.note}</p>}
+        {!keyboard&&working&&<p role="status">Aguarde…</p>}
         {keyboard?<Keyboard value={secret} change={s=>setSecret(s.slice(0,64))} pad="secret" masked native={external} cancel={stopKeyboard}/>:<>
-          {review.password&&row('password',secret?'Editar senha':'Digitar senha',()=>setKeyboard(true),secret?'••••••••':undefined)}
+          {(review.password||review.pin)&&row('password',review.pin?secret?'Editar código':'Digitar código':secret?'Editar senha':'Digitar senha',()=>setKeyboard(true),secret?'••••••••':undefined)}
           <footer>
             {row('cancel','Cancelar',()=>void finish(false))}
-            {row('confirm','Confirmar',()=>void finish(true),undefined,review.password&&secret.length<8)}
+            {row('confirm','Confirmar',()=>void finish(true),undefined,working||review.password&&secret.length<8||review.pin&&!secret)}
           </footer>
         </>}
       </>}

@@ -18,23 +18,25 @@ function useSave(toast: Toast) {
   };
 }
 
+const text = (label: string, hint?: string) => hint ? <div className="row-text">{label}<small>{hint}</small></div> : label;
+
 /** Interruptor de uma preferência booleana (só muda após a gravação). */
-export function Toggle({ k, label, toast }: { k: BoolKey; label: string; toast: Toast }) {
+export function Toggle({ k, label, hint, toast }: { k: BoolKey; label: string; hint?: string; toast: Toast }) {
   const value = useSettings()[k];
   const save = useSave(toast);
   return <button data-nav disabled={catalogReadOnly} data-nav-key={'set-' + k} className="setup-line" role="switch" aria-checked={value}
-    onMouseEnter={hoverFocus} onClick={() => save({ [k]: !value })}>{label} <i /></button>;
+    onMouseEnter={hoverFocus} onClick={() => save({ [k]: !value })}>{text(label, hint)} <i /></button>;
 }
 
 /** Opção de lista: Selecionar avança para a próxima. */
-export function Cycle<K extends keyof Settings>({ k, label, values, names, toast }: {
-  k: K; label: string; values: readonly Settings[K][]; names: Record<string, string>; toast: Toast;
+export function Cycle<K extends keyof Settings>({ k, label, hint, values, names, toast }: {
+  k: K; label: string; hint?: string; values: readonly Settings[K][]; names: Record<string, string>; toast: Toast;
 }) {
   const value = useSettings()[k];
   const save = useSave(toast);
   const next = values[(values.indexOf(value) + 1) % values.length];
   return <button data-nav disabled={catalogReadOnly} data-nav-key={'set-' + k} className="setup-line cycle"
     onMouseEnter={hoverFocus} onClick={() => save({ [k]: next } as Partial<Settings>)}>
-    {label} <span>‹ {names[String(value)] ?? String(value)} ›</span>
+    {text(label, hint)} <span>‹ {names[String(value)] ?? String(value)} ›</span>
   </button>;
 }

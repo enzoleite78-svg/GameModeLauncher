@@ -29,6 +29,8 @@ export function steamProcess(steamDir: string, file: string) {
   return /^(?:steam|steamwebhelper)\.exe$/i.test(path.win32.basename(file));
 }
 
+// "Iniciando…", "Executando passos de instalação…": terminam sozinhas, só demoram na primeira vez.
+const working = /iniciando|preparando|instalando|launching|preparing|installing|steam dialog|di[aá]logo da steam/i;
 export class SteamQuiet {
   private timer?: NodeJS.Timeout;
   private until = 0;
@@ -70,7 +72,7 @@ export class SteamQuiet {
       // Janelas curtas ("Preparando para iniciar…") somem sozinhas. Só avisa se ficarem.
       const since = this.seen.get(key) ?? now;
       this.seen.set(key, since);
-      if (now - since >= this.patience && !this.warned.has(key)) {
+      if (now - since >= (working.test(w.title) ? this.patience * 7 : this.patience) && !this.warned.has(key)) {
         this.warned.add(key);
         this.attentionWindow = w.hwnd;
         this.io.attention(w.title.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, 120));

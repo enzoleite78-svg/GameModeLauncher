@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { displayTitle, systemById, type RetroData, type RetroGame } from '../../shared/retro';
 import { SCREEN_FIELDS, type ScreenCredentials, type ScreenField, type ScreenResult, type ScreenStatus } from '../../shared/screenscraper';
+import { KeyLink } from './ApiKey';
 import { Modal, nav, TextPad } from './Modal';
 import { catalogReadOnly } from '../lib/store';
 import { focusByKey } from '../lib/nav';
@@ -39,6 +40,7 @@ function Credentials({ status, reload }: { status: ScreenStatus | undefined; rel
       <h2 id="folder-title">{pad ? labels[pad] : 'Credenciais do ScreenScraper'}</h2>
       {pad ? <TextPad pad="secret" masked value={values[pad] ?? ''} cancel={() => setPad(undefined)}
         change={text => setValues(v => ({ ...v, [pad]: text.slice(0, 256) }))} /> : <>
+        <KeyLink provider="screen" k="ss-link" />
         {SCREEN_FIELDS.map(f => <label className="ss-field" key={f}>
           <span>{labels[f]}</span>
           <input {...nav('ss-input-' + f)} type="password" autoComplete="off" maxLength={256} value={values[f] ?? ''}

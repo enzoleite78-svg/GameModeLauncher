@@ -3,7 +3,7 @@ import { QuickPanel } from '../components/QuickPanel';
 import { Keyboard } from '../components/Keyboard';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PauseCommand, PauseInfo, PauseReply } from '../../shared/pause';
-import { onAction, type Action } from '../lib/input';
+import { onAction, onNativeAction, type Action } from '../lib/input';
 import { activate, focusByKey, move } from '../lib/nav';
 import './pause.css';
 
@@ -100,7 +100,7 @@ export function Pause() {
     }
     if(quick)return;
     const off = onAction(act);
-    const native = special ? ()=>{} : window.api.onPauseAction(act);
+    const native = special ? ()=>{} : onNativeAction(act);
     return () => { off(); native(); };
   }, [prompt,special,quick]);
 

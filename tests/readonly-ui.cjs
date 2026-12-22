@@ -17,9 +17,11 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, wait, catalog, capt
   await click('backlog-close');
   await go('library');
   assert.ok(await disabled('layout'));
-  await go('settings');
-  for (const name of ['section-continue','home-motion','steam-input','grid-save','fullscreen'])
-    assert.ok(await disabled(name), name);
+  for (const [area, names] of [['inicio', ['section-continue','home-motion']], ['contas', ['steam-input','grid-save']], ['aparencia', ['fullscreen']]]) {
+    await go('settings-' + area);
+    for (const name of names) assert.ok(await disabled(name), name);
+  }
+  await go('settings-contas');
   assert.equal(await disabled('rescan'), false);
   await capture('readonly-settings');
   console.log('Controles somente leitura OK');

@@ -13,6 +13,7 @@ import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, P
 import { RetroAchievementSettings } from '../components/RetroAchievements';
 import { RetroSaveOptions } from '../components/RetroSaves';
 import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime';
+import { ArtEngine } from '../components/ArtFinder';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
 import { Modal, TextPad, nav } from '../components/Modal';
@@ -118,7 +119,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
             addEmulator={() => setModal({ kind: 'add', system: sel })} />
         </div>
       ) : (
-        view === 'sources' ? <div className="rs-emus"><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
+        view === 'sources' ? <div className="rs-emus"><ArtEngine toast={toast} /><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
           {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
           {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast}
             edit={kind => setModal({ kind, id: e.id })} />)}
@@ -184,27 +185,6 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
       </div>
       {!!st?.missing.length && <p className="rs-warn" role="alert">Não encontrado agora: {st.missing.join(' · ')}</p>}
 
-      <h3>Som ao entrar</h3>
-      <p className="rs-note">{state.data.consoleSounds?.[id]
-        ? 'Personalizado · ' + state.data.consoleSounds[id]?.toUpperCase()
-        : 'Padrão'}</p>
-      {window.api.safeMode ? <p className="rs-note">Sons indisponíveis no modo seguro.</p> : <>
-        <div className="rs-actions">
-          <ConsoleSoundSwitch toast={toast} />
-          <button {...nav('rs-console-sound-import')} disabled={ro}
-            onClick={async () => {
-              await call(() => window.api.importConsoleSound(id), 'Som importado.');
-              focusByKey('rs-console-sound-import', false);
-            }}>Importar</button>
-          {state.data.consoleSounds?.[id] && <button {...nav('rs-console-sound-remove')} disabled={ro}
-            onClick={async () => {
-              await call(() => window.api.removeConsoleSound(id), 'Som padrão restaurado.');
-              requestAnimationFrame(() => focusByKey('rs-console-sound-import', false));
-            }}>Remover</button>}
-        </div>
-        <p className="rs-note">MP3, WAV ou OGG de até 3 MB. Toca por até 15 segundos.</p>
-      </>}
-
       <h3>Pastas de jogos</h3>
       {!cfg.dirs.length && <p className="rs-note">Nenhuma pasta. Aceita: {sys.exts.join(' ')}</p>}
       {cfg.dirs.map((d, i) => (
@@ -227,29 +207,53 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
           {busy ? 'Lendo…' : 'Escanear agora'}</button>}
       </div>
 
-      <RetroFolders system={id} config={cfg} />
-      <RetroSaveOptions system={id} config={cfg} />
-      <RetroBios system={id} />
       {!ports && <>
         <h3>Emulador</h3>
         <button {...nav('rs-emu')} disabled={ro} className="rs-cycle"
           onClick={() => serving.length ? call(() => window.api.retroSetSystem(id, { emulator: nextEmu(cfg.emulator) })) : addEmulator()}>
           Padrão <span>‹ {nameOf(cfg.emulator)} ›</span></button>
+        {cfg.emulator && <p className="rs-note">{serving.find(e => e.id === cfg.emulator)?.exe}</p>}
         <button {...nav('rs-alt')} disabled={ro || !serving.length} className="rs-cycle"
           onClick={() => call(() => window.api.retroSetSystem(id, { alt: nextEmu(cfg.alt) }))}>
           Alternativo <span>‹ {nameOf(cfg.alt)} ›</span></button>
         <div className="rs-actions">
           <button {...nav('rs-add-emu')} disabled={ro} onClick={addEmulator}>Adicionar emulador</button>
+          {cfg.emulator && <ConfigureEmulator id={cfg.emulator} nk="rs-configure" name={nameOf(cfg.emulator)} toast={toast} />}
           {cfg.emulator && <button {...nav('rs-test')} disabled={busy} onClick={async () => {
             const r = await call(() => window.api.retroTestEmulator(cfg.emulator!));
             if (r) toast(r.message, r.ok ? 'ok' : 'warn');
           }}>Testar emulador</button>}
         </div>
       </>}
+
+      <RetroFolders system={id} config={cfg} />
+      <RetroSaveOptions system={id} config={cfg} />
+      <RetroBios system={id} />
       {[cfg.emulator, cfg.alt].map(eid => serving.find(e => e.id === eid)).find(Boolean)?.preset === 'retroarch' &&
         <RetroShader key={'shader-' + id} system={id} selected={cfg.shader} />}
       {!ports && !window.api.safeMode && <ModelSection id={id} info={state.models[id]} call={call} busy={busy} />}
       {ports && <PortsSection state={state} call={call} busy={busy} />}
+      <h3>Som ao entrar</h3>
+      <p className="rs-note">{state.data.consoleSounds?.[id]
+        ? 'Personalizado · ' + state.data.consoleSounds[id]?.toUpperCase()
+        : 'Padrão'}</p>
+      {window.api.safeMode ? <p className="rs-note">Sons indisponíveis no modo seguro.</p> : <>
+        <div className="rs-actions">
+          <ConsoleSoundSwitch toast={toast} />
+          <button {...nav('rs-console-sound-import')} disabled={ro}
+            onClick={async () => {
+              await call(() => window.api.importConsoleSound(id), 'Som importado.');
+              focusByKey('rs-console-sound-import', false);
+            }}>Importar</button>
+          {state.data.consoleSounds?.[id] && <button {...nav('rs-console-sound-remove')} disabled={ro}
+            onClick={async () => {
+              await call(() => window.api.removeConsoleSound(id), 'Som padrão restaurado.');
+              requestAnimationFrame(() => focusByKey('rs-console-sound-import', false));
+            }}>Remover</button>}
+        </div>
+        <p className="rs-note">MP3, WAV ou OGG de até 3 MB. Toca por até 15 segundos.</p>
+      </>}
+
     </section>
   );
 }
@@ -391,6 +395,7 @@ function EmulatorCard({ emu, call, busy, toast, edit }: {
       <p className="rs-note">Pasta de trabalho: {emu.workdir ?? 'a do emulador'}</p>
       {cheevosMenu && <p className="rs-note">RetroAchievements: ligue no próprio emulador em {cheevosMenu}.</p>}
       <div className="rs-actions">
+        <ConfigureEmulator id={emu.id} nk={'rs-configure-' + emu.id} name={emu.name} toast={toast} />
         {emu.preset === 'retroarch' && <button {...nav('rs-cheevos-' + emu.id)} disabled={busy} onClick={() => edit('cheevos')}>Ligar conquistas no RetroArch</button>}
         <button {...nav('rs-args-' + emu.id)} disabled={ro} onClick={() => edit('args')}>Argumentos</button>
         <button {...nav('rs-systems-' + emu.id)} disabled={ro} onClick={() => edit('systems')}>Consoles</button>
@@ -539,4 +544,17 @@ function ConsoleSoundSwitch({ toast }: { toast: (text: string, tone?: 'info' | '
     onClick={() => void updateSettings({ consoleSound: !on }).catch(() => toast('Não foi possível salvar a preferência.', 'warn'))}>
     Som ao trocar de console <i />
   </button>;
+}
+
+/** v1.3: abre o emulador sem jogo. O controle vira mouse até apertar Guide ou fechar o emulador. */
+function ConfigureEmulator({ id, nk, name, toast }: { id: string; nk: string; name: string; toast: Toast }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => window.api.onEmulatorConfig(on => setOpen(on === id)), [id]);
+  if (window.api.safeMode) return null;
+  return <button {...nav(nk)} aria-disabled={open} onClick={() => {
+    if (open) return;
+    void window.api.retroConfigureEmulator(id)
+      .then(() => toast(name + ' aberto. O analógico move o mouse, A clica e Guide sai do modo mouse.', 'info'))
+      .catch(err => toast(ipcMessage(err, 'Não foi possível abrir o emulador.'), 'warn'));
+  }}>{open ? 'Emulador aberto' : 'Configurar emulador'}</button>;
 }

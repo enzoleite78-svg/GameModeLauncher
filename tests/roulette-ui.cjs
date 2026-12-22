@@ -61,13 +61,13 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, press, pad, wa
   await press('Escape');
   await wait(250);
   assert.equal(await key(), 'home-wheel');
-  await go('settings');
+  await go('settings-inicio');
   await wait(250);
   await click('home-motion');
   await go('home');
   await wait(2200);
   assert.equal(await idle(), false);
-  await go('settings');
+  await go('settings-inicio');
   await wait(250);
   assert.equal(await js("document.querySelector('[data-nav-key=home-motion]').ariaChecked"), 'false');
   debug.detach();

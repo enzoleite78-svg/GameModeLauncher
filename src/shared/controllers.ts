@@ -25,7 +25,10 @@ export interface ControllerProfile {
   confirm: 'xbox'|'nintendo';
   bindings: number[];
 }
+/** v1.3: nome e tipo escolhidos pelo usuário. Chave: xinput-1…4 ou a identificação do navegador. */
+export interface DeviceChoice { name?: string; family?: Family }
 export interface Controllers {
+  devices?: Record<string, DeviceChoice>;
   games?: Record<string, GameControls>;
   profiles: Partial<Record<Family, ControllerProfile>>;
   shortcuts: Shortcuts;
@@ -74,6 +77,19 @@ export function profileFor(value:Controllers,family:Family) {
 // metade do curso útil além dela (zona 0,15 → 0,55, o limite anterior à v0.7).
 // Usar a zona morta direto faria um toque leve ou o drift mover o foco sozinho.
 export const navThreshold=(profile:{stick:number})=>profile.stick+(1-profile.stick)*.47;
+/** Menus sobre o jogo repetem mais devagar que as grades do launcher: poucas opções, muito perto. */
+export const menuRepeat = { delay: 460, interval: 190 };
+/** Uma direção por vez (a do eixo dominante) e folga para soltar: diagonal e tremor não pulam opções. */
+export function stickDirection(x: number, y: number, limit: number, current?: string): 'up'|'down'|'left'|'right'|undefined {
+  const horizontal = Math.abs(x) > Math.abs(y);
+  const next = horizontal ? (x < 0 ? 'left' : 'right') : (y < 0 ? 'up' : 'down');
+  if (current) {
+    const value = current === 'left' ? -x : current === 'right' ? x : current === 'up' ? -y : y;
+    const other = current === 'left' || current === 'right' ? Math.abs(y) : Math.abs(x);
+    if (value > limit * .65 && (next === current || other < value * 1.5)) return current as typeof next;
+  }
+  return Math.max(Math.abs(x), Math.abs(y)) > limit ? next : undefined;
+}
 type RecordValue = Record<string,unknown>;
 const record = (x:unknown): x is RecordValue => !!x && typeof x==='object' && !Array.isArray(x);
 const range=(x:unknown,lo:number,hi:number) => typeof x==='number' && Number.isFinite(x) && x>=lo && x<=hi;
@@ -84,9 +100,17 @@ export function validProfile(p:unknown):p is ControllerProfile {
     Array.isArray(p.bindings) && p.bindings.length===standard.length &&
     new Set(p.bindings).size===standard.length && standard.every(i=>(p.bindings as unknown[]).includes(i));
 }
+function validDevices(value: unknown) {
+  if (!record(value) || Object.keys(value).length > 32) return false;
+  return Object.entries(value).every(([key, d]) => key.length > 0 && key.length <= 200 && record(d) &&
+    Object.keys(d).every(k => k === 'name' || k === 'family') &&
+    (d.name === undefined || typeof d.name === 'string' && d.name.trim().length > 0 && d.name.length <= 40 && !/[\x00-\x1f\x7f]/.test(d.name)) &&
+    (d.family === undefined || (families as readonly unknown[]).includes(d.family)));
+}
 export function validControllers(c:unknown):c is Controllers {
-  if(!record(c)||Object.keys(c).some(k=>!['profiles','shortcuts','games'].includes(k))||!record(c.profiles)||!record(c.shortcuts))return false;
+  if(!record(c)||Object.keys(c).some(k=>!['profiles','shortcuts','games','devices'].includes(k))||!record(c.profiles)||!record(c.shortcuts))return false;
   const shortcuts=c.shortcuts;
+  if (c.devices !== undefined && !validDevices(c.devices)) return false;
   if (c.games !== undefined) {
     if (!record(c.games) || Object.keys(c.games).length > 2000) return false;
     for (const [id, game] of Object.entries(c.games)) {
@@ -104,6 +128,20 @@ export function validControllers(c:unknown):c is Controllers {
   return Object.entries(c.profiles).every(([key,value])=>(families as readonly string[]).includes(key)&&validProfile(value)) &&
     Object.keys(shortcuts).length===3 && shortcutActions.every(a=>(gestures as readonly unknown[]).includes(shortcuts[a])) &&
     new Set(Object.values(shortcuts)).size===3;
+}
+export const isXInput = (id: string) => /xinput/i.test(id);
+/** Os controles XInput têm todos o mesmo nome no navegador: vale a posição (P1 a P4). */
+export const deviceKey = (id: string, index: number) => isXInput(id) ? 'xinput-' + (index + 1) : id.slice(0, 200);
+export function deviceFamily(config: Controllers, id: string, index: number): Family {
+  return config.devices?.[deviceKey(id, index)]?.family ?? controllerFamily(id);
+}
+/**
+ * Perfil em uso por um controle. Um controle da Nintendo lido por XInput já informa a letra (A é A), então
+ * só os lidos por posição trocam confirmar e voltar. Nos dois casos a letra A seleciona e B volta.
+ */
+export function deviceProfile(config: Controllers, family: Family, xinput: boolean): ControllerProfile {
+  const profile = profileFor(config, family);
+  return family === 'nintendo' && xinput ? { ...profile, confirm: profile.confirm === 'nintendo' ? 'xbox' : 'nintendo' } : profile;
 }
 export function controllerFamily(name:string):Family {
   if (/xbox|xinput|045e/i.test(name)) return 'xbox';
@@ -123,7 +161,8 @@ export function remap(profile:ControllerProfile,action:ButtonAction,button:numbe
   [bindings[from],bindings[to]]=[bindings[to],bindings[from]];
   return {...profile,bindings};
 }
-export function physicalLabel(family:Family,button:number) {
+export function physicalLabel(family:Family,button:number,xinput=false) {
+  if(family==='nintendo'&&xinput)return ['A','B','X','Y','L','R','−','+'][(standard as readonly number[]).indexOf(button)] ?? String(button+1);
   const labels:Record<Family,string[]> = {
     xbox:['A','B','X','Y','LB','RB','⧉','≡'], generic:['A','B','X','Y','LB','RB','⧉','≡'],
     nintendo:['B','A','Y','X','L','R','−','+'], playstation:['✕','○','□','△','L1','R1','⧉','≡'],

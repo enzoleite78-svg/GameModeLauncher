@@ -54,3 +54,10 @@
 .control-direct-actions{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap}
 .control-direct-actions button{width:auto}
 .control-direct-actions p{margin:0}
+
+/* v1.3: nome e tipo do controle escolhido. */
+.control-identity{display:grid;grid-template-columns:1.4fr 1fr auto;gap:.7rem;align-items:center;margin-top:.7rem}
+.control-identity button{display:flex;justify-content:space-between;gap:.8rem}
+.control-identity b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.control-identity p{margin:0}
+@media (orientation:portrait){.control-identity{grid-template-columns:1fr 1fr}.control-identity p{grid-column:1/-1}}

@@ -6,7 +6,7 @@ import { SystemControls,systemGroups,type SystemGroup } from './SystemControls';
 import { defaultShortcuts, gestureNames } from '../../shared/controllers';
 import { quickNames, type QuickAction, type QuickMetrics, type QuickModule } from '../../shared/quickPanel';
 import { defaultSettings, options, type Settings } from '../../shared/settings';
-import { onAction, type Action } from '../lib/input';
+import { onAction, onNativeAction, type Action } from '../lib/input';
 import { activate, focusByKey, move } from '../lib/nav';
 import { updateSettings, useSettings } from '../lib/settings';
 import { catalogReadOnly } from '../lib/store';
@@ -66,10 +66,26 @@ const actions: [QuickAction,string][] = [
   ['shelf','Conquistas'],
 ];
 
+// Abas laterais, como no Steam Deck. Cada módulo do layout do usuário pertence a uma aba.
+const tabs = {
+  inicio: ['Início', ['summary','actions'], 'M4 11.5 12 4.5l8 7M6 10v9.5h12V10'],
+  controles: ['Controles', ['pads','battery'], 'M7.5 7.500h9a5 5 0 0 1 4.800 6.200l-.6 2.500a2.300 2.300 0 0 1-4 .9L15 15H9l-1.700 2.100a2.300 2.300 0 0 1-4-.9l-.6-2.500a5 5 0 0 1 4.800-6.200ZM8 9.800v3M6.500 11.300h3M16 10.300h.01M17.500 12h.01'],
+  desempenho: ['Desempenho', ['system','power'], 'M4 17a8.500 8.500 0 1 1 16 0M12 15l4-5'],
+  tela: ['Tela e áudio', ['display','audio'], 'M3.500 5h17v11.500h-17zM8.500 20h7'],
+  rede: ['Rede', ['wireless','network'], 'M4 10a11.500 11.500 0 0 1 16 0M7 13.200a7.200 7.200 0 0 1 10 0M10 16.300a3 3 0 0 1 4 0M12 19h.01'],
+  sistema: ['Sistema', ['console','storage'], 'M12 3.500v8M7 6.500a7.500 7.500 0 1 0 10 0'],
+} as const;
+export type QuickTab = keyof typeof tabs;
+let lastTab: QuickTab = 'inicio';
+/** Escolhe a aba da próxima abertura do painel. */
+export function quickTab(id: QuickTab) { lastTab = id; }
+
 export function QuickPanel({ external, close, deviceMode }: {
   external?:boolean; close:()=>void; deviceMode?:(action:'mouse'|'keyboard')=>Promise<{error?:string}|undefined>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [tab,setTab] = useState<QuickTab>(lastTab);
+  const body = useRef<HTMLDivElement>(null);
   const [data,setData] = useState<QuickMetrics>();
   const [settings,setSettings] = useState(defaultSettings);
   const [hud,setHud] = useState(false);
@@ -82,9 +98,12 @@ export function QuickPanel({ external, close, deviceMode }: {
   useLayoutEffect(()=>{
     const el=dialog.current!;
     const previous=document.activeElement as HTMLElement|null;
+    // showModal foca o primeiro botão da lateral, e o foco troca de aba: repõe a aba pedida.
+    const wanted=lastTab;
     el.showModal();
-    const focus=()=>{if(!el.contains(document.activeElement))focusByKey('quick-back',false);};
-    focusByKey('quick-back',false);
+    show(wanted);
+    const focus=()=>{if(!el.contains(document.activeElement))focusByKey('quick-tab-'+lastTab,false)||focusByKey('quick-back',false);};
+    focus();
     window.addEventListener('focus',focus);
     return ()=>{
       window.removeEventListener('focus',focus);
@@ -120,15 +139,32 @@ export function QuickPanel({ external, close, deviceMode }: {
     window.addEventListener('quick-close',toggle);
     const act=(a:Action)=>{
       if(document.querySelector('.system-confirm[open]'))return false;
+      const here=(document.activeElement as HTMLElement|null)?.dataset.navKey??'';
       if(a==='back')leave();
+      else if(a==='lb'||a==='rb'){
+        const all=[...dialog.current!.querySelectorAll<HTMLElement>('.quick-rail [data-tab]')].map(e=>e.dataset.tab as QuickTab);
+        const next=all[(all.indexOf(lastTab)+(a==='rb'?1:-1)+all.length)%all.length];
+        show(next);focusByKey('quick-tab-'+next,false);
+      }
+      // Na lateral, A ou direita entra na aba; na aba, esquerda na borda volta para a lateral.
+      else if(here.startsWith('quick-tab-')&&(a==='accept'||a==='right'))enterTab();
       else if(a==='accept')activate();
       else if(a==='up'||a==='down'||a==='left'||a==='right')move(a);
       return true;
     };
     const off=onAction(act);
-    const native=external?window.api.onPauseAction(act):undefined;
+    const native=external?onNativeAction(act):undefined;
     return ()=>{off();native?.();window.removeEventListener('quick-close',toggle);};
   },[external,leaving,close]);
+
+  function show(id:QuickTab){
+    lastTab=id;setTab(id);
+    body.current?.scrollTo(0,0);
+  }
+  function enterTab(){
+    const first=body.current?.querySelector<HTMLElement>('[data-nav]:not([disabled])');
+    if(first?.dataset.navKey)focusByKey(first.dataset.navKey,false);
+  }
 
   async function run(action:QuickAction) {
     if(busy.current||leaving)return;
@@ -144,7 +180,11 @@ export function QuickPanel({ external, close, deviceMode }: {
     } catch { setError('Não foi possível aplicar a ação.'); }
     finally{busy.current=false;}
   }
-  const visible=settings.quickLayout.order.filter(id=>!settings.quickLayout.hidden.includes(id) && (id!=='battery'||data?.battery));
+  const allowed=settings.quickLayout.order.filter(id=>!settings.quickLayout.hidden.includes(id) && (id!=='battery'||data?.battery));
+  const inTab=(id:QuickTab)=>allowed.filter(m=>(tabs[id][1] as readonly QuickModule[]).includes(m));
+  const shown=(Object.keys(tabs) as QuickTab[]).filter(id=>inTab(id).length);
+  const current=shown.includes(tab)?tab:shown[0];
+  const visible=current?inTab(current):[];
   const groups=visible.filter(id=>Object.hasOwn(systemGroups,id)) as SystemGroup[];
   const other=(id:string)=>id==='wireless' ? <section key={id} data-quick-module="wireless">
       <h2>Wi-Fi e Bluetooth</h2><WirelessControls compact external={external}/>
@@ -165,9 +205,20 @@ export function QuickPanel({ external, close, deviceMode }: {
   return <dialog ref={dialog} className="quick-drawer" data-nav-layer data-leaving={leaving}
     data-dim={settings.quickDim} aria-labelledby="quick-title" onCancel={e=>{e.preventDefault();leave();}}
     onClick={e=>{if(e.target===e.currentTarget)leave();}} style={{'--panel-opacity':settings.quickOpacity+'%'} as React.CSSProperties}>
-    <header><h1 id="quick-title">Acesso rápido</h1><button data-nav data-nav-key="quick-back" onClick={leave}>Voltar</button></header>
-    {error && <p className="quick-error" role="alert">{error}</p>}
-    {groups.length ? <SystemControls groups={groups} external={external} layout={visible} other={other}/> : visible.map(other)}
+    <nav className="quick-rail" aria-label="Abas do acesso rápido">
+      {shown.map(id=><button key={id} data-nav data-nav-group="quick-rail" data-nav-key={'quick-tab-'+id} data-tab={id} aria-label={tabs[id][0]} title={tabs[id][0]}
+        aria-current={current===id?'page':undefined} onClick={()=>show(id)}
+        onFocus={()=>{if(document.documentElement.dataset.input!=='mouse')show(id);}}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={tabs[id][2]}/></svg></button>)}
+      <button data-nav data-nav-group="quick-rail" data-nav-key="quick-back" aria-label="Fechar" title="Fechar" onClick={leave}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </nav>
+    <div className="quick-body" ref={body}>
+      <header><h1 id="quick-title">{current?tabs[current][0]:'Acesso rápido'}</h1><time>{clock(new Date())}</time></header>
+      {error && <p className="quick-error" role="alert">{error}</p>}
+      {!current&&<p>Todos os módulos estão ocultos. Reative nas Configurações, em Acesso rápido.</p>}
+      {groups.length ? <SystemControls key={current} groups={groups} external={external} layout={visible} other={other}/> : visible.map(other)}
+    </div>
   </dialog>;
 }
 

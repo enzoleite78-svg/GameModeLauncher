@@ -26,10 +26,19 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   const previous=await key();
   main.focus();quickShortcut();
   await until(shown,'Painel no launcher');
-  assert.equal(await key(),'quick-back');
-  // Os cartões só de leitura também podem ser alcançados com o direcional.
+  assert.equal(await key(),'quick-tab-inicio');
+  // Abas laterais: LB/RB e o direcional trocam, A entra, esquerda volta para a lateral.
+  assert.deepEqual(await sections(),['summary','actions']);
   await pad(13);
+  assert.equal(await key(),'quick-tab-controles');
+  await pad(5);
+  assert.equal(await key(),'quick-tab-desempenho');
+  assert.ok((await sections()).includes('system'));
+  // Os cartões só de leitura também podem ser alcançados com o direcional.
+  await pad(0);
   assert.match(await key(),/^quick-read-/);
+  await pad(14);
+  assert.equal(await key(),'quick-tab-desempenho');
   await pad(1);
   await until(async()=>!await shown(),'Voltar no controle');
   assert.equal(await key(),previous);
@@ -40,9 +49,10 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   const saved=(await catalog()).settings.quickLayout;
   assert.deepEqual(saved.hidden,['network']);
   assert.equal(saved.order[0],'system');
-  await js("window.__debug.go('quick-panel')");
-  await until(async()=>(await sections())[0]==='system','Ordem persistida');
+  await js("window.__debug.go('quick-tab-rede')");
+  await until(async()=>(await sections())[0]==='wireless','Aba Rede');
   assert.ok(!(await sections()).includes('network'));
+  await click('quick-tab-inicio');
   await click('quick-dnd');
   assert.ok((await catalog()).settings.doNotDisturb);
   await click('quick-back'); await until(async()=>!await shown(),'Painel fechado');

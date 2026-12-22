@@ -95,7 +95,8 @@ GameModeLauncher is a controller-friendly Windows launcher for Steam, optional l
 
 ## Créditos e licença
 
-- [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô.
+- [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô e das fontes e regras de título da busca de artes.
+- [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) e [LaunchBox Games Database](https://gamesdb.launchbox-app.com/) — imagens dos jogos retrô, baixadas só em tempo de execução.
 - [Emufii](https://github.com/jojodogm-ctrl/emufii) — inspiração visual para o modo Retrô.
 
 GameModeLauncher é licenciado em [GPL-3.0-or-later](LICENSE). As capturas acima usam bibliotecas fictícias e artes de demonstração.

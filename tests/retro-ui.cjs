@@ -30,7 +30,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key }) => {
     assert.fail('esperando: ' + what);
   };
   await until("window.api.retroState().then(s => s.data.games.length === 2)", 'leitura das ROMs');
-  await js("window.__debug.go('retro')");
+  await js("window.__debug.go('museum')");
   await until("!!document.querySelector('.shelf-focus') && !!document.querySelector('#museum canvas')", 'estante aberta');
   assert.equal(await js("document.documentElement.dataset.shelf"), '');
   assert.equal(await js("document.getElementById('museum').hidden"), false);
@@ -65,7 +65,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key }) => {
   await wait(200);
   assert.equal(await key(), 'shelf');
   for (let i = 0; i < 6 && (await key()) === 'shelf'; i++) { await send('Escape'); await wait(500); }
-  assert.equal(await key(), 'mode-retro', 'B na visão geral sobe para o Header');
+  await wait(200);
+  assert.match(await key(), /^rp-/, 'B na visão geral volta ao seletor');
 
   // Sair do Retrô fecha o Museu e devolve o fundo normal
   await js("window.__debug.go('home')");

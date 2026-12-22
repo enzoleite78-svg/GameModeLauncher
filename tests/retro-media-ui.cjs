@@ -14,7 +14,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, pad, capture 
     assert.fail(explanation);
   }
   await until('window.api.retroState().then(s => s.data.games.length === 1)', 'Leitura inicial');
-  await js("window.__debug.go('retro')");
+  await js("window.__debug.go('museum')");
   await until('window.Museum?.isActive() && !window.Museum.isFilling() && !window.Museum.isWide()', 'Museu inicial');
   await js("window.opens = 0; window.changes = []; const open = Museum.open, refresh = Museum.refreshArt; Museum.open = (...args) => { window.opens++; return open(...args); }; Museum.refreshArt = (ids, fresh) => { window.changes.push(...ids); return refresh(ids, fresh); }; void 0;");
   await pad(0);
@@ -68,7 +68,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, pad, capture 
     await pad(1);
     await new Promise(r => setTimeout(r, 500));
   }
-  await until("!document.querySelector('.retro-recent') && Museum.isActive() && Museum._rows()[0]?.games.length === 2", 'Retorno ao catálogo');
+  await until("!document.querySelector('.retro-recent') && document.querySelectorAll('.rp-item').length === 2", 'Retorno ao catálogo');
   console.log('Mídias retrô OK');
 }, dir => {
   const roms = path.join(dir, 'roms'), artDir = path.join(dir, 'ES');

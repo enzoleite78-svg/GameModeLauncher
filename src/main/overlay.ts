@@ -18,6 +18,8 @@ const unavailable = { error: 'Ação indisponível neste PC.' };
 export class Overlay {
   window?: BrowserWindow;
   hasController = () => false;
+  /** v1.3: congela o jogo enquanto o menu está aberto e o devolve à frente (index.ts). */
+  freezer?: { freeze(game: RunningGame): void; thaw(): void; park(): void; front(game: RunningGame): boolean };
   mode?: 'keyboard' | 'mouse';
   // O alvo é escolhido antes de o menu receber o foco.
   private targetWindow?: ReturnType<typeof previousWindow>;
@@ -31,11 +33,12 @@ export class Overlay {
     private demo = false, private theme = () => "Vidro escuro") {}
 
   quick = false;
+  private quickOnly = false;
   toggle(initial?: 'mouse' | 'quick') {
     if (this.window) { this.dismiss(); return; }
     this.game = this.current();
     this.targetWindow = previousWindow();
-    this.quick = initial === 'quick';
+    this.quick = this.quickOnly = initial === 'quick';
     this.mode = initial === 'mouse' ? initial : undefined;
     this.previous = (this.game || initial === 'quick') && !this.main.isFocused() ? this.targetWindow : undefined;
     const display = this.previous ? screen.getDisplayNearestPoint(screen.screenToDipPoint(
@@ -56,6 +59,9 @@ export class Overlay {
       if (this.window !== win || this.demo) return;
       win.showInactive();
       if (!this.mode) win.focus();
+      // O menu precisa estar visível e com o foco antes de o jogo parar de responder às mensagens.
+      const game = this.game;
+      if (game && !this.mode) setTimeout(() => { if (this.window === win && !this.mode && this.sameGame()) this.freezer?.freeze(game); }, 120);
     });
     void win.loadURL(this.url).catch(() => { if (this.window === win) this.dismiss(); });
   }
@@ -71,6 +77,8 @@ export class Overlay {
   }
 
   private configureMode(mode:'keyboard'|'mouse'){
+    // Digitar e mover o mouse precisam do jogo respondendo.
+    this.freezer?.thaw();
     const win=this.window!;
     const area=screen.getDisplayMatching(win.getBounds()).workArea;
     this.mode=mode;
@@ -92,11 +100,16 @@ export class Overlay {
     this.window = undefined;
     this.pending = undefined;
     this.busy = false;
+    // Ao ir para o launcher o jogo continua parado; ele volta a rodar quando o launcher perde o foco.
+    if (!destination || destination === 'quit') this.freezer?.thaw();
+    else if (this.game) this.freezer?.park();
     win.destroy();
     if (this.demo || destination === 'quit' || this.main.isDestroyed()) return;
     if (!destination && external && this.targetWindow?.restore()) return;
     if (!destination && restoreQuick && this.previous?.restore()) return;
     if (!destination && this.sameGame() && this.previous?.restore()) return;
+    // Menu aberto sobre o launcher com um jogo atrás: Continuar volta ao jogo.
+    if (!destination && !this.quickOnly && this.game && this.sameGame() && this.freezer?.front(this.game)) return;
     if (this.main.isMinimized()) this.main.restore();
     this.main.show();
     this.main.focus();
@@ -125,6 +138,7 @@ export class Overlay {
       if (this.window !== win || !this.sameGame() || !dir || !targets.length)
         return { error: 'Nenhum processo confirmado na pasta deste jogo.' };
       return this.ask(title, targets.map(p => path.basename(p.file)).join(' · '), 'Fechar jogo', async () => {
+        this.freezer?.thaw();
         if (!this.sameGame() || !await closeSteam(dir, targets, () => this.window === win && this.sameGame()))
           return { error: 'Não foi possível fechar todos os processos confirmados.' };
         if (this.window === win) this.dismiss();
@@ -135,6 +149,7 @@ export class Overlay {
     if (!pid) return { error: 'O emulador original já saiu.' };
     return this.ask(title, 'O progresso não salvo pode ser perdido.', 'Fechar jogo', async () => {
       if (!this.sameGame()) return unavailable;
+      this.freezer?.thaw();
       await closeRetro(pid, false);
       // Dá tempo ao emulador para gravar os saves no encerramento normal.
       for (let i = 0; i < 30 && this.window === win && this.sameGame(); i++)

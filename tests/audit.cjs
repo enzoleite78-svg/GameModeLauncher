@@ -109,6 +109,10 @@ async function main(lock = true, capture = false, env = {}) {
     webContents = web;
     constructor(opts) { super(); app.options = opts; }
     loadURL() {}
+    isDestroyed() { return false; }
+    setAlwaysOnTop() {}
+    moveTop() {}
+    minimize() {}
     isMinimized() { return true; }
     restore() { states.push('restore'); }
     show() {}

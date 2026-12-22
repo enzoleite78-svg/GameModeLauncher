@@ -45,7 +45,7 @@ test('repasse sem foco, sem botão herdado, só o direcional repete', () => {
   f.tick(240, false, 4096); f.tick(260);
   assert.deepEqual(f.actions, []);
   f.tick(280, false, 4096); f.tick(900, false, 4096);
-  f.tick(920, false, 2); f.tick(1280, false, 2);
+  f.tick(920, false, 2); f.tick(1280, false, 2); f.tick(1390, false, 2);
   f.open = false; f.tick(1500, false, 8192);
   assert.deepEqual(f.actions, ['accept', 'down', 'down']);
 });
