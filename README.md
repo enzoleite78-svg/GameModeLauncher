@@ -65,6 +65,14 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.5.0
+
+- Todos os saves em uma pasta: em cada emulador, um botão copia os saves, confere a cópia e muda a pasta na configuração dele. Funciona com PCSX2, DuckStation, RetroArch, mGBA, melonDS, Dolphin, Cemu, RPCS3, Azahar/Citra e PPSSPP.
+- Os arquivos originais ficam no lugar, versões substituídas são guardadas e dá para voltar atrás.
+- Atalhos na mesma pasta para o que o emulador não deixa mudar: save states do Dolphin, RPCS3 e Azahar/Citra, e saves do Ryujinx, Xenia, Flycast, Vita3K, xemu, Mesen e Snes9x.
+- O jogo não abre se o disco dessa pasta estiver desconectado.
+- Corrigido: arquivos guardados no OneDrive podiam ser ignorados no backup de saves e nas buscas de jogos, BIOS e emuladores.
+
 ### 1.4.0
 
 - Layout Vitrine e modo claro, escolhidos à parte para o PC e o Retrô. O menu da Vitrine fica em cima ou na lateral.

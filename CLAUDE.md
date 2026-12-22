@@ -107,11 +107,11 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `syncStart` abre o GameModeSync com `--minimizado` junto com o launcher. A sincronização é toda dele.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
-## Em andamento (v1.5)
+## Estado atual (v1.5 — validação física pendente)
 
 Pasta única de saves pronta e testada com arquivos fictícios e com cópias de saves reais. Falta abrir cada emulador real depois da mudança e conferir o save dentro do jogo. A regra do Ryujinx (`bis/user/save`) não foi conferida no código oficial, que não estava acessível.
 
-## Estado atual (v1.4 — publicada, validação física pendente)
+## Estado anterior (v1.4 — publicada, validação física pendente)
 
 Avatares, ícone novo, layouts e temas por modo, jogos não instalados, revistas e guias no Museu e montagem da caixa. Lista em PLAN.md.
 
