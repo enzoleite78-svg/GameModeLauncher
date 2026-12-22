@@ -65,6 +65,27 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.4.0
+
+- Layout Vitrine e modo claro, escolhidos à parte para o PC e o Retrô. O menu da Vitrine fica em cima ou na lateral.
+- Caixas em 3D no Retrô, com o formato de cada console. O analógico direito, ou arrastar com o mouse, gira a caixa.
+- "Montar a caixa": frente, verso, lombada, disco ou cartucho e livrinho de cada jogo.
+- Revistas, guias e manuais de acesso público do Internet Archive, baixados a pedido e lidos no launcher.
+- "Continuar" abre o último save state no PCSX2, DuckStation, Dolphin, PPSSPP e mGBA.
+- Ports e recomps podem aparecer na estante do console de origem.
+- 50 ícones de avatar, criador de avatar e ícone novo do launcher.
+- Jogos da conta Steam ainda não instalados na Biblioteca, com botão Instalar (exige a chave da Steam).
+- Opção de abrir o GameModeSync minimizado junto com o launcher.
+
+### 1.3.0 (incluída na 1.4.0)
+
+- Perfis separados por pessoa, cada um com seus amigos, conquistas e configurações.
+- Configurações divididas por categoria e acesso rápido em abas.
+- O launcher cobre a abertura da Steam, traz o jogo para a frente e o suspende enquanto o menu do botão Home está aberto.
+- Nova tela inicial do Retrô e busca automática de capas, discos e cartuchos.
+- Parear e remover dispositivos Bluetooth sem sair do launcher.
+- Filtro de conquistas por DLC, música de fundo no modo PC e teclado virtual no Discord.
+
 ### 1.2.0
 
 - Aba do Discord dentro do launcher, com chamadas de voz. Durante a chamada, o aviso "Em chamada" fica no topo.
@@ -95,7 +116,7 @@ GameModeLauncher is a controller-friendly Windows launcher for Steam, optional l
 
 ## Créditos e licença
 
-- [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô, das fontes e regras de título da busca de artes e da busca de revistas, guias e manuais. A tela "Montar a caixa" é inspirada no Art Studio dele.
+- [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô, das medidas das caixas em 3D, das fontes e regras de título da busca de artes e da busca de revistas, guias e manuais. A tela "Montar a caixa" é inspirada no Art Studio dele.
 - [Internet Archive](https://archive.org) — revistas, guias e manuais de acesso público, baixados só quando a pessoa pede.
 - [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) e [LaunchBox Games Database](https://gamesdb.launchbox-app.com/) — imagens dos jogos retrô, baixadas só em tempo de execução.
 - [Emufii](https://github.com/jojodogm-ctrl/emufii) — inspiração visual para o modo Retrô.

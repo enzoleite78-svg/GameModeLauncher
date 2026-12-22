@@ -1,6 +1,6 @@
 {
   "name": "launcher",
-  "version": "1.2.0",
+  "version": "1.4.0",
   "repository": "https://github.com/enzoleite78-svg/GameModeLauncher",
   "build": {
     "productName": "GameModeLauncher"
