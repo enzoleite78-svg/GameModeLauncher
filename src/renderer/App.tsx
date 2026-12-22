@@ -462,7 +462,8 @@ export function App() {
             setMode(st.current.mode === 'pc' ? 'retro' : 'pc');
             return true;
         }
-      }),
+        // Só um painel aberto passa à frente dos atalhos da tela que está embaixo.
+      }, !panel),
     [goBack, cycle, setMode, panel, controlTab, systemPage, wirelessPage, storagePage, maintenancePage],
   );
 

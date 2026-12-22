@@ -335,7 +335,8 @@ export class Reading {
         const key = entry.item + '/' + (entry.scan?.stem ?? '');
         let cover = this.covers.get(key);
         if (!cover) {
-          cover = this.get(this.pageUrl(entry.item, entry.scan?.stem ?? '', 0, 400), 4e6);
+          // Sem arquivo escolhido, a miniatura do próprio item existe até quando não há páginas soltas.
+          cover = this.get(entry.scan?.stem ? this.pageUrl(entry.item, entry.scan.stem, 0, 400) : `https://archive.org/services/img/${entry.item}`, 4e6);
           this.covers.set(key, cover);
           cover.catch(() => this.covers.delete(key));
           if (this.covers.size > 120) this.covers.delete(this.covers.keys().next().value!);

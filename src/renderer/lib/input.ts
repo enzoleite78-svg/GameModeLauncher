@@ -28,9 +28,10 @@ let padFamily: Exclude<Device, 'keyboard' | 'mouse'> = 'xbox';
 let padXInput = true;
 const overlay = () => location.hash === '#overlay';
 
-/** Registra um tratador. O mais recente tem prioridade; retornar true consome. */
-export function onAction(h: Handler) {
-  handlers.unshift(h);
+/** Registra um tratador. O mais recente tem prioridade; retornar true consome.
+ * `last` deixa o tratador geral depois das telas, mesmo quando ele é registrado de novo. */
+export function onAction(h: Handler, last = false) {
+  if (last) handlers.push(h); else handlers.unshift(h);
   return () => {
     const i = handlers.indexOf(h);
     if (i >= 0) handlers.splice(i, 1);

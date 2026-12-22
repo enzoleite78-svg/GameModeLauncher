@@ -18,6 +18,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture,
   await wait(600);
   assert.match(await key(), /^rp-(steam|epic|gog):/);
   await shot('pc-light');
+  // Fechar as Configurações não põe os atalhos gerais na frente dos filtros.
+  await pad(5); await wait(300);
+  assert.ok(await js("!!document.querySelector('.home-showcase')"), 'RB troca o filtro sem sair do Início');
+  await pad(4); await wait(300);
   // Direita anda na fileira; esquerda na primeira caixa entra na barra; cima e baixo percorrem a barra.
   const first = await key();
   await pad(15); assert.notEqual(await key(), first);

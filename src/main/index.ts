@@ -1016,7 +1016,8 @@ async function start() {
     catalog, playing: () => !!session || !!externalRunning || !!runningRetro?.runningId,
     changed: () => win?.webContents.send('retro:changed'), trash: dir => shell.trashItem(dir),
     fetch: async (url, init) => {
-      if (!isolated) return net.fetch(url, init);
+      // O net.fetch do Electron cancela redirecionamentos manuais, e a leitura confere cada um deles.
+      if (!isolated) return fetch(url, init);
       const sample = process.env.READING_FIXTURE;
       if (!sample) throw new Error('Rede desligada nos testes.');
       const fixture = JSON.parse(await fs.readFile(sample, 'utf8')) as { search: unknown; metadata: Record<string, unknown>; page: string };
