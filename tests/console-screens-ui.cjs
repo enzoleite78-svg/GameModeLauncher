@@ -8,6 +8,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, press, wa
   const until = async (code, label) => { for (let i = 0; i < 80; i++) { if (typeof code === 'function' ? await code() : await js(code)) return; await wait(100); } assert.fail(label); };
   await until("window.api.retroState().then(s => s.data.games.length === 2)", 'ROMs');
   const games = await js("window.api.retroState().then(s => s.data.games.map(g => [g.system, g.id]))");
+  await js("window.api.screenList().then(l => window.api.chooseSecond(l.find(s => !s.primary).id)).then(() => 0)");
   const end = async () => { child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0); child = undefined; await wait(500); };
   const fits = s => js(`[...document.querySelectorAll('${s}')].every(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; })`);
   for (const [system, id] of games) {

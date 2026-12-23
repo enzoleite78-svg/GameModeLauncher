@@ -7,6 +7,9 @@ interface Data {
   screens: Record<string, ScreenChoice>;
   /** Monitor da segunda tela. */
   second: string | null;
+  /** A escolhida é virtual: vale qualquer outra virtual, porque o caminho muda quando o programa a recria. */
+  secondVirtual: boolean;
+  secondLight: boolean;
   /** "g7pro|*" ou "g7pro|<jogo>" → botão extra → função. */
   extras: Record<string, Record<string, PadTarget>>;
 }
@@ -19,7 +22,7 @@ export class GameOptions {
     const v = readJson<Partial<Data>>(file) ?? {};
     this.data = {
       hdr: only(v.hdr, x => x === 'on' || x === 'off'), screens: only(v.screens, x => x === 'one' || x === 'two'),
-      second: typeof v.second === 'string' ? v.second : null,
+      second: typeof v.second === 'string' ? v.second : null, secondVirtual: v.secondVirtual === true, secondLight: v.secondLight !== false,
       extras: only(v.extras, x => isMap(x) && Object.values(x).every(t => t === '' || (padTargets as readonly unknown[]).includes(t))),
     };
   }
@@ -34,7 +37,10 @@ export class GameOptions {
   screens(id: string): ScreenChoice | null { return this.data.screens[id] ?? null; }
   setScreens(id: string, v: ScreenChoice | null) { this.save(d => { if (v) d.screens[id] = v; else delete d.screens[id]; }); }
   get second() { return this.data.second; }
-  setSecond(v: string | null) { this.save(d => { d.second = v; }); }
+  get secondVirtual() { return this.data.secondVirtual; }
+  setSecond(v: string | null, virtual = false) { this.save(d => { d.second = v; d.secondVirtual = virtual; }); }
+  get secondLight() { return this.data.secondLight; }
+  setSecondLight(on: boolean) { this.save(d => { d.secondLight = on; }); }
   get hasExtras() { return Object.keys(this.data.extras).length > 0; }
   /** Botões extras: uma configuração só por controle, igual em todos os consoles. */
   extra(pad: string, button: string): PadTarget | undefined { return this.data.extras[pad]?.[button]; }

@@ -1,6 +1,6 @@
 // Preparo em volta do jogo (v1.8): HDR, uma ou duas telas, Modo Jogo e botões extras do controle.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ExtraButton, ExtraPad, ExtrasState, HdrChoice, ModeOption, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenItem, ScreenKind } from '../../shared/gameplay';
+import type { ExtraButton, ExtraPad, ExtrasState, HdrChoice, ModeOption, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk } from '../../shared/gameplay';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { useSettings } from '../lib/settings';
@@ -15,7 +15,7 @@ type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
 const failed = (err: unknown) => ipcMessage(err, 'Não foi possível concluir.');
 
 /** Só aparece com o GameModeOn aberto: os dois fariam a mesma coisa. */
-function ModeOnNote({ what }: { what: string }) {
+export function ModeOnNote({ what }: { what: string }) {
   const [open, setOpen] = useState(false);
   useEffect(() => { void window.api.modeOnOpen().then(setOpen).catch(() => {}); }, []);
   return open ? <p className="play-note" role="note">O GameModeOn está aberto. Se {what} também estiver ligado nele, desligue lá em Geral → Opções de instalação, para os dois não brigarem.</p> : null;
@@ -23,34 +23,14 @@ function ModeOnNote({ what }: { what: string }) {
 
 // ---------- Configurações ----------
 export function BeforeGameSettings({ toast }: { toast: Toast }) {
-  const { autoHdr, twoScreens } = useSettings();
-  const [list, setList] = useState<ScreenItem[]>([]);
-  useEffect(() => { void window.api.screenList().then(setList).catch(() => {}); }, []);
-  const [walls, setWalls] = useState<Record<ScreenKind, string>>();
-  useEffect(() => { void window.api.screenWalls().then(setWalls).catch(() => {}); }, []);
-  const others = list.filter(s => !s.primary), at = others.findIndex(s => s.chosen);
+  const { autoHdr } = useSettings();
   return <>
     <Toggle k="autoHdr" label="Ligar o HDR ao abrir um jogo" hint="Desliga de novo quando o jogo fecha. Cada jogo pode ter a própria escolha." toast={toast} />
     {autoHdr && <ModeOnNote what="o HDR automático" />}
-    <Toggle k="twoScreens" label="Escolher uma ou duas telas no Wii U e no 3DS" hint="Pergunta antes de abrir, quando há outro monitor ligado. Vale para Cemu, Azahar, Lime3DS e Citra." toast={toast} />
-    {twoScreens && <ModeOnNote what="a Segunda Tela" />}
-    {twoScreens && others.length > 0 && <button {...nav('set-second-screen')} className="setup-line cycle" onClick={() => void window.api.chooseSecond(others[(at + 1) % others.length].id).then(setList).catch(err => toast(failed(err), 'warn'))}>
-      <div className="row-text">Monitor da segunda tela{at >= 0 && !others[at].active && <small>Está desligado agora.</small>}</div> <span>‹ {others[at]?.name ?? 'Escolher'} ›</span></button>}
-    {twoScreens && !window.api.safeMode && (['wiiu', '3ds'] as const).map(kind => <Wall key={kind} kind={kind} url={walls?.[kind]} change={setWalls} toast={toast} />)}
   </>;
 }
 
-/** Imagem de fundo da escolha de telas e do Menu HOME. */
-function Wall({ kind, url, change, toast }: { kind: ScreenKind; url?: string; change: (w: Record<ScreenKind, string>) => void; toast: Toast }) {
-  const name = kind === 'wiiu' ? 'Wii U' : '3DS';
-  const run = (work: Promise<Record<ScreenKind, string>>) => void work.then(change).catch(err => toast(failed(err), 'warn'));
-  return <>
-    <button {...nav('set-wall-' + kind)} className="setup-line cycle" onClick={() => run(window.api.chooseWall(kind))}>
-      <div className="row-text">Fundo das telas do {name}<small>Aparece na escolha de telas e no Menu HOME.</small></div> <span>{url ? 'Sua imagem' : 'Padrão'} ›</span></button>
-    {url && <button {...nav('set-wall-clear-' + kind)} className="setup-line" onClick={() => run(window.api.clearWall(kind))}>Voltar ao fundo padrão do {name}</button>}
-  </>;
-}
-
+// ---------- Página do jogo ----------
 const hdrText: Record<HdrChoice, string> = { follow: 'Seguir a opção geral', on: 'Sempre', off: 'Nunca' };
 const screenText = { ask: 'Perguntar ao abrir', one: 'Uma tela', two: 'Duas telas' };
 const following = <T extends string>(list: readonly T[], now: T) => list[(list.indexOf(now) + 1) % list.length];
@@ -67,8 +47,8 @@ export function PlayOptionsPanel({ id }: { id: string }) {
       <button {...nav('play-hdr')} onClick={() => void set('hdr', following(['follow', 'on', 'off'] as const, now.hdr))}>
         <span>HDR</span><strong>{hdrText[now.hdr]}{now.hdr === 'follow' ? now.autoHdr ? ' (ligado)' : ' (desligado)' : ''} ›</strong></button>
       {now.screens && <button {...nav('play-screens')} onClick={() => void set('screens', following(['ask', 'one', 'two'] as const, now.screens!.choice))}>
-        <span>{now.screens.kind === 'wiiu' ? 'Tela do GamePad' : 'Telas do 3DS'}</span><strong>{screenText[now.screens.choice]} ›</strong></button>}
-      {now.screens && !now.screens.enabled && <p>A escolha de telas está desligada em Configurações → Controles e jogo.</p>}
+        <span>{{ wiiu: 'Tela do GamePad', '3ds': 'Telas do 3DS', ds: 'Telas do DS' }[now.screens.kind]}</span><strong>{screenText[now.screens.choice]} ›</strong></button>}
+      {now.screens && !now.screens.enabled && <p>A escolha de telas está desligada em Configurações → Segunda tela.</p>}
     </div>
     {error && <p role="alert">{error}</p>}
   </section>;

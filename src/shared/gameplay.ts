@@ -2,15 +2,18 @@
 export type HdrChoice = 'follow' | 'on' | 'off';
 export type ScreenChoice = 'one' | 'two';
 /** Emuladores de consoles com duas telas. */
-export type ScreenKind = 'wiiu' | '3ds';
+export type ScreenKind = 'wiiu' | '3ds' | 'ds';
 export interface PlayOptions {
   hdr: HdrChoice;
   autoHdr: boolean;
-  /** Só nos jogos de Wii U e 3DS. */
+  /** Só nos jogos de Wii U, 3DS e DS. */
   screens: { kind: ScreenKind; choice: 'ask' | ScreenChoice; enabled: boolean } | null;
 }
-export interface ScreenItem { id: string; name: string; active: boolean; primary: boolean; chosen: boolean }
-export interface ScreenAsk { token: string; game: string; kind: ScreenKind; screens: ScreenItem[]; notice: string; /** Imagem escolhida pela pessoa; vazio = fundo desenhado. */ background: string }
+export interface ScreenItem { id: string; name: string; active: boolean; primary: boolean; chosen: boolean; /** Criada por um programa, sem monitor de verdade. */ virtual: boolean }
+/** O que dá para saber do Sunshine sem senha. `program` vazio = não instalado; `code` = o nome da tela escolhida para ele. */
+export interface StreamState { program: string; open: boolean; screen: string; code: string; connected: boolean }
+export interface SecondScreenState { screens: ScreenItem[]; /** Acender durante o jogo se estiver apagada. */ light: boolean; stream: StreamState }
+export interface ScreenAsk { /** Pode acender sozinha ao abrir o jogo. */ light: boolean; token: string; game: string; kind: ScreenKind; screens: ScreenItem[]; notice: string; /** Imagem escolhida pela pessoa; vazio = fundo desenhado. */ background: string }
 /** 'same' = abrir como o emulador está, sem mudar nada. */
 export interface ScreenReply { choice: ScreenChoice | 'same'; remember: boolean }
 

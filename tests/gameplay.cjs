@@ -1,8 +1,8 @@
 // HDR automático, duas telas, Modo Jogo e botões extras, com telas, programas e controle de mentira.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { load, world } = require('./cloud-kit.cjs');
-const { AutoHdr, DualScreens, isSecond, screenKind, PlayMode, modeToken, GameOptions, ExtraButtons, fakePads, hidChannel, ultimate2, g7pro, mayClose, sameProgram } =
-  load(['autoHdr', 'dualScreens', 'playMode', 'gameOptions', 'extraButtons', 'extraPads', 'programs']);
+const { AutoHdr, DualScreens, isSecond, screenKind, PlayMode, modeToken, GameOptions, ExtraButtons, fakePads, hidChannel, ultimate2, g7pro, mayClose, sameProgram, SecondScreen, parseStream, isVirtual } =
+  load(['secondScreen', 'native/screens', 'autoHdr', 'dualScreens', 'playMode', 'gameOptions', 'extraButtons', 'extraPads', 'programs']);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 test('HDR: liga só o que falta, anota antes, espera 10 s e devolve depois de uma queda', () => {
@@ -92,6 +92,48 @@ test('Azahar: janelas separadas, qualquer controle, volta igual e respeita o que
     assert.match(w.read(file), /^layout_option=2$/m); assert.match(w.read(file), /cemuhookudp,x:1/); await d.restore();
     assert.match(w.read(file), /^layout_option=4$/m);
   } finally { w.end(); }
+});
+
+const TOML = '[Instance0]\r\nSaveFilePath = "D:/s"\r\n\r\n[Instance0.Window1]\r\nEnabled = false\r\n\r\n[Instance0.Keyboard]\r\nHK_FullscreenToggle = -1\r\nA = 65\r\n\r\n[Instance0.Window0]\r\nEnabled = true\r\nScreenSizing = 1\r\n';
+test('melonDS: abre a janela da tela de baixo e devolve só as nossas linhas', async () => {
+  const w = world(), file = 'melon/portable/melonDS.toml';
+  try {
+    const emu = { id: 'm', preset: 'melonds', name: 'melonDS', exe: w.at('melon/melonDS.exe') }, d = new DualScreens(w.at('telas'), w.at('Roaming'), () => false, w.at('Local'));
+    assert.equal(screenKind(emu), 'ds');
+    await assert.rejects(d.apply(emu, 'ds', 'two', 0, null), /1\.0 ou mais nova/);
+    w.put(file, TOML); await d.apply(emu, 'ds', 'two', 0, null);
+    const now = w.read(file);
+    assert.match(now, /\[Instance0\.Window1\]\r\nEnabled = true\r\nScreenSizing = 5\r\n/); assert.match(now, /\[Instance0\.Window0\]\r\nEnabled = true\r\nScreenSizing = 4\r\n/); assert.match(now, /HK_FullscreenToggle = 16777287/);
+    assert.equal(now.match(/^Enabled = /gm).length, 2, 'linha repetida faz o melonDS perder a configuração');
+    w.put(file, now.replace('D:/s', 'E:/t').replace('A = 65', 'A = 66')); await d.restore(); assert.equal(w.read(file), TOML.replace('D:/s', 'E:/t').replace('A = 65', 'A = 66'));
+    w.put(file, TOML); await d.apply(emu, 'ds', 'two', 0, null); w.put(file, w.read(file).replace('ScreenSizing = 4', 'ScreenSizing = 2')); await d.restore(); assert.match(w.read(file), /ScreenSizing = 2/, 'mudado no jogo fica');
+    w.put(file, TOML); await d.apply(emu, 'ds', 'one', 0, null); assert.equal(w.read(file), TOML); assert.equal(d.pending, null);
+    assert.ok(isSecond('ds', '[w2] [60/60] melonDS 1.1')); assert.ok(isSecond('ds', '[p1:w2] melonDS')); assert.ok(!isSecond('ds', '[w1] [60/60] melonDS 1.1'));
+  } finally { w.end(); }
+});
+test('Segunda tela: acende só durante o jogo, sobrevive a uma queda e respeita o que mudou', async () => {
+  const w = world(), file = w.at('segunda.json'), rect = { x: 1, y: 0, width: 10, height: 10 };
+  try {
+    let running = false, log = [];
+    const list = [{ path: 'tv', name: 'TV', active: true }, { path: 'pc', name: 'PC', active: false }, { path: 'x', name: 'X', active: false }].map(s => ({ ...s, primary: s.path === 'tv', hdr: null, rect }));
+    const on = l => { log.push(l.join()); for (const s of list) s.active = l.includes(s.path); return true; };
+    const io = { screens: () => list, photograph: () => ({ active: list.filter(s => s.active).map(s => s.path) }), light: async l => { assert.ok(l.length < 2 || fs.existsSync(file) || !log.length, 'anotado antes'); return on(l); }, restore: async s => on(s.active), running: () => running };
+    let s = new SecondScreen(file, io);
+    assert.deepEqual(await s.light('pc', 'e'), rect); assert.deepEqual(log, ['tv,pc']); assert.ok(s.pending);
+    running = true; await s.restore(); assert.ok(s.pending, 'espera o emulador fechar'); running = false;
+    s = new SecondScreen(file, io); await s.restore(); assert.deepEqual(log, ['tv,pc', 'tv']); assert.ok(!s.pending);
+    await s.light('pc', 'e'); list[2].active = true; await s.restore(); assert.equal(log.at(-1), 'tv,x', 'a que a pessoa ligou fica');
+    list[1].active = true; log = []; await s.light('pc', 'e'); await s.restore(); assert.deepEqual(log, [], 'já acesa: não mexe');
+    await s.light('pc', 'e'); list[1].active = false; io.light = async () => false; await assert.rejects(s.light('pc', 'e'), /Não consegui acender PC/); assert.ok(!s.pending);
+    await assert.rejects(s.light('sumiu', 'e'), /não está mais ligada/);
+  } finally { w.end(); }
+});
+test('Sunshine: qual tela transmite, o código da escolhida e quem está conectado', () => {
+  const item = (id, name) => '"device_id": "' + id + '",\n "display_name": "",\n "edid": { "serial_number": 1 },\n "friendly_name": "' + name + '",\n';
+  const log = item('{A-1}', 'TV') + item('{B-2}', 'VG27') + 'CLIENT CONNECTED\nCLIENT DISCONNECTED\nCLIENT CONNECTED';
+  assert.deepEqual(parseStream('x = 1\noutput_name = {b-2}\n', log, 'TV'), { screen: 'VG27', code: '{A-1}', connected: true });
+  assert.deepEqual(parseStream('', log + item('{C-3}', 'TV') + 'CLIENT DISCONNECTED', 'TV'), { screen: '', code: '', connected: false }, 'dois com o mesmo nome: sem código');
+  assert.ok(isVirtual(17, 'x', '')); assert.ok(isVirtual(5, 'VDD by MTT', '')); assert.ok(!isVirtual(5, 'VG27AQ5A', '\\\\?\\display#aus2718#1'));
 });
 
 function pc(w, over = {}) {

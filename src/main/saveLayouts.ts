@@ -219,9 +219,12 @@ const retroarch: Finder = async (emu, pc) => {
 };
 
 // Os saves do melonDS ficam ao lado da ROM enquanto a opção está vazia.
+export async function melonRoot(exe: string, local: string) {
+  const app = path.dirname(exe), portable = path.join(app, 'portable');
+  return await isDir(portable) ? portable : await exists(path.join(app, 'melonDS.toml')) ? app : path.join(local, 'melonDS');
+}
 const melonds: Finder = async (emu, pc) => {
-  const app = path.dirname(emu.exe), portable = path.join(app, 'portable');
-  const root = await isDir(portable) ? portable : await exists(path.join(app, 'melonDS.toml')) ? app : path.join(pc.local, 'melonDS');
+  const app = path.dirname(emu.exe), root = await melonRoot(emu.exe, pc.local);
   const config = path.join(root, 'melonDS.toml'), text = await required(config);
   const at = (key: string) => { const raw = unquote(readEntry(text, 'ini', 'Instance0', key) ?? ''); return raw ? path.resolve(app, raw) : null; };
   return { folder: 'melonDS', config, format: 'ini', create: false, notes: [],

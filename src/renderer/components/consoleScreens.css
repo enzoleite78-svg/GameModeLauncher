@@ -91,3 +91,6 @@ p.cs-pill { margin: 0; padding: 0 calc(30 * var(--u)) !important; cursor: defaul
 .cs-bar { width: calc(700 * var(--u)); height: calc(14 * var(--u)); margin-top: calc(30 * var(--u)); border-radius: 9em; background: #dce6eb; overflow: hidden; }
 .cs-bar u { display: block; height: 100%; border-radius: 9em; background: var(--tone); transform-origin: left; animation: cs-drain 8s linear forwards; }
 @keyframes cs-drain { to { transform: scaleX(0); } }
+
+.cs-note-actions { display: flex; gap: calc(24 * var(--u)); margin-top: calc(40 * var(--u)); }
+.cs-note-actions button { height: calc(76 * var(--u)); padding: 0 calc(38 * var(--u)); border-radius: calc(38 * var(--u)); border: 0; background: var(--tone); color: #fff; font-size: calc(29 * var(--u)); font-weight: 600; }

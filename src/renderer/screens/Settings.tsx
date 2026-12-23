@@ -8,6 +8,7 @@ import { AvatarPicker } from '../components/AvatarPicker';
 import { LookSettings } from '../components/LookSettings';
 import { CloudSettings } from '../components/CloudSaves';
 import { BeforeGameSettings, PlayModeSettings } from '../components/Gameplay';
+import { SecondScreenSettings, showSecondScreen } from '../components/SecondScreen';
 import { BackupControls, ModSettings } from '../components/BackupControls';
 import { nav } from '../components/Modal';
 import { MusicSettings } from '../components/MusicSettings';
@@ -38,6 +39,7 @@ const categories = {
   rapido: ['Acesso rápido', 'O painel lateral aberto pelo controle', 'M4 5h16v14H4zM14.500 5v14M17 8.500h.5M17 12h.5'],
   rede: ['Wi-Fi e Bluetooth', 'Redes e aparelhos sem sair do launcher', 'M4 10a11.500 11.500 0 0 1 16 0M7 13.200a7.200 7.200 0 0 1 10 0M10 16.300a3 3 0 0 1 4 0M12 19h.01'],
   retro: ['Modo Retrô', 'Consoles, emuladores e sons', 'M5 4h14v16H5zM8.500 4v6h7V4M8.500 16h7'],
+  segundatela: ['Segunda tela', 'Wii U, 3DS e DS em dois monitores ou com o Moonlight', 'M3 4.500h12v8.500H3zM6.500 16h5M9 13v3M14 16h7v4.500h-7z'],
   sistema: ['Sistema', 'Windows, armazenamento e atualizações', 'M12 15.200a3.200 3.200 0 1 0 0-6.400 3.200 3.200 0 0 0 0 6.400ZM12 3.500v2.300M12 18.200v2.300M3.500 12h2.300M18.200 12h2.300M6 6l1.600 1.600M16.400 16.400 18 18M18 6l-1.600 1.600M7.600 16.400 6 18'],
   backup: ['Backup e aplicativos', 'Cópia do launcher e integrações', 'M12 4v11M8 11l4 4 4-4M4.500 16v3.500h15V16'],
 } as const;
@@ -245,8 +247,10 @@ export function SettingsScreen(p: SettingsProps) {
     rede: () => <Group note="Conectar, esquecer redes e parear aparelhos."><Go k="set-wireless" label="Wi-Fi e Bluetooth" open={() => window.dispatchEvent(new Event('show-wireless'))} /></Group>,
     retro: () => <Group>
       <button {...nav('set-retro')} className="setup-line" onClick={p.retroSetup}>Consoles, Emuladores e Jogos <span>›</span></button>
+      <Go k="set-second-screen" label="Segunda tela" info="Wii U, 3DS e DS" open={showSecondScreen} />
       <Toggle k="consoleSound" label="Som ao entrar em cada console" toast={toast} />
     </Group>,
+    segundatela: () => <SecondScreenSettings toast={toast} />,
     sistema: () => <>
       <Group title="Este computador">
         <Go k="set-system" label="Sistema" info="Tela, energia, áudio e início" open={() => window.dispatchEvent(new Event('show-system'))} />

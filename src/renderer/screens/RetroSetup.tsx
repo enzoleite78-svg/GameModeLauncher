@@ -13,6 +13,7 @@ import type { DetectCandidate, RetroState, ModelInfo, ModelOptions, ModelPart, P
 import { RetroAchievementSettings } from '../components/RetroAchievements';
 import { RetroSaveOptions } from '../components/RetroSaves';
 import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime';
+import { showSecondScreen } from '../components/SecondScreen';
 import { ArtEngine } from '../components/ArtFinder';
 import { SaveHomeAllModal, SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
 import type { SaveHomeState } from '../../shared/saveHome';
@@ -103,6 +104,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
           <button {...nav('rs-tab-emus')} className={view === 'emulators' ? 'active' : ''} onClick={() => setView('emulators')}>
             Emuladores <small>{emus.length}</small></button>
           <button {...nav('rs-tab-sources')} className={view === 'sources' ? 'active' : ''} onClick={() => setView('sources')}>Fontes de artes e dados</button>
+          <button {...nav('rs-second-screen')} onClick={showSecondScreen}>Segunda tela</button>
           <button {...nav('rs-detect')} disabled={catalogReadOnly || busy} onClick={detect}>Detectar emuladores numa pasta</button>
           <button {...nav('rs-scan-all')} disabled={catalogReadOnly || busy} onClick={() => call(() => window.api.retroScan(null), 'Leitura concluída.')}>
             {busy ? 'Lendo…' : 'Escanear tudo'}</button>

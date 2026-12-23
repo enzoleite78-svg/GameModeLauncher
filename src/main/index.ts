@@ -12,14 +12,15 @@ import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessi
 import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
 import { pauseSkin } from '../shared/pause';
-import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply } from '../shared/gameplay';
+import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from '../shared/gameplay';
 import { AutoHdr } from './autoHdr';
-import { DualScreens, isSecond, screenKind } from './dualScreens';
+import { DualScreens, isSecond, MELON_DROP, MELON_KEY, screenKind } from './dualScreens';
+import { SecondScreen, streamState } from './secondScreen';
 import { ExtraButtons, fakePads, hidChannel } from './extraButtons';
 import { GameOptions } from './gameOptions';
 import { PlayMode, modeToken } from './playMode';
 import { closeProgram, isOpen, openProgram, openPrograms, sameProgram } from './programs';
-import { lightOnly, photograph, restoreScreens, screens as listScreens, setScreenHdr, type Rect, type Screen } from './native/screens';
+import { lightOnly, photograph, restoreScreens, screens as listScreens, setScreenHdr, type Rect, type Screen, type ScreenShot } from './native/screens';
 import { displayList, prepareDisplay } from './native/display';
 import { listPowerPlans, changePowerPlan } from './powerPlans';
 import { StorageService } from './storage';
@@ -31,7 +32,7 @@ import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoo
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames, storeOf } from '../shared/stores';
-import { fillScreen, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
+import { fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
 import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
 import { GameFreeze, freezable } from './gameFreeze';
@@ -1605,6 +1606,7 @@ async function start() {
     { path: 'tela-pc', name: 'Monitor do PC', active: true, primary: false, hdr: null, rect: { x: 1920, y: 0, width: 1920, height: 1080 } }];
   const fakePrograms = [{ exe: 'C:\\Apps\\Navegador.exe', name: 'Navegador', window: true }, { exe: 'C:\\Apps\\Conversa.exe', name: 'Conversa', window: true }];
   const fakeClosed = new Set<string>();
+  if (process.env.SECOND_FIXTURE) fakeScreens.push({ path: 'tela-virtual', name: 'VDD by MTT', active: false, primary: false, hdr: null, rect: { x: 3840, y: 0, width: 1280, height: 800 }, virtual: true });
   const screensNow = () => pretend ? fakeScreens : listScreens();
   const hdrNow = (at: string, on: boolean) => {
     if (!pretend) return setScreenHdr(at, on);
@@ -1623,24 +1625,30 @@ async function start() {
   };
   const notice = (text: string) => win?.webContents.send('gameplay:notice', text);
   const exeOpen = (exe: string) => processFiles(f => f.toLowerCase() === exe.toLowerCase()).length > 0;
-  const dualScreens = new DualScreens(pcData('telas'), saveHomeMachine.roaming, exeOpen);
+  const dualScreens = new DualScreens(pcData('telas'), saveHomeMachine.roaming, exeOpen, saveHomeMachine.local);
+  const lightScreens = async (list: string[], primary?: string) => { if (!pretend) return lightOnly(list, primary); for (const s of fakeScreens) s.active = list.includes(s.path); return true; };
+  const shootScreens = () => pretend ? { paths: '', modes: '', targets: [], active: fakeScreens.filter(s => s.active).map(s => s.path), primary: 'tela-tv' } : photograph();
+  const backScreens = async (shot: ScreenShot) => { if (!pretend) return restoreScreens(shot); for (const s of fakeScreens) s.active = shot.active.includes(s.path); return true; };
+  const litScreen = new SecondScreen(pcData('segunda-tela.json'), { screens: screensNow, photograph: shootScreens, light: list => lightScreens(list, screensNow().find(s => s.primary)?.path), restore: backScreens, running: exeOpen });
   let settling: NodeJS.Timeout | undefined;
-  /** Devolve a configuração do emulador assim que ele estiver fechado, inclusive depois de uma queda do launcher. */
+  /** Devolve a configuração do emulador e apaga a tela que acendemos assim que ele estiver fechado, inclusive depois de uma queda do launcher. */
   const settleScreens = () => {
-    if (settling || !dualScreens.pending) return;
-    const step = () => void dualScreens.restore().catch(() => {}).finally(() => { settling = dualScreens.pending ? later(step, 5000) : undefined; settling?.unref(); });
+    const waiting = () => !!dualScreens.pending || litScreen.pending;
+    if (settling || !waiting()) return;
+    const step = () => void Promise.allSettled([dualScreens.restore(), litScreen.restore()]).finally(() => { settling = waiting() ? later(step, 5000) : undefined; settling?.unref(); });
     settling = later(step, 0);
   };
   settleScreens();
-  let screenPlan: { kind: ScreenKind; choice: ScreenChoice; slot: number; rect: Rect | null } | null = null;
+  let screenPlan: { kind: ScreenKind; choice: ScreenChoice; slot: number; at: string | null; rect: Rect | null } | null = null;
   let asking: { token: string; done: (r: ScreenReply | null) => void } | undefined;
-  /** A escolhida; senão, a primeira acesa que não é a principal. */
+  /** A escolhida em Configurações → Segunda tela. */
   const secondScreen = () => {
     const list = screensNow().filter(s => !s.primary);
-    return list.find(s => s.path === gameOptions.second) ?? list.find(s => s.active) ?? list[0];
+    return list.find(s => s.path === gameOptions.second) ?? (gameOptions.secondVirtual ? list.find(s => s.virtual) : undefined);
   };
+  const usable = (s?: Screen) => !!s && (s.active || gameOptions.secondLight);
   const screenItems = (): ScreenItem[] => { const second = secondScreen();
-    return screensNow().map(s => ({ id: modeToken(s.path), name: s.name, active: s.active, primary: s.primary, chosen: s === second || s.path === second?.path })); };
+    return screensNow().map(s => ({ id: modeToken(s.path), name: s.name, active: s.active, primary: s.primary, chosen: s.path === second?.path, virtual: !!s.virtual })); };
   /** Número do controle que está com o botão de confirmar apertado agora. */
   const confirmingPad = () => { const held = padsNow?.().find(p => p.buttons & 0x1000); return held ? held.player - 1 : -1; };
   async function chooseScreens(id: unknown, emulatorId: unknown) {
@@ -1648,29 +1656,33 @@ async function start() {
     const kind = screenKind(emu);
     if (!game || !kind || safeMode || !catalog.settings.twoScreens) return null;
     const key = 'retro:' + game.id, kept = gameOptions.screens(key), second = secondScreen();
-    if (kept === 'one') return { kind, choice: kept, slot: -1, rect: null };
-    if (kept === 'two' && second?.active) return { kind, choice: kept, slot: confirmingPad(), rect: second.rect };
-    if (!kept && !second?.active) return null;
+    if (kept === 'one') return { kind, choice: kept, slot: -1, at: null, rect: null };
+    if (kept === 'two' && usable(second)) return { kind, choice: kept, slot: confirmingPad(), at: second!.path, rect: null };
+    // Só a tela principal e nada escolhido: não há o que perguntar.
+    if (!kept && !gameOptions.second && !screensNow().some(s => !s.primary)) return null;
     asking?.done(null);
     const token = randomUUID();
     const reply = await new Promise<ScreenReply | null>(done => {
       asking = { token, done };
-      win?.webContents.send('screens:ask', { token, kind, game: catalog.retro.meta?.[game.id]?.title ?? game.title, screens: screenItems(), background: screenArt.url(kind),
-        notice: kept ? (second ? second.name + ' está desligada.' : 'A segunda tela não está ligada ao PC.') + ' Ligue o monitor ou jogue com uma tela.' : '' } satisfies ScreenAsk);
+      win?.webContents.send('screens:ask', { token, kind, game: catalog.retro.meta?.[game.id]?.title ?? game.title, screens: screenItems(), background: screenArt.url(kind), light: gameOptions.secondLight,
+        notice: kept && second ? second.name + ' está apagada. Ligue a tela ou jogue com uma só.' : gameOptions.second && !second ? 'A segunda tela escolhida não está ligada ao PC.' : '' } satisfies ScreenAsk);
     }).finally(() => { if (asking?.token === token) asking = undefined; });
     if (!reply) throw new Error('Tudo bem, o jogo não foi aberto.');
     // Como está: nada muda no emulador e o jogo continua perguntando.
     if (reply.choice === 'same') return null;
     if (reply.remember) gameOptions.setScreens(key, reply.choice);
-    return { kind, choice: reply.choice, slot: confirmingPad(), rect: reply.choice === 'two' ? secondScreen()?.rect ?? null : null };
+    return { kind, choice: reply.choice, slot: confirmingPad(), at: reply.choice === 'two' ? secondScreen()?.path ?? null : null, rect: null };
   }
   /** Chamada com o emulador fechado, logo antes de abrir. Um problema aqui não impede o jogo. */
   async function openScreens(emu: Emulator) {
     settleScreens();
-    if (!screenPlan) return;
-    const { kind, choice, slot, rect } = screenPlan;
-    try { await dualScreens.apply(emu, kind, choice, slot, rect); }
-    catch (err) { screenPlan = null; notice((err instanceof Error ? err.message : 'Não foi possível trocar as telas.') + ' O jogo abre como estava.'); }
+    const plan = screenPlan;
+    if (!plan) return;
+    try {
+      if (plan.at) { await litScreen.restore(); plan.rect = await litScreen.light(plan.at, emu.exe); }
+      await dualScreens.apply(emu, plan.kind, plan.choice, plan.slot, plan.rect);
+      if (plan.kind === 'ds' && plan.choice === 'two') return MELON_DROP;
+    } catch (err) { screenPlan = null; settleScreens(); notice((err instanceof Error ? err.message : 'Não foi possível trocar as telas.') + ' O jogo abre como estava.'); }
   }
   /** Leva a segunda janela para o outro monitor e devolve o foco ao jogo. */
   function placeSecond() {
@@ -1680,13 +1692,28 @@ async function start() {
     if (plan?.choice !== 'two' || !plan.rect || pretend) return;
     const { kind, rect } = plan;
     secondWindow = kind;
-    let steady = 0;
+    // No melonDS as duas ficam em tela cheia pelo atalho dele, cada uma no monitor em que está.
+    const big = kind === 'ds' ? screensNow().find(s => s.primary)?.rect ?? null : null;
+    let steady = 0, tapped = 0;
+    const covers = (w: TopWindow, r: Rect) => w.width === r.width && w.height === r.height;
+    const both = (first: TopWindow | undefined, other: TopWindow) => {
+      if (!first || !big) return false;
+      if (covers(first, big) && covers(other, rect)) return true;
+      if (Date.now() - tapped > 2500) {
+        tapped = Date.now();
+        // Se só uma ficou, mais um toque inverteria as duas: a segunda é ajustada direto.
+        if (covers(first, big)) return fillScreen(other.hwnd, rect);
+        moveWindow(first.hwnd, big.x + 60, big.y + 60, 640, 480); moveWindow(other.hwnd, rect.x + 60, rect.y + 60, 640, 480);
+        later(() => tapWindow(first.hwnd, MELON_KEY.windows), 300).unref();
+      }
+      return false;
+    };
     const step = () => {
       if (!runningRetro?.runningId) { secondWindow = undefined; return; }
       const list = topWindows(retroPids()), other = list.find(w => isSecond(kind, w.title));
-      steady = other && fillScreen(other.hwnd, rect) ? steady + 1 : 0;
-      if (other && steady >= 4) {
-        const main = list.filter(w => w !== other && !w.owned).sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0))[0];
+      const main = list.filter(w => w !== other && !w.owned).sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0))[0];
+      steady = other && (kind === 'ds' ? both(main, other) : fillScreen(other.hwnd, rect)) ? steady + 1 : 0;
+      if (other && steady >= 10) {
         if (main && String(foregroundWindow()) === String(other.hwnd)) frontWindow(main.hwnd);
         return;
       }
@@ -1697,9 +1724,7 @@ async function start() {
   }
   const playMode = new PlayMode({ config: path.join(app.getPath('userData'), 'play-mode.json'), state: pcData('modo-jogo.json') }, {
     screens: screensNow, hdr: hdrNow, wait: ms => new Promise(r => setTimeout(r, pretend ? 1 : ms)),
-    photograph: () => pretend ? { paths: '', modes: '', targets: [], active: fakeScreens.filter(s => s.active).map(s => s.path), primary: 'tela-tv' } : photograph(),
-    light: async list => { if (!pretend) return lightOnly(list, list.length === 1 ? list[0] : screensNow().find(s => s.primary)?.path); for (const s of fakeScreens) s.active = list.includes(s.path); return true; },
-    restore: async shot => { if (!pretend) return restoreScreens(shot); for (const s of fakeScreens) s.active = shot.active.includes(s.path); return true; },
+    photograph: shootScreens, light: list => lightScreens(list, list.length === 1 ? list[0] : screensNow().find(s => s.primary)?.path), restore: backScreens,
     audio: () => outputs(), setAudio: id => setOutput(id),
     plans: async () => pretend ? demoPlans : listPowerPlans(), setPlan: async id => pretend || changePowerPlan(id),
     programs: () => pretend ? fakePrograms.filter(p => !fakeClosed.has(p.exe)) : openPrograms([...installed.values(), ...[...installations.values()].map(i => i.dir), ...catalog.retro.emulators.map(e => path.dirname(e.exe))].filter(Boolean)),
@@ -1744,12 +1769,20 @@ async function start() {
   });
   // Os dois programas fariam a mesma coisa ao mesmo tempo. O launcher só avisa: nunca lê a configuração dele nem o fecha.
   handle('gameplay:modeOn', () => pretend ? false : processFiles(f => path.basename(f).toLowerCase() === 'gamemodeon.exe').length > 0);
+  const secondState = async (): Promise<SecondScreenState> => { const name = secondScreen()?.name ?? null;
+    return { screens: screenItems(), light: gameOptions.secondLight, stream: pretend ? { program: 'Sunshine', open: true, screen: 'TV da sala', code: name ? '{tela-de-teste}' : '', connected: false } : await streamState(name) }; };
+  // Endereços fixos: a interface manda só o nome.
+  const secondLinks: Record<string, string> = { sunshine: 'https://github.com/LizardByte/Sunshine/releases/latest', panel: 'https://localhost:47990/config', virtual: 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest' };
   handle('screens:list', () => screenItems());
+  handle('screens:state', () => secondState());
+  handle('screens:light', (_, on) => { gameOptions.setSecondLight(on === true); return secondState(); });
+  handle('screens:code', async () => { const { code } = (await secondState()).stream; if (!code) throw new Error('O Sunshine ainda não conhece esta tela. Abra o Sunshine de novo com ela ligada.'); if (!pretend) clipboard.writeText(code); });
+  handle('screens:link', async (_, id) => { const url = typeof id === 'string' && Object.hasOwn(secondLinks, id) ? secondLinks[id] : null; if (!url) throw new Error('Endereço inválido.'); if (!pretend) await shell.openExternal(url); });
   handle('screens:second', (_, id) => {
     const found = screensNow().find(s => !s.primary && modeToken(s.path) === id);
     if (!found) throw new Error('Esta tela não está mais ligada ao PC.');
-    gameOptions.setSecond(found.path);
-    return screenItems();
+    gameOptions.setSecond(found.path, !!found.virtual);
+    return secondState();
   });
   handle('screens:walls', () => screenArt.all);
   handle('screens:wall', (_, kind) => { if (safeMode || !win || captureDir) throw new Error('Indisponível.'); return screenArt.choose(win, kind); });
@@ -1758,11 +1791,12 @@ async function start() {
     if (!asking || asking.token !== token) return;
     const r = reply as { choice?: unknown; remember?: unknown } | null;
     if (r && r.choice !== 'one' && r.choice !== 'two' && r.choice !== 'same') throw new Error('Opção inválida.');
-    if (r?.choice === 'two' && !secondScreen()?.active) throw new Error('A segunda tela está desligada. Ligue o monitor ou jogue com uma tela.');
+    if (r?.choice === 'two' && !secondScreen()) throw new Error('Falta configurar a segunda tela.');
+    if (r?.choice === 'two' && !usable(secondScreen())) throw new Error('A segunda tela está apagada. Ligue o monitor ou jogue com uma tela.');
     asking.done(r && { choice: r.choice as ScreenReply['choice'], remember: r.remember === true });
   });
   const retroLauncher = new RetroLauncher(catalog, {
-    ready: async emu => { lastEmulator = emu; await saveHome.ensureAvailable(emu); await openScreens(emu); },
+    ready: async emu => { lastEmulator = emu; await saveHome.ensureAvailable(emu); return openScreens(emu); },
     statesDir: emu => saveHome.statesDir(emu),
     state: s => win?.webContents.send('retro:run', s),
     running: game => {
@@ -1773,7 +1807,7 @@ async function start() {
       placeSecond();
     },
     beforeGame: game => { hdrBefore?.('retro:' + game.id); return saves.begin(game); },
-    afterGame: async game => { await dualScreens.restore().catch(() => {}); cloudAfter('retro:' + game.id, game.kind === 'rom' ? lastEmulator : undefined); later(() => void retro.refreshFolders().catch(() => {}), 4000).unref(); return saves.end(game); },
+    afterGame: async game => { await Promise.allSettled([dualScreens.restore(), litScreen.restore()]); cloudAfter('retro:' + game.id, game.kind === 'rom' ? lastEmulator : undefined); later(() => void retro.refreshFolders().catch(() => {}), 4000).unref(); return saves.end(game); },
     saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
       endGameWindow();

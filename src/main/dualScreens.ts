@@ -1,4 +1,4 @@
-// Uma ou duas telas no Wii U (Cemu) e no 3DS (Azahar, Lime3DS e Citra), v1.8.
+// Uma ou duas telas no Wii U (Cemu), no 3DS (Azahar, Lime3DS e Citra) e no DS (melonDS 1.0 ou mais novo), v1.8.
 // Muda só as linhas de tela e de controle da configuração, com cópia antes, e devolve cada uma quando o emulador fecha.
 // Nunca toca em saves. Quem muda a pasta deles (saveHome.ts) usa outras linhas do mesmo arquivo: aqui elas são relidas na volta.
 import fs from 'node:fs/promises';
@@ -6,7 +6,7 @@ import path from 'node:path';
 import type { ScreenChoice, ScreenKind } from '../shared/gameplay';
 import type { Emulator } from '../shared/retro';
 import type { Rect } from './native/screens';
-import { azaharRoot, cemuRoot, decodeConfig, encodeConfig } from './saveLayouts';
+import { azaharRoot, cemuRoot, decodeConfig, encodeConfig, melonRoot, readEntry, writeEntries, type Entry } from './saveLayouts';
 import { dropFile, readJson, writeJson } from './jsonFile';
 
 interface Undo {
@@ -14,14 +14,15 @@ interface Undo {
   cemu?: { settings?: { file: string; nodes: Record<string, string> }; pad?: { file: string; ours: string; before: string | null } };
   /** "Seção|chave" → linha de antes ('' = não existia) e a nossa. */
   ini?: { file: string; before: Record<string, string>; ours: Record<string, string> };
+  toml?: { file: string; before: Entry[]; ours: Entry[] };
 }
 export const screenKind = (emu: Pick<Emulator, 'preset' | 'exe'> | null | undefined): ScreenKind | null => {
   if (!emu) return null;
   const exe = path.basename(emu.exe).toLowerCase();
-  return emu.preset === 'cemu' || exe === 'cemu.exe' ? 'wiiu' : emu.preset === 'azahar' || /^(?:azahar|lime3ds|citra)/.test(exe) ? '3ds' : null;
+  return emu.preset === 'cemu' || exe === 'cemu.exe' ? 'wiiu' : emu.preset === 'azahar' || /^(?:azahar|lime3ds|citra)/.test(exe) ? '3ds' : emu.preset === 'melonds' || /^melonds/.test(exe) ? 'ds' : null;
 };
-/** Título da segunda janela: a do GamePad no Cemu, a "Janela secundária" no Azahar. */
-export const isSecond = (kind: ScreenKind, title: string) => kind === 'wiiu'
+/** Título da segunda janela: a do GamePad no Cemu, a "Janela secundária" no Azahar e a [w2] no melonDS. */
+export const isSecond = (kind: ScreenKind, title: string) => kind === 'ds' ? /^\[(?:p\d+:)?w2\] /.test(title) : kind === 'wiiu'
   ? !title.includes('[TitleId') && !title.startsWith('Cemu ') && (title.includes('- FPS:') || title.startsWith('GamePad View'))
   : /^(?:Azahar|Lime3DS|Citra)\b[^|]*\|.*\|[^|]+$/i.test(title);
 
@@ -104,10 +105,23 @@ function azaharChanges(lines: string[], two: boolean) {
   return change;
 }
 
+/** F24, que nenhum teclado tem: o atalho de tela cheia do melonDS, que vale para as duas janelas de uma vez. */
+export const MELON_KEY = { qt: '16777287', windows: 0x87 };
+/** Com -f só a primeira janela ficaria em tela cheia, e o atalho a tiraria de lá. */
+export const MELON_DROP = ['-f', '--fullscreen'];
+function melonChanges(text: string, two: boolean): Entry[] {
+  const main = 'Instance0.Window0', other = 'Instance0.Window1', get = (section: string, key: string) => readEntry(text, 'ini', section, key);
+  // ScreenSizing: 0 = as duas telas, 4 = só a de cima, 5 = só a de baixo.
+  const want: Entry[] = two ? [{ section: main, key: 'ScreenSizing', raw: '4' }, { section: other, key: 'Enabled', raw: 'true' }, { section: other, key: 'ScreenSizing', raw: '5' },
+    { section: 'Instance0.Keyboard', key: 'HK_FullscreenToggle', raw: MELON_KEY.qt }]
+    : [...['4', '5'].includes(get(main, 'ScreenSizing') ?? '') ? [{ section: main, key: 'ScreenSizing', raw: '0' }] : [], ...get(other, 'Enabled') === 'true' ? [{ section: other, key: 'Enabled', raw: 'false' }] : []];
+  return want.filter(e => get(e.section!, e.key) !== e.raw);
+}
+
 export class DualScreens {
   private undoing?: Promise<void>;
   private file: string;
-  constructor(private dir: string, private roaming: string, private running: (exe: string) => boolean) { this.file = path.join(dir, 'estado.json'); }
+  constructor(private dir: string, private roaming: string, private running: (exe: string) => boolean, private local = '') { this.file = path.join(dir, 'estado.json'); }
   get pending() { return readJson<Undo>(this.file)?.exe ?? null; }
 
   /** Com o emulador fechado, logo antes de abrir o jogo. */
@@ -120,6 +134,7 @@ export class DualScreens {
     const keep = (name: string, bytes: string | Buffer) => fs.writeFile(path.join(this.dir, name), bytes);
     try {
       if (kind === 'wiiu') await this.cemu(emu, undo, two, slot, monitor, keep);
+      else if (kind === 'ds') await this.melon(emu, undo, two, keep);
       else await this.azahar(emu, undo, two, keep);
     } catch (err) { await this.restore(); throw err; }
   }
@@ -168,6 +183,17 @@ export class DualScreens {
     await replaceFile(file, lines.join(eol), config);
   }
 
+  private async melon(emu: Emulator, undo: Undo, two: boolean, keep: (name: string, b: string) => Promise<void>) {
+    const file = path.join(await melonRoot(emu.exe, this.local), 'melonDS.toml'), config = await readText(file);
+    if (!config || !/^\s*\[Instance0/m.test(config.text)) throw new Error('Abra o melonDS uma vez e feche, para ele criar a configuração. As duas telas precisam da versão 1.0 ou mais nova.');
+    const ours = melonChanges(config.text, two);
+    if (!ours.length) return;
+    await keep('melonDS-antes.toml', config.text);
+    undo.toml = { file, ours, before: ours.map(e => ({ ...e, raw: readEntry(config.text, 'ini', e.section, e.key) })) };
+    writeJson(this.file, undo);
+    await replaceFile(file, writeEntries(config.text, 'ini', ours), config);
+  }
+
   /** Devolve só as nossas linhas. Com o emulador ainda aberto, espera a próxima chamada: ele regravaria tudo ao fechar. */
   restore(): Promise<void> {
     return this.undoing ??= this.giveBack().finally(() => { this.undoing = undefined; });
@@ -202,6 +228,14 @@ export class DualScreens {
         }
         const text = lines.join(eol);
         if (text !== now.text) await replaceFile(ini.file, text, now);
+      }
+    }
+    if (undo.toml) {
+      const { file, ours, before } = undo.toml, now = await readText(file);
+      if (now) {
+        // O que foi mudado dentro do melonDS durante o jogo fica como a pessoa deixou.
+        const text = writeEntries(now.text, 'ini', before.filter((e, i) => readEntry(now.text, 'ini', e.section, e.key) === ours[i].raw));
+        if (text !== now.text) await replaceFile(file, text, now);
       }
     }
     dropFile(this.file);

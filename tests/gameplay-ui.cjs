@@ -9,6 +9,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   await until("window.api.retroState().then(s => s.data.games.length === 1)", 'ROM');
   const id = await js('window.api.retroState().then(s => s.data.games[0].id)'), original = fs.readFileSync(ini, 'utf8');
   const launch = () => js(`window.launched = 'indo'; window.api.retroLaunch(${JSON.stringify(id)}).then(() => { window.launched = 'aberto'; }, e => { window.launched = e.message; }); 0`);
+  await js("window.api.screenList().then(l => window.api.chooseSecond(l.find(s => !s.primary).id)).then(() => 0)");
   // B: abre como o emulador está, sem mudar nada nem perguntar de novo.
   await launch(); await until(() => has('screens-two'), 'Escolha de telas');
   assert.match(await text('.cs-dialog'), /Como você quer jogar[\s\S]*Só na TV[\s\S]*Segunda tela[\s\S]*Monitor do PC/); assert.equal(await key(), 'screens-two');
@@ -54,7 +55,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   assert.match(await text('.play-toggle'), /Ligado/); await click('quick-playmode'); await until(async () => /Desligado/.test(await text('.play-toggle')), 'Desligado');
   assert.equal(await screens(), 'TV da salatrue,Monitor do PCtrue'); assert.match(await js("window.api.audioOutputs().then(l => l.find(o => o.active).name)"), /TV da sala/);
   assert.equal((await catalog()).settings.twoScreens, true);
-  await click('quick-back'); await wait(400); await click('cat-controles'); await until(() => has('set-second-screen'), 'Monitor da segunda tela'); await js("document.querySelector('[data-nav-key=set-autoHdr]').scrollIntoView({ block: 'center' })"); await wait(200); await capture('config-controles');
+  await click('quick-back'); await wait(400); await click('cat-controles'); await until(() => has('set-autoHdr'), 'HDR'); await js("document.querySelector('[data-nav-key=set-autoHdr]').scrollIntoView({ block: 'center' })"); await wait(200); await capture('config-controles');
   await js('navigator.getGamepads = () => []; 0'); await click('set-controllers'); await until(() => has('control-tab-extras'), 'Controles'); await click('control-tab-extras'); await until(() => has('extra-g7pro-L4'), 'Botões extras gerais'); await wait(200); await capture('controles-extras');
   await until(() => has('extra-g7pro-L5'), 'Botões extras'); assert.match(await text('.extra-buttons'), /\(L4\)\s*RB/);
   // Aperta o B: ele é a resposta, e não "voltar".

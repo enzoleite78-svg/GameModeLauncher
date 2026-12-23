@@ -28,7 +28,8 @@ export interface LaunchHooks {
   afterGame?(game: RetroGame): Promise<void>;
   saveError?(): void;
   /** Recusa abrir quando a pasta de saves do emulador não está disponível. */
-  ready?(emu: Emulator): Promise<void>;
+  /** Devolve os argumentos que não valem nesta partida. */
+  ready?(emu: Emulator): Promise<readonly string[] | void>;
   /** Pasta de save states que o emulador usa hoje. */
   statesDir?(emu: Emulator): Promise<string | null>;
   /** Ainda há processo com este nome de exe? Injetável para os testes; padrão usa `tasklist`. */
@@ -122,8 +123,8 @@ export class RetroLauncher {
       shaderArgs = ['--set-shader', file];
       if (!validArgs([...shaderArgs, ...args], emu.preset)) throw new Error('Os argumentos com shader excedem o limite do emulador.');
     }
-    await this.hooks.ready?.(emu);
-    return { game, exe: emu.exe, args: [...shaderArgs, ...buildArgs(args, game.path, core)], cwd: emu.workdir ?? path.dirname(emu.exe) };
+    const drop = await this.hooks.ready?.(emu) ?? [];
+    return { game, exe: emu.exe, args: [...shaderArgs, ...buildArgs(args.filter(a => !drop.includes(a)), game.path, core)], cwd: emu.workdir ?? path.dirname(emu.exe) };
   }
 
   /** Save state mais novo do jogo no emulador que ele usa normalmente. */

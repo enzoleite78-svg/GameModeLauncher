@@ -1,4 +1,4 @@
-// "Como você quer jogar?" do Wii U e do 3DS, igual ao GameModeOn, e o Menu HOME de todos os jogos do Retrô (v1.8).
+// "Como você quer jogar?" do Wii U, do 3DS e do DS, igual ao GameModeOn, e o Menu HOME de todos os jogos do Retrô (v1.8).
 // O visual de cada console está em lib/pauseSkins.ts.
 // Tudo é medido num palco de 1920 × 1080 (`--u`); as faixas e o fundo ocupam a tela inteira em qualquer formato.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
@@ -7,9 +7,11 @@ import type { PauseCommand, PauseInfo, PauseReply, PauseSkin } from '../../share
 import { consoleArt, extraSpots } from '../lib/consoleArt';
 import { skinArt, skinOf } from '../lib/pauseSkins';
 import { onAction, startWithPad, type Action } from '../lib/input';
+import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
 import { Modal, nav } from './Modal';
+import { showSecondScreen } from './SecondScreen';
 import { glyphText, useDevice } from './ui';
 import { targetText, useNextButton } from './padCapture';
 import './consoleScreens.css';
@@ -51,6 +53,7 @@ export function ChooseScreens({ ask, close }: { ask: ScreenAsk; close: () => voi
   const [remember, setRemember] = useState(false);
   const [error, setError] = useState(ask.notice);
   const [chosen, setChosen] = useState<ScreenReply['choice']>();
+  const [missing, setMissing] = useState(false);
   const busy = useRef(false);
   const others = screens.filter(s => !s.primary), at = others.findIndex(s => s.chosen), second = others[at], wiiu = ask.kind === 'wiiu';
   useEffect(() => { const timer = setInterval(() => void window.api.screenList().then(setScreens).catch(() => {}), 2000); return () => clearInterval(timer); }, []);
@@ -62,23 +65,36 @@ export function ChooseScreens({ ask, close }: { ask: ScreenAsk; close: () => voi
     catch (err) { sfx.error(); setChosen(undefined); setError(failed(err)); } finally { busy.current = false; }
   };
   const flip = () => { sfx.move(); setRemember(r => !r); };
-  const change = () => { if (others.length > 1) void window.api.chooseSecond(others[(at + 1) % others.length].id).then(setScreens).catch(err => setError(failed(err))); };
+  // Falta escolher a tela: avisa e leva às Configurações, sem abrir o jogo.
+  const two = () => { if (second) void answer('two'); else { sfx.error(); setMissing(true); } };
+  const setup = () => { void window.api.answerScreens(ask.token, null).catch(() => {}); close(); showSecondScreen(); };
+  const cancel = () => { if (missing) { setMissing(false); requestAnimationFrame(() => focusByKey('screens-two', false)); } else void answer('same'); };
+  useEffect(() => { if (missing) focusByKey('screens-setup', false); }, [missing]);
+  const change = () => { if (second && others.length > 1) void window.api.chooseSecond(others[(at + 1) % others.length].id).then(s => setScreens(s.screens)).catch(err => setError(failed(err))); };
   const keys = useRef({ flip, change });
-  keys.current = { flip, change };
+  keys.current = missing ? { flip: () => {}, change: () => {} } : { flip, change };
   // Registrado depois do diálogo, para vir antes dele. A tela tem só dois cartões: os outros botões têm função própria.
   useEffect(() => onAction(a => { if (a === 'y') keys.current.flip(); else if (a === 'x') keys.current.change(); else return false; return true; }), []);
-  const where = second ? second.active ? second.name : second.name + ' está desligado' : 'nenhum outro monitor';
-  return <Modal className="cs-dialog" initial={ask.notice ? 'screens-one' : 'screens-two'} close={() => void answer('same')}>
-    <Stage kind={ask.kind} background={ask.background} title="Como você quer jogar?" sub={error || ask.game} commands={[
+  const ready = !second || second.active || ask.light, where = second ? second.name + (second.active ? '' : ask.light ? ' (acende ao jogar)' : ' está apagada') : 'falta configurar';
+  const skin: PauseSkin = ask.kind === 'ds' ? 'universal' : ask.kind;
+  if (missing) return <Modal className="cs-dialog" initial="screens-setup" close={cancel}>
+    <Stage kind={skin} background={ask.background} title="Como você quer jogar?" sub={ask.game} commands={[{ action: 'accept', text: 'Escolher', run: () => (document.activeElement as HTMLElement | null)?.click() }, { action: 'back', text: 'Voltar', run: cancel }]}>
+      <section className="cs-note" role="alert"><h2>Falta configurar a segunda tela</h2>
+        <p>Escolha qual monitor vai mostrar {wiiu ? 'o GamePad' : 'a tela de baixo'}. Depois é só abrir o jogo de novo.</p>
+        <div className="cs-note-actions"><button {...nav('screens-setup')} onClick={setup}>Configurar agora</button><button {...nav('screens-only-one')} onClick={() => void answer('one')}>Jogar com uma tela</button></div></section>
+    </Stage>
+  </Modal>;
+  return <Modal className="cs-dialog" initial={ask.notice ? 'screens-one' : 'screens-two'} close={cancel}>
+    <Stage kind={skin} background={ask.background} title="Como você quer jogar?" sub={error || ask.game} commands={[
       { symbol: '◀ ▶', text: 'Mudar', run: () => next('.cs-dialog .cs-card') },
       { action: 'accept', text: 'Escolher', run: () => (document.activeElement as HTMLElement | null)?.click() },
       { action: 'y', text: 'Lembrar', run: flip },
-      ...others.length > 1 ? [{ action: 'x' as const, text: 'Trocar monitor', run: change }] : [],
+      ...second && others.length > 1 ? [{ action: 'x' as const, text: 'Trocar monitor', run: change }] : [],
       { action: 'back', text: 'Continuar como está', run: () => void answer('same') }]}>
       <div className="cs-cards">
         <Card id="screens-one" art={wiiu ? consoleArt.procontroller() : consoleArt.tv()} name={wiiu ? 'Pro Controller' : 'Só na TV'} sub={wiiu ? 'Só a TV' : 'As duas telas juntas'} chosen={chosen === 'one'} run={() => void answer('one')} />
-        <Card id="screens-two" art={wiiu ? consoleArt.gamepad() : consoleArt.handheld()} name={wiiu ? 'GamePad' : 'Segunda tela'} chosen={chosen === 'two'} disabled={!second?.active}
-          sub={second?.active ? wiiu ? 'TV + segunda tela: ' + where : 'Cima na TV, baixo: ' + where : where[0].toUpperCase() + where.slice(1)} run={() => void answer('two')} />
+        <Card id="screens-two" art={wiiu ? consoleArt.gamepad() : consoleArt.handheld()} name={wiiu ? 'GamePad' : 'Segunda tela'} chosen={chosen === 'two'} disabled={!ready}
+          sub={second && ready ? wiiu ? 'TV + segunda tela: ' + where : 'Cima na TV, baixo: ' + where : where[0].toUpperCase() + where.slice(1)} run={two} />
       </div>
       <button className="cs-pill" tabIndex={-1} data-nav-key="screens-remember" role="switch" aria-checked={remember} onMouseDown={e => e.preventDefault()} onClick={flip}>
         <Key label={glyphText('y')} /><i aria-hidden="true">{remember ? '☑' : '☐'}</i>Sempre assim neste jogo, sem perguntar</button>

@@ -1,4 +1,4 @@
-// Imagem de fundo das telas do Wii U e do 3DS (v1.8): escolhida pela pessoa no diálogo do Windows e copiada para o perfil.
+// Imagem de fundo das telas do Wii U, do 3DS e do DS (v1.8): escolhida pela pessoa no diálogo do Windows e copiada para o perfil.
 import { dialog, type BrowserWindow } from 'electron';
 import { randomBytes } from 'node:crypto';
 import { readdirSync } from 'node:fs';
@@ -8,7 +8,7 @@ import type { ScreenKind } from '../shared/gameplay';
 import { imageKind } from './avatar';
 
 const LIMIT = 20 * 1024 ** 2;
-const kinds: readonly ScreenKind[] = ['wiiu', '3ds'];
+const kinds: readonly ScreenKind[] = ['wiiu', '3ds', 'ds'];
 const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 
 export class ScreenArt {
@@ -16,14 +16,14 @@ export class ScreenArt {
   constructor(private dir: string) {
     try {
       for (const name of readdirSync(dir)) {
-        const m = /^(wiiu|3ds)-[0-9a-f]{8}\.(png|jpg|webp|gif)$/.exec(name);
+        const m = /^(wiiu|3ds|ds)-[0-9a-f]{8}\.(png|jpg|webp|gif)$/.exec(name);
         if (m) this.names[m[1] as ScreenKind] = name;
       }
     } catch { /* nenhuma escolhida */ }
   }
 
   url(kind: ScreenKind) { const name = this.names[kind]; return name ? 'gameimg://screen/' + name : ''; }
-  get all() { return { wiiu: this.url('wiiu'), '3ds': this.url('3ds') }; }
+  get all() { return { wiiu: this.url('wiiu'), '3ds': this.url('3ds'), ds: this.url('ds') }; }
 
   async choose(win: BrowserWindow, kind: unknown) {
     const k = this.kind(kind);

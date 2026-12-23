@@ -207,6 +207,14 @@ export function restoreWindow(hwnd: number | bigint) { return !!show?.(hwnd, 9) 
 const post = user?.('PostMessageW', 'int', 'uintptr_t', 'uint32', 'uintptr_t', 'intptr_t');
 /** WM_CLOSE: o mesmo pedido do X da janela. */
 export const askClose = (hwnd: number | bigint) => !!post?.(hwnd, 0x10, 0, 0);
+/** Tecla para uma janela só, sem passar pelo teclado do Windows nem mudar o foco. */
+export function tapWindow(hwnd: number | bigint, key: number) {
+  if (!post?.(hwnd, 0x100, key, 1)) return false;
+  setTimeout(() => post(hwnd, 0x101, key, 1), 120);
+  return true;
+}
+/** Muda de lugar sem mexer nas bordas nem no foco. */
+export const moveWindow = (hwnd: number | bigint, x: number, y: number, width: number, height: number) => !!position?.(hwnd, 0, x, y, width, height, 0x14);
 const style = user?.('GetWindowLongPtrW', 'intptr_t', 'uintptr_t', 'int');
 const restyle = user?.('SetWindowLongPtrW', 'intptr_t', 'uintptr_t', 'int', 'intptr_t');
 /** Sem bordas e cobrindo a tela. Devolve verdadeiro quando a janela já está exatamente ali. */

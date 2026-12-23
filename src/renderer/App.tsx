@@ -133,6 +133,11 @@ export function App() {
     restoreSystem.current=true;
     setSystemPage(false);
   }
+  useEffect(()=>{
+    const open=()=>{settingsCategory('segundatela');setPanel('settings');};
+    window.addEventListener('show-second-screen',open);
+    return ()=>window.removeEventListener('show-second-screen',open);
+  },[]);
   const [controlTab,setControlTab]=useState<ControlTab>();
   const restoreControls=useRef(false);
   const [controlDemo,setControlDemo]=useState(false);

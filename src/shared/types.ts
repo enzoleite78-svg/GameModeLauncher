@@ -1,4 +1,4 @@
-import type { ExtrasState, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenItem, ScreenKind, ScreenReply } from './gameplay';
+import type { ExtrasState, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from './gameplay';
 import type { ArtKind, MetaField, RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
 import type { Artwork, ArtType, ArtOptions } from './artwork';
@@ -158,7 +158,11 @@ export interface LauncherApi {
   modeOnOpen(): Promise<boolean>;
   onGameplayNotice(cb: (text: string) => void): () => void;
   screenList(): Promise<ScreenItem[]>;
-  chooseSecond(id: string): Promise<ScreenItem[]>;
+  secondScreen(): Promise<SecondScreenState>;
+  chooseSecond(id: string): Promise<SecondScreenState>;
+  lightSecond(on: boolean): Promise<SecondScreenState>;
+  copySecondCode(): Promise<void>;
+  secondLink(id: 'sunshine' | 'panel' | 'virtual'): Promise<void>;
   /** Fundo das telas do Wii U e do 3DS. */
   screenWalls(): Promise<Record<ScreenKind, string>>;
   chooseWall(kind: ScreenKind): Promise<Record<ScreenKind, string>>;
