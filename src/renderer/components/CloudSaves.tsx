@@ -1,6 +1,6 @@
 // Nuvem de saves (v1.7): situação de cada jogo, conexão, conflito e versões.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudOption, CloudOverview, CloudSide, CloudSlot, CloudStatus, CloudVersion, CloudView } from '../../shared/cloud';
+import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudOption, CloudOverview, CloudSide, CloudSlot, CloudStatus, CloudVersion, CloudView } from '../../shared/cloud';
 import { badgeText, useCloudBadge } from '../lib/cloud';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
@@ -13,14 +13,14 @@ type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
 const size = (n: number) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1).replace('.', ',') + ' GB' : n >= 2 ** 20 ? (n / 2 ** 20).toFixed(1).replace('.', ',') + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1024)) + ' KB';
 const files = (n: number) => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'arquivo' : 'arquivos'}`;
 const date = (t: number) => t ? new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'sem data';
-function ago(t: number) {
+export function ago(t: number) {
   const min = Math.floor((Date.now() - t) / 60_000);
   return min < 1 ? 'agora há pouco' : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.floor(min / 60)} h` : date(t);
 }
 
-const LABEL: Record<CloudStatus, string> = { synced: 'Em dia', upload: 'Falta enviar', download: 'Save novo na nuvem', merge: 'Falta juntar', conflict: 'Conflito', strange: 'Confira o save', empty: 'Save só na nuvem',
+export const LABEL: Record<CloudStatus, string> = { synced: 'Em dia', upload: 'Falta enviar', download: 'Save novo na nuvem', merge: 'Falta juntar', conflict: 'Conflito', strange: 'Confira o save', empty: 'Save só na nuvem',
   'no-save': 'Ainda sem save', error: 'Não sincronizou', offline: 'Sem internet', gone: 'Saiu da nuvem', unknown: 'Conferindo…' };
-const TONE = (s: CloudStatus) => s === 'synced' ? 'ok' : ['conflict', 'strange', 'empty', 'error', 'gone'].includes(s) ? 'alert' : 'wait';
+export const TONE = (s: CloudStatus) => s === 'synced' ? 'ok' : ['conflict', 'strange', 'empty', 'error', 'gone'].includes(s) ? 'alert' : 'wait';
 const STEAM = {
   synced: ['Sincronizado', 'ok', 'A Steam já guardou os saves deste jogo na nuvem dela.'],
   pending: ['Falta sincronizar', 'wait', 'A Steam termina a sincronização quando o jogo for aberto ou fechado.'],
@@ -31,7 +31,7 @@ const STEAM = {
 
 export const CloudIcon = ({ kind }: { kind?: CloudBadge }) => <svg className="cloud-icon" viewBox="0 0 24 24" aria-hidden="true">
   <path d="M7 18.500h10a4.200 4.200 0 0 0 .7-8.340A6 6 0 0 0 6.200 9.300 4.700 4.700 0 0 0 7 18.500Z" />
-  {kind === 'alert' ? <path className="mark" d="M12 10.800v3M12 16.100h.01" /> : <path className="mark" d="m9.300 13.600 1.900 1.900 3.500-3.600" />}</svg>;
+  {kind === 'waiting' ? <path className="mark" d="M9 13.500h.01M12 13.500h.01M15 13.500h.01" /> : kind === 'alert' ? <path className="mark" d="M12 10.800v3M12 16.100h.01" /> : <path className="mark" d="m9.300 13.600 1.900 1.900 3.500-3.600" />}</svg>;
 
 /** Selo no canto da capa. */
 export function CardCloud({ id }: { id: string }) {
@@ -72,10 +72,36 @@ function Status({ slot }: { slot: CloudSlot }) {
 }
 
 type Dialog = { kind: 'connect' | 'choose' | 'versions' | 'leave'; slot: CloudSlot };
+/** O GameModeSync saiu do PC: o launcher assume as pastas dele, só depois do sim. */
+function AdoptModal({ toast, close }: { toast: Toast; close: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<CloudAdopted>();
+  const run = async () => {
+    setBusy(true);
+    try { setDone(await window.api.cloudAdopt()); sfx.accept(); requestAnimationFrame(() => focusByKey('cloud-adopt-cancel', false)); }
+    catch (err) { sfx.error(); toast(ipcMessage(err, 'Não foi possível passar os saves agora.'), 'warn'); }
+    finally { setBusy(false); }
+  };
+  return <Modal initial="cloud-adopt-cancel" close={busy ? () => {} : close}>
+    <h2 id="folder-title">Passar os saves para o launcher</h2>
+    {done ? <>
+      <p role="status">{done.linked ? `${done.linked} ${done.linked === 1 ? 'pasta passou' : 'pastas passaram'} para o launcher.` : 'Nenhuma pasta foi ligada sozinha.'}</p>
+      {done.review > 0 && <p>{done.review} {done.review === 1 ? 'precisa' : 'precisam'} da sua escolha: o save daqui é diferente do que está na nuvem. Abra o jogo com o aviso e use “Resolver”.</p>}
+      {done.left.length > 0 && <p>Para ligar à mão, na página de cada jogo: {done.left.join(', ')}.</p>}
+    </> : <>
+      <p>O launcher vai cuidar das pastas que o GameModeSync sincronizava neste PC. Nada é apagado, e se o save daqui for diferente do que está na nuvem ele pergunta qual usar.</p>
+      <p>O celular e o Steam Deck continuam com o GameModeSync deles. Se você abrir o GameModeSync aqui de novo, as pastas voltam a ser dele.</p>
+    </>}
+    <footer><button {...nav('cloud-adopt-cancel')} disabled={busy} onClick={close}>{done ? 'Fechar' : 'Cancelar'}</button>
+      {!done && <button {...nav('cloud-adopt-ok')} className="folder-primary" disabled={busy} onClick={() => void run()}>{busy ? 'Passando…' : 'Passar para o launcher'}</button>}</footer>
+  </Modal>;
+}
+
 /** Painel da nuvem dentro da página de um jogo. */
 export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
   const [view, setView] = useState<CloudView | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [adopting, setAdopting] = useState(false);
   const active = useRef(true);
   const load = useCallback((check = false) => window.api.cloudView(id, check).then(v => { if (active.current) setView(v); }).catch(() => {}), [id]);
   useEffect(() => {
@@ -107,9 +133,10 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
     {view.kind === 'unavailable' && <p>{view.note}</p>}
     {view.slots.map(slot => <div key={slot.key} className="cloud-slot">
       <div className="cloud-head"><strong>{view.slots.length > 1 || slot.key.startsWith('emu:') ? slot.label : slot.owner === 'sync-app' ? 'GameModeSync' : 'Nuvem do launcher'}</strong>
-        {slot.owner === 'none' ? <span className="cloud-status off">Não conectado</span> : slot.owner === 'sync-app' ? <span className={`cloud-status ${slot.at ? 'ok' : 'wait'}`}>{slot.at ? 'Na nuvem' : 'Esperando'}</span> : on ? <Status slot={slot} /> : <span className="cloud-status wait">Pausado</span>}</div>
+        {slot.owner === 'none' ? <span className="cloud-status off">Não conectado</span> : slot.owner === 'sync-app' ? <span className={`cloud-status ${slot.abandoned ? 'alert' : slot.at ? 'ok' : 'wait'}`}>{slot.abandoned ? 'Parado' : slot.at ? 'Na nuvem' : 'Esperando'}</span> : on ? <Status slot={slot} /> : <span className="cloud-status wait">Pausado</span>}</div>
       {slot.owner === 'none' && on && <p>{slot.key.startsWith('emu:') ? 'Estes saves ainda não estão na nuvem. A pasta vale para todos os jogos deste emulador.' : 'Os saves deste jogo ainda não estão na nuvem. Quer guardar no seu Google Drive?'}</p>}
       {slot.owner === 'sync-app' && <p>{slot.detail}{slot.at ? ` Última vez: ${ago(slot.at)}.` : ''}</p>}
+      {slot.abandoned && on && <div className="rs-actions"><button {...nav('cloud-adopt')} className="cloud-primary" onClick={() => setAdopting(true)}>Passar para o launcher</button></div>}
       {slot.owner === 'launcher' && <p>{on ? slot.detail : 'Entre no Google para voltar a sincronizar.'}{slot.at ? ` Última vez em dia: ${ago(slot.at)}.` : ''}</p>}
       {slot.owner === 'none' && on && <div className="rs-actions"><button {...nav('cloud-connect-' + slot.key)} className="cloud-primary" onClick={() => setDialog({ kind: 'connect', slot })}>Conectar à nuvem do launcher</button></div>}
       {slot.owner === 'launcher' && <div className="rs-actions">
@@ -121,7 +148,8 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
         <button {...nav('cloud-off-' + slot.key)} disabled={slot.busy} onClick={() => setDialog({ kind: 'leave', slot })}>Tirar da nuvem do launcher</button>
       </div>}
     </div>)}
-    {!steam && view.slots.some(s => s.owner !== 'sync-app') && <AccountButtons account={view.account} toast={toast} />}
+    {!steam && view.slots.some(s => s.owner !== 'sync-app' || s.abandoned) && <AccountButtons account={view.account} toast={toast} />}
+    {adopting && <AdoptModal toast={toast} close={() => { setAdopting(false); requestAnimationFrame(() => { if (!focusByKey('cloud-adopt', false)) focusByKey('game-play', false); }); }} />}
     {dialog?.kind === 'connect' && <ConnectModal id={id} slot={dialog.slot} toast={toast} close={back} choose={slot => setDialog({ kind: 'choose', slot })} />}
     {dialog?.kind === 'choose' && <ChooseModal slot={dialog.slot} toast={toast} close={back} />}
     {dialog?.kind === 'versions' && <VersionsModal slot={dialog.slot} toast={toast} close={back} />}
@@ -270,6 +298,7 @@ export function CloudGuard({ toast }: { toast: Toast }) {
 export function CloudSettings({ toast }: { toast: Toast }) {
   const [view, setView] = useState<CloudOverview | null>(null);
   const { busy, key, leave, act } = useAccount(toast);
+  const [adopting, setAdopting] = useState(false);
   const load = useCallback(() => { void window.api.cloudOverview().then(setView).catch(() => {}); }, []);
   useEffect(() => { load(); return window.api.onCloudChanged(load); }, [load]);
   if (!view) return null;
@@ -295,7 +324,10 @@ export function CloudSettings({ toast }: { toast: Toast }) {
         <span className={`cloud-status ${e.busy ? 'wait busy' : on ? TONE(e.status) : 'wait'}`}>{e.busy ? 'Sincronizando…' : !on ? 'Pausado' : e.status === 'unknown' ? 'Não conferido' : LABEL[e.status]}</span></div>)}</div>
         {on && <button className="setup-line" {...nav('cloud-all')} disabled={busy} onClick={() => void act(() => window.api.cloudSyncAll(), 'Nuvem conferida.')}>Sincronizar tudo agora <span>{entries.length} {entries.length === 1 ? 'jogo' : 'jogos'}</span></button>}</>
         : <p className="setting-note">Abra a página de um jogo e use “Conectar à nuvem do launcher”.</p>}
-      {view.syncApp > 0 && <p className="setting-note">O GameModeSync deste PC já cuida de {view.syncApp} {view.syncApp === 1 ? 'pasta' : 'pastas'}. O launcher mostra a situação e não mexe nelas.</p>}
+      {view.syncGone ? <><p className="setting-note cloud-problem" role="alert">O GameModeSync cuidava de {view.syncApp} {view.syncApp === 1 ? 'pasta' : 'pastas'}, mas não está mais neste PC. Esses saves pararam de ir para a nuvem.</p>
+        {on && <button className="setup-line" {...nav('cloud-adopt')} disabled={busy} onClick={() => setAdopting(true)}>Passar para o launcher <span>Você confirma antes</span></button>}</>
+        : view.syncApp > 0 && <p className="setting-note">O GameModeSync deste PC já cuida de {view.syncApp} {view.syncApp === 1 ? 'pasta' : 'pastas'}. O launcher mostra a situação e não mexe nelas.</p>}
+      {adopting && <AdoptModal toast={toast} close={() => { setAdopting(false); requestAnimationFrame(() => { if (!focusByKey('cloud-adopt', false)) focusByKey('cloud-leave', false); }); }} />}
       <p className="setting-note">Jogos com Steam Cloud usam a nuvem da própria Steam. A lista de pastas de saves vem do Ludusavi Manifest (MIT).</p>
     </section>
   </>;

@@ -44,6 +44,7 @@ import { Details } from './screens/Details';
 import { Discord } from './screens/Discord';
 import { Maintenance } from './screens/Maintenance';
 import { CloudGuard } from './components/CloudSaves';
+import { ScreensGuard } from './components/Gameplay';
 import { ipcMessage } from './lib/retro';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'discord' } | { name: 'game'; id: string }
@@ -698,6 +699,7 @@ export function App() {
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>
       <CloudGuard toast={toast}/>
+      <ScreensGuard toast={toast}/>
       <Rest games={all} />
     </div>
   );
@@ -831,6 +833,7 @@ export function App() {
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>
       <CloudGuard toast={toast}/>
+      <ScreensGuard toast={toast}/>
       <Rest games={all} />
       {statsOpen&&<Statistics key={lib.steamId64??''} close={()=>{setReturnFromStats(true);setStatsOpen(false);setProfileOpen(true);}}/>}
       {shelfOrigin && <AchievementShelfPanel key={lib.steamId64 ?? ''} close={closeShelf} />}

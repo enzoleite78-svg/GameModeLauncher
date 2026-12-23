@@ -262,7 +262,7 @@ test('emuladores: só a pasta dos saves, nunca o HD virtual', async t => {
 function service(t, w, extra = {}) {
   const seen = { conflicts: [], notices: [], idle: true }, targets = [{ id: 'local:1', name: 'Castelo Azul' }, { id: 'steam:10', name: 'Com nuvem', steam: 10 }, { id: 'steam:20', name: 'Do Sync', steam: 20 }];
   w.put('steam/appcache/appinfo.vdf', single([[10, app(true)], [20, app(false)]], true));
-  const s = new CloudService({ dir: w.at('nuvem'), syncApp: w.at('sync'), machine: {}, places: { home: w.at('eu'), documents: w.at('Docs'), roaming: w.at('R'), local: w.at('L') }, forbidden: () => [], deviceName: 'PC', embeddedKey: '',
+  const s = new CloudService({ dir: w.at('nuvem'), syncApp: w.at('sync'), syncAppHere: async () => seen.here !== false, machine: {}, places: { home: w.at('eu'), documents: w.at('Docs'), roaming: w.at('R'), local: w.at('L') }, forbidden: () => [], deviceName: 'PC', embeddedKey: '',
     protect: async x => Buffer.from(x).toString('base64'), unprotect: async x => Buffer.from(x, 'base64').toString(), launcher: { profile: () => 'Principal', catalog: () => ({ version: 1, library: null, userData: { favorites: [], progress: {} }, migrated: false }), update: async () => {}, achievements: async () => [], applied: () => {} }, steam: new SteamCloud(() => w.at('steam')), steamAccount: () => null,
     target: id => targets.find(x => x.id === id) ?? null, targets: () => targets, emulators: () => [], running: async () => null, auto: () => true, idle: () => seen.idle, openUrl: async () => {}, notify: n => seen.notices.push(n), changed: () => {},
     conflict: (id, key) => seen.conflicts.push([id, key]), fixture: w.at('drive'), ...extra });
@@ -276,6 +276,10 @@ test('serviço: selos, GameModeSync respeitado e segredos dele fora da tela', as
   const before = w.read('sync/estado.json'), { s } = service(t, w);
   await s.refreshSteam();
   assert.deepEqual(await s.badges(), { 'steam:10': 'steam', 'steam:20': 'synced' });
+  // Pasta cadastrada que nunca subiu deste PC não pode dizer "Na nuvem".
+  w.put('sync/estado.json', before.replace('2026-12-01T00:00:00Z', '')); s.foreign = undefined;
+  assert.deepEqual(await s.badges(), { 'steam:10': 'steam', 'steam:20': 'waiting' });
+  w.put('sync/estado.json', before); s.foreign = undefined;
   const v = await s.view('steam:20');
   assert.equal(v.slots[0].owner, 'sync-app');
   assert.ok(!JSON.stringify([v, await s.overview()]).includes('SEGREDO'));
@@ -284,6 +288,53 @@ test('serviço: selos, GameModeSync respeitado e segredos dele fora da tela', as
   await s.enter();
   assert.match((await s.picked('local:1', 'local:1', w.at('deles'))).problem, /GameModeSync/);
   assert.equal(w.read('sync/estado.json'), before);
+});
+test('serviço: confere as pastas do GameModeSync com a nuvem sem mexer em nada', async t => {
+  const w = place(t), other = pc(w, 'Deck');
+  for (const n of ['igual', 'mudou', 'novo', 'briga', 'mapa']) { w.put(n + '/1.sav', 'um'); w.put('d-' + n + '/1.sav', 'um'); await other.connect(n, n, w.at('d-' + n), null); }
+  const links = await other.links(), jogo = (n, extra) => ({ id: links[n].id, principal: links[n].id, pasta: w.at(n), nomeConhecido: n, ultimaSyncUtc: '2026-12-01T00:00:00Z', baseNumero: links[n].base.number, baseArquivos: links[n].base.files, ...extra });
+  w.put('sync/estado.json', JSON.stringify({ provedor: 'google', senha: 'SEGREDO', jogos: [jogo('igual'), jogo('mudou'), jogo('novo'), jogo('briga'), jogo('mapa', { mapa: 'x' })] }));
+  w.put('mudou/1.sav', 'dois'); w.put('briga/1.sav', 'daqui');
+  for (const n of ['novo', 'briga']) { w.put('d-' + n + '/1.sav', 'deck'); await other.sync(n, null); }
+  const before = w.read('sync/estado.json'), { s } = service(t, w);
+  const status = r => Object.fromEntries(r.folders.map(f => [f.name, f.status]));
+  assert.equal((await s.folders(true)).online, false, 'sem conta, não diz que conferiu');
+  await s.enter();
+  const r = await s.folders(true);
+  assert.deepEqual(status(r), { igual: 'synced', mudou: 'upload', novo: 'download', briga: 'conflict', mapa: 'unknown' });
+  assert.equal(r.online, true); assert.equal(r.app, 'open');
+  assert.ok(!JSON.stringify(r).includes('SEGREDO') && !/\.sav|:\\/.test(JSON.stringify(r)), 'sem segredos nem caminhos');
+  assert.equal(w.read('mudou/1.sav'), 'dois'); assert.equal(w.read('novo/1.sav'), 'um'); assert.equal(w.read('sync/estado.json'), before);
+});
+test('serviço: GameModeSync saiu do PC, a pessoa manda o launcher assumir e ele devolve se o outro voltar', async t => {
+  const w = place(t), other = pc(w, 'Deck');
+  w.put('igual/1.sav', 'um'); w.put('deck/1.sav', 'um'); w.put('diferente/1.sav', 'daqui'); w.put('deck2/1.sav', 'da nuvem'); w.put('mapa/1.sav', 'x');
+  await other.connect('a', 'Castelo Azul', w.at('deck'), null); await other.connect('b', 'Do Sync', w.at('deck2'), null);
+  const id = Object.fromEntries(Object.entries(await other.links()).map(([k, l]) => [k, l.id])), when = '2026-12-01T00:00:00Z';
+  const jogo = (id, pasta, nome, extra) => ({ id, principal: id, pasta: w.at(pasta), nomeConhecido: nome, ultimaSyncUtc: when, ...extra });
+  w.put('sync/estado.json', JSON.stringify({ provedor: 'google', jogos: [jogo(id.a, 'igual', 'Castelo Azul'), jogo(id.b, 'diferente', 'Do Sync', { steamId: 20 }), jogo('m', 'mapa', 'Com mapa', { mapa: {} })] }));
+  const before = w.read('sync/estado.json'), { s, seen } = service(t, w);
+  await s.refreshSteam(); await s.enter();
+  await assert.rejects(s.adopt(), /continua cuidando/);
+  seen.here = false; s.foreign = undefined;
+  assert.equal((await s.overview()).syncGone, true); assert.equal((await s.badges())['local:1'], 'alert');
+  const v = (await s.view('local:1')).slots[0]; assert.equal(v.abandoned, true); assert.match(v.detail, /ninguém está enviando/);
+  assert.match((await s.picked('local:1', 'local:1', w.at('igual'))).problem, /GameModeSync/, 'antes do sim, nada muda');
+  assert.deepEqual(await s.adopt(), { linked: 2, review: 1, left: ['Com mapa'] });
+  assert.equal((await s.view('local:1')).slots[0].owner, 'launcher'); assert.equal((await s.view('local:1')).slots[0].status, 'synced');
+  assert.equal((await s.view('steam:20')).slots[0].status, 'conflict'); assert.equal(w.read('diferente/1.sav'), 'daqui', 'diferença nunca é resolvida sozinha');
+  assert.equal((await s.overview()).syncGone, false);
+  // O launcher envia de verdade depois de assumir.
+  w.put('igual/1.sav', 'dois'); await s.after('local:1'); await other.sync('a', null); assert.equal(w.read('deck/1.sav'), 'dois');
+  // Ele voltou: as pastas são dele e o launcher para de enviar.
+  seen.here = true; s.foreign = undefined;
+  assert.equal((await s.view('local:1')).slots[0].owner, 'sync-app'); assert.equal(w.has('nuvem/assumido.json'), false);
+  w.put('igual/1.sav', 'três'); await s.after('local:1'); await other.sync('a', null); assert.equal(w.read('deck/1.sav'), 'dois');
+  // Saiu de novo: pergunta outra vez e não perde o que já estava ligado.
+  seen.here = false; s.foreign = undefined;
+  assert.equal((await s.view('local:1')).slots[0].abandoned, true);
+  assert.deepEqual(await s.adopt(), { linked: 0, review: 0, left: ['Com mapa'] });
+  assert.equal(w.read('sync/estado.json'), before, 'o arquivo dele nunca é tocado');
 });
 test('serviço: traz antes de jogar, envia depois e só para num conflito', async t => {
   const w = place(t), { s, seen } = service(t, w), other = pc(w, 'Deck');

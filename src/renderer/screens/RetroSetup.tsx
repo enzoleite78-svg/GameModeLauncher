@@ -143,7 +143,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
           const r = await call(() => window.api.retroAddEmulator(preset, modal.system));
           if (r === undefined) return;
           closeModal('rs-emu');
-          if (r) { sfx.accept(); toast(r.warning ?? 'Emulador cadastrado.', r.warning ? 'warn' : 'ok'); setRetroState(r.state); }
+          if (r) { sfx.accept(); toast(r.warning ?? (r.folders.length ? `Emulador cadastrado. Já encontrei: ${r.folders.join(' e ')}.` : 'Emulador cadastrado.'), r.warning ? 'warn' : 'ok'); setRetroState(r.state); }
         }}
         detect={() => { setModal(null); void detect(); }} />}
       {modal?.kind === 'args' && <ArgsEditor emu={emus.find(e => e.id === modal.id)!} call={call}

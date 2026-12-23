@@ -1,6 +1,7 @@
 // Motor de artes do Retrô (v1.3): capa, cartucho/disco, verso, lombada, logo e fundo, sem conta nem chave.
 //
 //  - Capas: miniaturas do libretro, pelo espelho oficial no GitHub (uma lista de nomes por console).
+//  - GameCube e Wii: capa, disco, verso e lombada do GameTDB, pelo código gravado no próprio jogo (v1.8).
 //  - O resto: base aberta do LaunchBox, baixada uma vez quando a pessoa pede (cerca de 112 MB) e resumida por console.
 //
 // As fontes, a tabela de plataformas e a normalização de títulos vêm do BoxShelf (main/covers.js e main/lbindex.js,
@@ -45,6 +46,11 @@ const SOURCES: Record<string, [string | null, string]> = {
   pce: ['NEC_-_PC_Engine_-_TurboGrafx_16', 'NEC TurboGrafx-16'],
   arcade: ['FBNeo_-_Arcade_Games', 'Arcade'],
 };
+const TDB_REGIONS: Record<string, string[]> = { E: ['US'], N: ['US'], J: ['JA'], K: ['KO'], P: ['EN', 'FR', 'DE', 'ES', 'IT', 'NL'], D: ['DE', 'EN'], F: ['FR', 'EN'], S: ['ES', 'EN'], I: ['IT', 'EN'], H: ['NL', 'EN'] };
+const TDB_NAMES: Record<string, Region> = { US: 'us', JA: 'jp', KO: 'other' };
+/** Onde fica o código do disco em cada formato de GameCube e Wii. */
+const DISC_ID: Record<string, number> = { '.iso': 0, '.gcm': 0, '.rvz': 0x58, '.wia': 0x58, '.ciso': 0x8000, '.wbfs': 0x200 };
+const OFFLINE = 'O site do LaunchBox está fora do ar agora. O launcher tenta de novo mais tarde.';
 const BASE = 'https://gamesdb.launchbox-app.com/Metadata.zip';
 const TYPES: Record<string, FoundKind> = { 'Box - Front': 'front', 'Box - Back': 'back', 'Box - Spine': 'spine',
   'Cart - Front': 'media', Disc: 'media', 'Clear Logo': 'logo', 'Fanart - Background': 'hero' };
@@ -79,7 +85,7 @@ const rank = (own: Region, r: Region) => r === own && own !== 'other' ? -1 : ORD
 
 /** Base resumida de um console: títulos comparáveis e imagens [tipo, região, arquivo]. */
 interface Entry { t: string; n: string[]; i: [FoundKind, string, string][] }
-interface Found { label: string; source: BoxArtOption['source']; url: string }
+interface Found { label: string; source: BoxArtOption['source']; url: string; /** Parte da capa inteira do GameTDB (verso | lombada | frente). */ cut?: 'back' | 'spine' }
 
 const XML: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
 function field(block: string, name: string) {
@@ -157,6 +163,8 @@ export interface BoxArtSources {
   auto: () => boolean;
   /** Reduz imagens grandes demais para a estante. Ausente = guarda como veio. */
   shrink?: (bytes: Buffer, w: number, h: number) => Buffer;
+  /** Recorta uma faixa vertical, de `from` a `to` (0 a 1). Ausente = sem verso e lombada do GameTDB. */
+  crop?: (bytes: Buffer, from: number, to: number) => Buffer;
 }
 
 export class BoxArt {
@@ -166,7 +174,9 @@ export class BoxArt {
   private queued = new Map<string, RetroGame>();
   private lists = new Map<string, Promise<Map<string, string[]> | null>>();
   private bases = new Map<string, Promise<Entry[]>>();
-  private tokens = new Map<string, { id: string; kind: FoundKind; url: string; bytes?: Promise<Buffer> }>();
+  private tokens = new Map<string, { id: string; kind: FoundKind; url: string; cut?: Found['cut']; bytes?: Promise<Buffer> }>();
+  /** Próxima tentativa automática de baixar a base. */
+  private baseAfter = 0;
   /** Endereços que falharam nesta sessão: não insistir a cada leitura das pastas. */
   private missed = new Set<string>();
 
@@ -196,10 +206,10 @@ export class BoxArt {
       if (!info || Date.now() - info.at > 90 * DAY) try { await this.buildBase(); }
       catch (e) {
         if (this.stop) throw e;
-        if (!info) warning = 'A base de cartuchos e discos não pôde ser baixada. Só as capas foram buscadas.';
+        if (!info) warning = e instanceof Error && e.message === OFFLINE ? OFFLINE : 'A base de cartuchos e discos não pôde ser baixada. Só as capas foram buscadas.';
       }
       if (mode === 'all') await this.fill(this.io.catalog.retro.games);
-      else if (warning) throw new Error('A base não pôde ser baixada. Confira a conexão e tente de novo.');
+      else if (warning) throw new Error(warning === OFFLINE ? OFFLINE : 'A base não pôde ser baixada. Confira a conexão e tente de novo.');
       return warning;
     });
   }
@@ -215,7 +225,17 @@ export class BoxArt {
     if (!this.queued.size) return;
     const games = [...this.queued.values()];
     this.queued.clear();
-    this.work(async () => { await this.fill(games); return ''; });
+    this.work(async () => {
+      // As capas vêm primeiro, por serem leves. A base com o resto é baixada sozinha uma única vez, fora das partidas.
+      await this.fill(games);
+      if (this.stop || !this.io.auto() || Date.now() < this.baseAfter || await this.baseInfo() || !games.some(g => !g.hidden && !g.missing && SOURCES[this.system(g)])) return '';
+      this.baseAfter = Date.now() + 3 * 3600e3;
+      while (this.io.playing() && !this.stop) await new Promise(r => setTimeout(r, 3000).unref());
+      if (this.stop) return '';
+      try { await this.buildBase(); } catch { return ''; }
+      await this.fill(this.io.catalog.retro.games);
+      return '';
+    });
   }
 
   /** Montar a caixa de um jogo: completa cada parte que falta com a melhor opção encontrada. */
@@ -224,7 +244,7 @@ export class BoxArt {
     let saved = 0;
     await Promise.all(this.wanted(game, base).map(async kind => {
       const [best] = await this.find(game, kind);
-      if (best && await this.io.art.foundArt(game.id, kind, await this.image(best.url), 'auto')) saved++;
+      if (best && await this.io.art.foundArt(game.id, kind, await this.image(best.url, best.cut), 'auto')) saved++;
     }).map(p => p.catch(() => {})));
     return saved;
   }
@@ -235,7 +255,7 @@ export class BoxArt {
   private work(task: () => Promise<string>) {
     this.stop = false;
     this.state = { phase: 'art', done: 0, total: 0, saved: 0 };
-    this.run = task().then(message => message, e => this.stop ? 'Busca interrompida.' : e instanceof Error && /^A base/.test(e.message) ? e.message :
+    this.run = task().then(message => message, e => this.stop ? 'Busca interrompida.' : e instanceof Error && (e.message === OFFLINE || /^A base/.test(e.message)) ? e.message :
       'A busca parou. Confira a conexão e tente de novo.').then(message => {
       this.state = { ...this.state, phase: 'idle', message: message || undefined };
       this.run = undefined;
@@ -246,7 +266,7 @@ export class BoxArt {
   private wanted(game: RetroGame, base: boolean) {
     const retro = this.io.catalog.retro;
     const art = retro.art?.[game.id], hidden = retro.artHidden?.[game.id] ?? [];
-    return FOUND_KINDS.filter(k => !art?.[k] && !hidden.includes(k) && !(k === 'front' && game.cover) && (base || k === 'front'));
+    return FOUND_KINDS.filter(k => !art?.[k] && !hidden.includes(k) && !(k === 'front' && game.cover) && (base || k === 'front' || k !== 'logo' && k !== 'hero' && ['gc', 'wii'].includes(this.system(game))));
   }
 
   private async fill(games: RetroGame[]) {
@@ -264,10 +284,10 @@ export class BoxArt {
         for (const kind of this.wanted(game, base)) {
           if (this.stop) break;
           const [best] = await this.find(game, kind).catch(() => []);
-          if (!best || this.missed.has(best.url)) continue;
+          if (!best || this.missed.has(best.url + kind)) continue;
           try {
-            if (await this.io.art.foundArt(game.id, kind, await this.image(best.url), 'auto')) { this.state.saved++; this.io.changed(); }
-          } catch { this.missed.add(best.url); }
+            if (await this.io.art.foundArt(game.id, kind, await this.image(best.url, best.cut), 'auto')) { this.state.saved++; this.io.changed(); }
+          } catch { this.missed.add(best.url + kind); }
         }
         this.state.done++;
       }
@@ -316,7 +336,22 @@ export class BoxArt {
       // Mesma região: a miniatura do libretro vem antes, por seguir o nome do arquivo.
       out.push({ label: e.t + (LABEL[r] ? ' · ' + LABEL[r] : ''), source: 'LaunchBox', rank: rank(own, r) + .5, url: 'https://images.launchbox-app.com/' + encodeURIComponent(file) });
     }
+    if (!query) out.push(...await this.tdb(game, kind));
     return out.sort((a, b) => a.rank - b.rank);
+  }
+
+  /** GameTDB: o endereço sai do código do disco, então o jogo nunca é confundido com outro. */
+  private async tdb(game: RetroGame, kind: FoundKind): Promise<(Found & { rank: number })[]> {
+    const at = DISC_ID[path.extname(game.path).toLowerCase()];
+    if (!['gc', 'wii'].includes(game.system) || game.kind !== 'rom' || at === undefined || kind === 'logo' || kind === 'hero') return [];
+    const cut = kind === 'back' || kind === 'spine' ? kind : undefined;
+    if (cut && !this.io.crop) return [];
+    const id = Buffer.alloc(6);
+    try { const f = await fs.open(game.path, 'r'); try { await f.read(id, 0, 6, at); } finally { await f.close(); } } catch { return []; }
+    const code = id.toString('latin1');
+    if (!/^[A-Z0-9]{6}$/.test(code)) return [];
+    return (TDB_REGIONS[code[3]] ?? ['US', 'EN']).map((r, i) => ({ label: `${game.title} · ${LABEL[TDB_NAMES[r] ?? 'eu'] || 'Coreia'}`, source: 'GameTDB' as const, cut,
+      rank: (kind === 'front' ? 8 : 6) + i, url: `https://art.gametdb.com/wii/${cut ? 'coverfullHQ' : kind === 'media' ? 'disc' : 'coverHQ'}/${r}/${code}.png` }));
   }
 
   private thumb = (repo: string, name: string) =>
@@ -335,12 +370,18 @@ export class BoxArt {
     return Buffer.concat(parts, size);
   }
 
-  private async image(url: string) {
+  private async image(url: string, cut?: Found['cut']) {
     let bytes: Buffer = await this.get(url, IMAGE_LIMIT);
     // Capas repetidas são atalhos no repositório: o conteúdo é só o nome do arquivo de destino.
     if (bytes.length < 300 && url.startsWith('https://raw.githubusercontent.com/')) {
       const target = bytes.toString('utf8').trim();
       if (/^[^/\\\x00-\x1f]{1,250}\.png$/.test(target)) bytes = await this.get(url.slice(0, url.lastIndexOf('/') + 1) + encodeURIComponent(target), IMAGE_LIMIT);
+    }
+    if (cut) {
+      const full = imageInfo(bytes);
+      if (full.w < full.h * 1.2) throw new Error('Esta imagem não é a capa inteira.');
+      // Estojo de DVD aberto: 129,5 mm de verso, 14 mm de lombada e 129,5 mm de frente.
+      bytes = cut === 'back' ? this.io.crop!(bytes, 0, .474) : this.io.crop!(bytes, .474, .526);
     }
     const { w, h } = imageInfo(bytes);
     if (this.io.shrink && (Math.max(w, h) > 1600 || bytes.length > 1.5e6)) {
@@ -413,7 +454,7 @@ export class BoxArt {
     step(0);
     try {
       const res = await this.io.fetch(BASE, { headers: { 'User-Agent': 'GameModeLauncher' }, redirect: 'error', signal: AbortSignal.timeout(30 * 60_000) });
-      if (!res.ok || !res.body) throw new Error('Resposta indisponível.');
+      if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error(res.status >= 500 || res.status === 429 ? OFFLINE : 'Resposta indisponível.'); }
       const expected = Number(res.headers.get('content-length')) || 115e6;
       const out = await fs.open(file, 'w');
       try {
@@ -481,21 +522,26 @@ export class BoxArt {
     if (query !== undefined && (typeof query !== 'string' || query.length > 200)) throw new Error('Busca inválida.');
     const base = !!await this.baseInfo();
     if (!SOURCES[this.system(game)]) return { items: [], base, message: 'Este console não tem busca de artes.' };
-    const found = (await this.find(game, kind as FoundKind, query?.trim() || undefined)).slice(0, 48);
+    const all = (await this.find(game, kind as FoundKind, query?.trim() || undefined)).slice(0, 48);
+    // Os endereços do GameTDB são montados: só aparece o que existe mesmo.
+    const ready = new Map<Found, Buffer>();
+    await Promise.all(all.filter(f => f.source === 'GameTDB').map(async f => { const b = await this.image(f.url, f.cut).catch(() => null); if (b) ready.set(f, b); }));
+    const found = all.filter(f => f.source !== 'GameTDB' || ready.has(f));
     const items = found.map(f => {
       const token = randomUUID();
-      this.tokens.set(token, { id: game.id, kind: kind as FoundKind, url: f.url });
+      this.tokens.set(token, { id: game.id, kind: kind as FoundKind, url: f.url, cut: f.cut, ...(ready.has(f) ? { bytes: Promise.resolve(ready.get(f)!) } : {}) });
       return { token, label: f.label, source: f.source };
     });
     while (this.tokens.size > 200) this.tokens.delete(this.tokens.keys().next().value!);
     const offline = kind === 'front' && SOURCES[this.system(game)][0] && !await this.list(this.system(game));
-    return { items, base, message: offline && !items.length ? 'Não foi possível consultar as capas agora. Confira a conexão.' : undefined };
+    return { items, base, message: items.length ? undefined : offline ? 'Não foi possível consultar as capas agora. Confira a conexão.' :
+      !base && kind !== 'front' ? 'Verso, lombada, disco, logo e fundo vêm de uma base que ainda não foi baixada neste PC. Baixe uma vez e ela vale para todos os jogos.' : undefined };
   }
 
   private preview(token: string) {
     const item = this.tokens.get(token);
     if (!item) return undefined;
-    item.bytes ??= this.image(item.url).catch(e => { item.bytes = undefined; throw e; });
+    item.bytes ??= this.image(item.url, item.cut).catch(e => { item.bytes = undefined; throw e; });
     return item.bytes;
   }
 

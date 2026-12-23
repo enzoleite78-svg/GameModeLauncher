@@ -85,6 +85,13 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/main/music.ts` e `renderer/lib/music.ts` — música de fundo escolhida pela pessoa, só no modo PC e sem jogo aberto.
 - `src/main/bluetoothTool.ts` — procura, pareamento, remoção e rádio Bluetooth por WinRT (C# compilado pelo PowerShell do Windows). `wireless.ts` guarda os endereços e entrega só tokens; os testes trocam o `spawn` em `tests/electron-ui.cjs`.
 - `src/main/boxArt.ts`, `src/shared/boxArt.ts` e `components/ArtFinder.tsx` — motor de artes do Retrô: capas do libretro-thumbnails (GitHub) e base do LaunchBox (112 MB, só a pedido), resumidas em `userData/boxart`. Fonte `auto` nunca substitui arte local, escolhida ou removida; a escolha usa tokens (`gameimg://boxart/<token>`). Sem rede em testes e capturas (`BOXART_FIXTURE`, `BOXART_NAMES`).
+- `src/main/gameFacts.ts` — informações do Retrô (v1.8): Wikidata (nome igual e mesmo console) e Wikipédia em português. Só preenche campo vazio e não travado, um pedido por vez; cada jogo é consultado uma vez a cada 30 dias. Testes usam `FACTS_FIXTURE`.
+- `boxArt.ts` (v1.8): GameCube e Wii também usam o GameTDB, pelo código do disco. A base do LaunchBox é baixada sozinha uma vez, com nova tentativa depois de 3 horas se o site estiver fora do ar.
+- `cloudService.ts` (v1.8): o `estado.json` do GameModeSync só vale enquanto o programa existir no PC (`syncAppHere`: aberto, no início do Windows ou no caminho escolhido). Se ele sair, o launcher avisa e `adopt()` assume as pastas depois do sim; se ele voltar, as pastas são dele de novo. Na dúvida, ele está no PC.
+- Pastas de saves dos emuladores (v1.8): `RetroService.fillFolders()` preenche só as vazias, ao cadastrar ou trocar o emulador, ao abrir o launcher e ao fechar um jogo. "Esquecer pasta" grava `ownFolders` e a busca não a põe de volta. Nada é movido.
+- Foco (v1.8): regra de tema com `box-shadow` em botão precisa de `:not(:focus)`, senão apaga a marca do item escolhido. `tests/focus-ui.cjs` confere todas as telas nos dois temas.
+- `retroBox` (v1.8): caixas do Retrô em pequeno, médio e grande (`box-*` em `retroPicker.css`); `tests/box-size-ui.cjs` mede as sobreposições.
+- `gameFront.ts`: ter o foco não garante estar visível. Ao deixar de ficar por cima, o launcher vai para trás da janela do jogo (`placeBehind`).
 - `src/renderer/screens/RetroPicker.tsx` — tela inicial do Retrô (v1.3). A estante 3D abre pelo botão Museu (passo de teste `museum`).
 - `src/renderer/screens/Settings.tsx`, `components/SettingBlocks.tsx` e `ApiKey.tsx` — Configurações em categorias; `Setup.tsx` ficou só com o onboarding.
 - `details.ts` (`parseSets`) — conjuntos de conquistas da Steam (jogo base e DLCs), consulta pública sem chave.
@@ -114,11 +121,15 @@ npm run dist       # NSIS por usuário e portátil em release/
 - Chave do Google: nunca no código nem no Git. A pessoa escolhe o JSON nas Configurações (cifrado em `userData/nuvem/conta.json`) ou o build recebe `LAUNCHER_GOOGLE_KEY` (caminho do arquivo). Decisão do dono: a versão publicada leva a chave dentro, por isso `npm run dist` para se ela faltar (`--sem-chave` pula).
 - `src/main/steamCloud.ts` — quais jogos têm Steam Cloud e a última situação, só com arquivos locais (`appcache/appinfo` em 256 partes ou o arquivo único antigo).
 - Testes da nuvem: `tests/cloud.cjs` e `tests/cloud-ui.cjs` (`tests/cloud-kit.cjs` é apoio). Com `SAVE_HOME_SANDBOX` a nuvem é uma pasta do perfil temporário, sem internet.
+- `src/main/native/audio.ts` e `components/AudioOutputs.tsx` (v1.8): troca a saída de som no acesso rápido. `components/CloudPanel.tsx` é a aba Nuvem do acesso rápido. Pastas do GameModeSync só sincronizam por pedido (`native/signal.ts`, evento do Windows) em versões dele posteriores à 0.16.0.
+- Preparo do jogo (v1.8, ideias do GameModeOn, sem depender dele): `autoHdr.ts`, `dualScreens.ts` (Cemu, Azahar, Lime3DS e Citra), `playMode.ts` (Modo Jogo), `extraButtons.ts` + `extraPads.ts` (G7 Pro e Ultimate 2), `programs.ts` e `native/screens.ts`; tela em `components/Gameplay.tsx`. O que foi mudado é anotado em `preparo/` da pasta-base ANTES de mudar e desfeito ao fechar ou na próxima abertura; o que a pessoa mudou no meio fica. Nunca tocam em saves. Telas, HDR, som, energia, programas e controle são de mentira em testes e capturas (`pretend` em index.ts): nenhum teste mexe nos reais.
+- Botões extras gravam na memória do controle só durante um jogo do Retrô, com cópia do perfil antes. O protocolo do Ultimate 2 vem de MiguelSanzBr/8bitdo-ultimate2-linux (MIT).
+- Testes físicos pendentes da v1.8: Modo Jogo (inclusive fechado à força no meio), HDR por jogo, Wii U e 3DS com uma e duas telas conferindo o save, gravação no G7 real e o Ultimate 2, nunca testado em um controle de verdade.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
-## Estado atual (v1.7 — em desenvolvimento)
+## Estado atual (v1.7 — publicada, validação física pendente)
 
-Nuvem de saves e dados do launcher no Google Drive e situação da Steam Cloud em cada jogo. Testada com um Drive simulado e, nos dois sentidos, com o motor original do GameModeSync. Falta testar de verdade: login no Google, envio pelo Drive real, partida real e ida e volta com o Steam Deck.
+Nuvem de saves e dados do launcher no Google Drive e situação da Steam Cloud em cada jogo. Testada com um Drive simulado e, nos dois sentidos, com o motor original do GameModeSync. Login no Google e dados do launcher conferidos no Drive real. Falta testar de verdade: a pasta antiga mudar para `GameModeHub/Saves`, saves pelo Drive real, partida real e ida e volta com o Steam Deck.
 
 ## Estado anterior (v1.6 — publicada, validação física pendente)
 

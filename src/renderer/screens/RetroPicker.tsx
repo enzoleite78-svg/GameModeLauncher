@@ -14,7 +14,7 @@ export function RetroPicker({ games, data, open, details, favorite, museum, setu
   /** Ausente quando a estante 3D não está disponível. */
   museum?: () => void; setup: () => void; reading: () => void; active: boolean; consoleSound: ConsoleSound;
 }) {
-  const { retroLayout, menuPlace } = useSettings();
+  const { retroLayout, menuPlace, retroBox } = useSettings();
   const fav = (g: RetroGame) => !!data.play[g.id]?.favorite;
   const filters = useMemo(() => [
     { id: 'all', name: 'Todos', count: games.length },
@@ -32,10 +32,11 @@ export function RetroPicker({ games, data, open, details, favorite, museum, setu
       back: retroArtUrl(data, g.id, 'back'), shape: shelfOf(g),
       hero: retroArtUrl(data, g.id, 'hero') ?? retroArtUrl(data, g.id, 'shot'), logo: retroArtUrl(data, g.id, 'logo'), desc: meta?.desc,
       facts: [sys.name, g.kind === 'port' ? 'Port' : g.kind === 'recomp' ? 'Recomp' : null, meta?.year, meta?.genre, g.tags[0], time].flatMap(f => f ? [String(f)] : []), favorite: fav(g),
+      cloud: 'retro:' + g.id,
       missing: g.missing ? 'Arquivo indisponível agora' : undefined,
     };
   };
-  return <Picker kind="retro" layout={retroLayout} filters={filters} select={select} view={view} open={open} extra={details} extraLabel="Detalhes" favorite={favorite} active={active}
+  return <Picker kind="retro" size={retroBox} layout={retroLayout} filters={filters} select={select} view={view} open={open} extra={details} extraLabel="Detalhes" favorite={favorite} active={active}
     // Entrar em um console toca o som dele; "Todos" e "Favoritos" não têm som.
     onFilter={id => consoleSound.enter(systemById(id) ? id : null, !!data.consoleSounds?.[id])}
     tools={<><button {...nav('rp-reading')} data-nav-group="rp-tools" onClick={reading}>Revistas</button>

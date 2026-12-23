@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lowSpace } from '../../shared/storage';
 import { ModButtons } from './BackupControls';
+import { AudioOutputs } from './AudioOutputs';
+import { PlayModeButton } from './Gameplay';
+import { CloudPanel } from './CloudPanel';
 import { WirelessControls } from './WirelessControls';
 import { SystemControls,systemGroups,type SystemGroup } from './SystemControls';
 import { defaultShortcuts, gestureNames } from '../../shared/controllers';
@@ -72,6 +75,7 @@ const tabs = {
   controles: ['Controles', ['pads','battery'], 'M7.5 7.500h9a5 5 0 0 1 4.800 6.200l-.6 2.500a2.300 2.300 0 0 1-4 .9L15 15H9l-1.700 2.100a2.300 2.300 0 0 1-4-.9l-.6-2.500a5 5 0 0 1 4.800-6.200ZM8 9.800v3M6.500 11.300h3M16 10.300h.01M17.500 12h.01'],
   desempenho: ['Desempenho', ['system','power'], 'M4 17a8.500 8.500 0 1 1 16 0M12 15l4-5'],
   tela: ['Tela e áudio', ['display','audio'], 'M3.500 5h17v11.500h-17zM8.500 20h7'],
+  nuvem: ['Saves na nuvem', ['cloud'], 'M7.500 18.500a4 4 0 0 1-.6-7.950 5.500 5.500 0 0 1 10.600-.6A4.300 4.300 0 0 1 17 18.500ZM12 15.800v-4.300M10 13.300l2-2 2 2'],
   rede: ['Rede', ['wireless','network'], 'M4 10a11.500 11.500 0 0 1 16 0M7 13.200a7.200 7.200 0 0 1 10 0M10 16.300a3 3 0 0 1 4 0M12 19h.01'],
   sistema: ['Sistema', ['console','storage'], 'M12 3.500v8M7 6.500a7.500 7.500 0 1 0 10 0'],
 } as const;
@@ -186,12 +190,12 @@ export function QuickPanel({ external, close, deviceMode }: {
   const current=shown.includes(tab)?tab:shown[0];
   const visible=current?inTab(current):[];
   const groups=visible.filter(id=>Object.hasOwn(systemGroups,id)) as SystemGroup[];
-  const other=(id:string)=>id==='wireless' ? <section key={id} data-quick-module="wireless">
+  const other=(id:string)=>id==='cloud' ? <div key={id} data-quick-module="cloud"><CloudPanel external={external}/></div> : id==='wireless' ? <section key={id} data-quick-module="wireless">
       <h2>Wi-Fi e Bluetooth</h2><WirelessControls compact external={external}/>
     </section> : <section key={id} data-quick-module={id} data-nav={id==='actions'?undefined:''}
       data-nav-key={id==='actions'?undefined:'quick-read-'+id} tabIndex={id==='actions'?undefined:-1}>
       <h2>{quickNames[id as QuickModule]}</h2>
-      {id==='actions'?<><div className="quick-buttons">{actions.map(([action,label])=>{
+      {id==='actions'?<><PlayModeButton scope="quick"/><AudioOutputs scope="quick"/><div className="quick-buttons">{actions.map(([action,label])=>{
         // O painel dentro do launcher continua disponível em modo seguro.
         if (window.api.safeMode && (action === 'hud' || action === 'mouse' || action === 'keyboard' || action === 'discord')) return null;
         if (action === 'discord' && !settings.discordTab) return null;

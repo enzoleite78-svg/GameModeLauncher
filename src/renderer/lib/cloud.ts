@@ -20,4 +20,4 @@ function subscribe(listener: () => void) {
   return () => { listeners.delete(listener); };
 }
 export const useCloudBadge = (id: string) => useSyncExternalStore(subscribe, () => badges[id]);
-export const badgeText: Record<CloudBadge, string> = { steam: 'Nuvem da Steam', synced: 'Na nuvem', alert: 'A nuvem precisa de você', off: 'Nuvem desligada' };
+export const badgeText: Record<CloudBadge, string> = { steam: 'Nuvem da Steam', synced: 'Na nuvem', alert: 'A nuvem precisa de você', off: 'Nuvem desligada', waiting: 'Ainda não foi para a nuvem' };

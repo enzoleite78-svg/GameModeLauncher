@@ -3,6 +3,7 @@
 .card-cloud { position: absolute; right: .5rem; bottom: .5rem; z-index: 1; display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: .55rem; font-size: 1rem; background: rgba(6, 12, 20, .78); color: #8fe3b4; }
 .card-cloud.steam { color: #a9cdf0; }
 .card-cloud.alert { color: #ffc46b; }
+:is(.card-cloud, .cloud-chip).waiting { color: #cbd6e2; }
 .cloud-chip { display: inline-flex; align-items: center; gap: .45rem; color: #8fe3b4; }
 .cloud-chip.steam { color: #a9cdf0; }
 .cloud-chip.alert { color: #ffc46b; }

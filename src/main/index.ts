@@ -11,6 +11,14 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeI
 import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessionControls, type Family, type Haptic } from '../shared/controllers';
 import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
+import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind } from '../shared/gameplay';
+import { AutoHdr } from './autoHdr';
+import { DualScreens, isSecond, screenKind } from './dualScreens';
+import { ExtraButtons, fakePads, hidChannel } from './extraButtons';
+import { GameOptions } from './gameOptions';
+import { PlayMode, modeToken } from './playMode';
+import { closeProgram, isOpen, openProgram, openPrograms, sameProgram } from './programs';
+import { lightOnly, photograph, restoreScreens, screens as listScreens, setScreenHdr, type Rect, type Screen } from './native/screens';
 import { displayList, prepareDisplay } from './native/display';
 import { listPowerPlans, changePowerPlan } from './powerPlans';
 import { StorageService } from './storage';
@@ -22,7 +30,7 @@ import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoo
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames, storeOf } from '../shared/stores';
-import { foregroundPid, frontWindow, gameTargets, insideGame, minimizeQuietly, pcBattery, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
+import { fillScreen, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
 import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
 import { GameFreeze, freezable } from './gameFreeze';
@@ -38,6 +46,7 @@ import { ScreenScraper } from './screenscraper';
 import { RetroHashes } from './retroHash';
 import { RetroArtStore } from './retroArt';
 import { BoxArt } from './boxArt';
+import { GameFacts } from './gameFacts';
 import { Reading } from './reading';
 import { AvatarStore } from './avatar';
 import { DetailsView, validRect } from './detailsView';
@@ -53,9 +62,10 @@ import { RetroLauncher, tasklistAlive } from './retroLaunch';
 import { resumeView } from './retroResume';
 import { displayTitle, retroArtUrl, presetById, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import type { Game, GameState, LibraryPayload, OwnedResult, SavedLibrary } from '../shared/types';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { RetroAchievements } from './retroAchievements';
 import { readRaCredentials, raUsernameMask, saveRaCredentials, readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
 import { GridArt } from './gridArt';
@@ -83,8 +93,12 @@ import { download as raDownload } from './retroAchievements';
 import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { currentUser, findSteamPath, getRunningAppId, regQuery, scanSteam, steamAccounts } from './steam';
+import { emulatorPlaces } from './cloudPlaces';
 import { SaveHome } from './saveHome';
 import { CloudService, type CloudTarget } from './cloudService';
+import type { CloudAsk } from '../shared/cloud';
+import { audioOutputs, setAudioOutput } from './native/audio';
+import { signalEvent } from './native/signal';
 import { SteamCloud } from './steamCloud';
 import type { Emulator, RetroGame } from '../shared/retro';
 import { protect, unprotect } from './steamKey';
@@ -134,6 +148,7 @@ let overlay: Overlay | undefined;
 // v1.2: aba do Discord (criada em start(); o modo mouse dela roda no laço do XInput).
 let discordView: DiscordView | undefined;
 let input: NativeInput | undefined;
+let padsNow: (() => Pad[]) | undefined;
 let systemService: SystemService | undefined;
 let toggleHud: (()=>void) | undefined;
 let hudWindow: BrowserWindow | undefined;
@@ -148,7 +163,8 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
   ipcMain.handle(channel, (event, ...args) => {
     const frame = event.senderFrame;
     const pause = channel === 'pause:command' ||
-      (['quick:command','controllers:get','system:command','wireless:command','mods:status','mods:open'].includes(channel) && event.sender === overlay?.window?.webContents);
+      (['quick:command','controllers:get','system:command','wireless:command','mods:status','mods:open',
+        'audio:list','audio:choose','cloud:overview','cloud:folders','cloud:sync','cloud:syncAll','cloud:ask','mode:state','mode:toggle'].includes(channel) && event.sender === overlay?.window?.webContents);
     const hud = channel === 'quick:hudState';
     const owner = hud ? hudWindow : pause ? overlay?.window : win;
     if (!owner || !frame || event.sender !== owner.webContents ||
@@ -439,8 +455,13 @@ const steamQuiet = new SteamQuiet({
   now: () => Date.now(),
 });
 // v1.3: launcher por cima durante a abertura e jogo trazido para a frente quando a janela aparece.
+const ownWindow = () => win!.getNativeWindowHandle().readBigUInt64LE();
+// v1.8: preparo em volta do jogo, criado em start().
+let secondWindow: ScreenKind | undefined;
+let hdrBefore: ((id: string) => void) | undefined;
+let leaveMode: (() => Promise<unknown>) | undefined;
 const gameFront = new GameFront({
-  windows: pids => topWindows(pids),
+  windows: pids => topWindows(pids).filter(w => !secondWindow || !isSecond(secondWindow, w.title)),
   foreground: foregroundPid,
   self: process.pid,
   steam: steamPids,
@@ -448,9 +469,12 @@ const gameFront = new GameFront({
     if (!win || win.isDestroyed()) return;
     win.setAlwaysOnTop(on, on ? 'pop-up-menu' : 'normal');
     if (on) win.moveTop();
+    // Ao deixar de ficar por cima, o Windows ainda desenha o launcher sobre a janela que está em uso.
+    else if (foregroundPid() && foregroundPid() !== process.pid) placeBehind(ownWindow(), foregroundWindow());
   },
   focusSelf: () => { if (win && !win.isDestroyed()) win.focus(); },
   focus: hwnd => frontWindow(hwnd),
+  behind: hwnd => { if (win && !win.isDestroyed()) placeBehind(ownWindow(), hwnd); },
   yield: () => { if (win && !win.isDestroyed()) win.minimize(); },
   now: () => Date.now(),
 });
@@ -491,6 +515,7 @@ async function launch(appId: number) {
       steamQuiet.watch(90_000);
       gameFront.begin(() => steamGamePids(appId), catalog.settings.launchOnTop);
     }
+    hdrBefore?.('steam:' + appId);
     if (!startSteamSilently(appId)) await shell.openExternal(`steam://rungameid/${appId}`);
     watchGame(appId);
   } catch {
@@ -1066,6 +1091,10 @@ async function start() {
       // PNG pode ter transparência (cartuchos e logos recortados).
       return bytes[0] === 0x89 ? small.toPNG() : small.toJPEG(88);
     },
+    crop: (bytes, from, to) => {
+      const image = nativeImage.createFromBuffer(bytes), { width, height } = image.getSize();
+      return image.crop({ x: Math.round(width * from), y: 0, width: Math.max(1, Math.round(width * (to - from))), height }).toJPEG(90);
+    },
     fetch: async (url, init) => {
       if (!isolated) return net.fetch(url, init);
       const sample = process.env.BOXART_FIXTURE;
@@ -1075,6 +1104,23 @@ async function start() {
       throw new Error('Rede desligada nos testes.');
     },
   });
+  // Informações dos jogos (v1.8). Nos testes, FACTS_FIXTURE responde no lugar do Wikidata e da Wikipédia.
+  const facts = new GameFacts(path.join(app.getPath('userData'), 'boxart', 'informacoes.json'), {
+    catalog, playing: () => !!session || !!externalRunning || !!runningRetro?.runningId,
+    auto: () => catalog.settings.retroAutoArt && !safeMode && !isolated && !catalog.snapshot().readOnly,
+    changed: () => win?.webContents.send('retro:changed'), gap: isolated ? 0 : undefined,
+    fetch: async (url, init) => {
+      if (!isolated) return net.fetch(url, init);
+      const sample = process.env.FACTS_FIXTURE;
+      if (!sample) throw new Error('Rede desligada nos testes.');
+      const p = new URL(url).searchParams, all = JSON.parse(await fs.readFile(sample, 'utf8')) as Record<string, unknown>;
+      return Response.json(all[p.get('list') ?? p.get('props') ?? p.get('prop') ?? ''] ?? {});
+    },
+  });
+  handle('retro:facts', async (_, id) => {
+    if (catalog.snapshot().readOnly) throw new Error('Catálogo em somente leitura.');
+    return { result: await facts.one(id), state: await retro.state() };
+  });
   handle('boxart:status', () => boxArt.status());
   handle('boxart:start', (_, mode) => { if (catalog.snapshot().readOnly) throw new Error('Catálogo em somente leitura.'); boxArt.start(mode); });
   handle('boxart:cancel', () => boxArt.cancel());
@@ -1082,7 +1128,7 @@ async function start() {
   handle('boxart:pick', async (_, id, kind, token) => { await boxArt.pick(id, kind, token); return retro.state(); });
   handle('boxart:complete', async (_, id) => {
     if (catalog.snapshot().readOnly) throw new Error('Catálogo em somente leitura.');
-    return { saved: await boxArt.complete(id), state: retro.state() };
+    return { saved: await boxArt.complete(id), state: await retro.state() };
   });
   // Revistas, guias e manuais (v1.4). Sem rede nos testes: READING_FIXTURE responde no lugar do Internet Archive.
   const reading = new Reading(path.join(app.getPath('userData'), 'reading'), {
@@ -1266,12 +1312,14 @@ async function start() {
     if (report.added || report.truncated.length)
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
   }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000,
-    afterScan: async (games, config) => { hashes.scan(games); await art.scan(games, config); boxArt.auto(games); } });
+    afterScan: async (games, config) => { hashes.scan(games); await art.scan(games, config); boxArt.auto(games); facts.auto(games); } });
   const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'), !safeMode);
-  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models, () => hashes.snapshot);
+  const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models, () => hashes.snapshot,
+    emu => emulatorPlaces(emu, saveHomeMachine));
   const needWin = () => { if (!win || captureDir) throw new Error('Indisponível.'); return win; };
   // Arquivos partem do diálogo. A fixture só existe em perfis isolados de teste/captura.
   handle('retro:folder', (_, id, kind, action) => retro.folder(id, kind, action, action === 'choose' ? needWin() : undefined));
+  handle('retro:folderHints', (_, id) => retro.folderHints(id));
   handle('retro:shaderOptions', (_, id, game) => retro.shaderOptions(id, game));
   handle('retro:shader', (_, id, game, token) => retro.shader(id, game, token));
   handle('retro:bios', (_, id) => retro.checkFirmware(id));
@@ -1409,8 +1457,19 @@ async function start() {
   const steamTarget = (g: Game): CloudTarget => ({ id: g.id, name: g.name, steam: g.appId, dir: installed.get(g.appId) });
   const outsideTarget = (id: string, x: Installation): CloudTarget => ({ id, name: x.name, dir: x.only ? undefined : x.dir });
   const steamGames = () => (catalog.snapshot().library?.games ?? []).filter(g => g.source === 'steam');
+  const syncOpen = () => processFiles(file => /^GameModeSync\b.*\.exe$/i.test(path.basename(file)))[0]?.file;
+  /** O GameModeSync deste PC: aberto agora, escolhido no launcher ou no início do Windows. */
+  const syncFile = async () => {
+    const open = syncOpen();
+    if (open) return open;
+    const start = await regQuery('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'GameModeSync').catch(() => null);
+    for (const file of [catalog.modApps.sync, /^"([^"]+)"/.exec(start ?? '')?.[1]]) if (file && await fs.access(file).then(() => true, () => false)) return file;
+    return undefined;
+  };
   cloud = captureDir ? undefined : new CloudService({
     dir: path.join(app.getPath('userData'), 'nuvem'), syncApp: path.join(machine.roaming, 'GameModeSync'), machine,
+    syncAppHere: async () => sandbox ? !existsSync(path.join(machine.roaming, 'GameModeSync', 'sem-programa')) : !!await syncFile(),
+    syncAppOpen: () => sandbox ? !existsSync(path.join(machine.roaming, 'GameModeSync', 'fechado')) : !!syncOpen(),
     places: { home, documents: machine.documents, roaming: machine.roaming, local: machine.local, publicDir: process.env.PUBLIC, programData: process.env.ProgramData, windows: process.env.SystemRoot },
     forbidden: () => [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, machine.documents, machine.roaming, machine.local, path.dirname(machine.local), home, path.dirname(home),
       app.getPath('desktop'), app.getPath('downloads'), path.join(home, 'Saved Games'), path.join(machine.documents, 'My Games')].filter((p): p is string => !!p),
@@ -1444,7 +1503,7 @@ async function start() {
     auto: () => !safeMode && catalog.settings.cloudAuto,
     idle: () => !session && !externalPending && !externalRunning && !runningRetro?.busy && !preparing && !configuring && !backup.writing && !saves.writing && !saveHome.busy && !releases.applying,
     openUrl: url => shell.openExternal(url),
-    notify: n => win?.webContents.send('cloud:notice', n), changed: () => win?.webContents.send('cloud:changed'),
+    notify: n => win?.webContents.send('cloud:notice', n), changed: () => { win?.webContents.send('cloud:changed'); overlay?.window?.webContents.send('cloud:changed'); },
     conflict: (id, key) => win?.webContents.send('cloud:conflict', { id, key }),
     launcher: {
       // Cada pessoa tem a própria pasta. Em outro PC, vale o perfil com o mesmo nome.
@@ -1462,6 +1521,18 @@ async function start() {
   handle('cloud:view', (_, id, check) => clouds().view(id, check === true && !safeMode));
   handle('cloud:badges', () => cloud?.badges() ?? {});
   handle('cloud:overview', () => clouds().overview());
+  handle('cloud:folders', (_, check) => clouds().folders(check === true && !safeMode));
+  // O GameModeSync sincroniza as pastas dele: o launcher só pede. Quem envia e baixa é sempre ele.
+  handle('cloud:ask', async (_, only): Promise<CloudAsk> => {
+    clouds();
+    if (sandbox) { await fs.appendFile(path.join(sandbox, 'pedidos-sync.txt'), only === 'open' ? 'abrir\n' : 'sincronizar\n'); return only === 'open' ? 'opened' : 'asked'; }
+    const data = path.join(machine.roaming, 'GameModeSync').toLowerCase(), mark = createHash('sha256').update(data).digest('hex').slice(0, 16).toUpperCase();
+    if (only !== 'open' && signalEvent('GameModeSync.Sincronizar.' + mark)) return 'asked';
+    const file = await syncFile(), running = !!syncOpen();
+    if (only !== 'open' && running) return 'old';
+    await openModApp({ sync: file }, 'sync', undefined, only !== 'open', only !== 'open');
+    return 'opened';
+  });
   handle('cloud:key', async () => {
     const picked = await dialog.showOpenDialog(needWin(), { title: 'Chave do Google (arquivo JSON)', properties: ['openFile', 'dontAddToRecent'], filters: [{ name: 'JSON', extensions: ['json'] }] });
     return picked.canceled || !picked.filePaths[0] ? null : clouds().useKey(picked.filePaths[0]);
@@ -1477,6 +1548,7 @@ async function start() {
   handle('cloud:connect', (_, token, cloudId) => { idle(); return clouds().connect(token, cloudId); });
   handle('cloud:disconnect', (_, key) => clouds().disconnect(key));
   handle('cloud:sync', (_, key, choice) => { idle(); return clouds().run(key, choice); });
+  handle('cloud:adopt', () => { idle(); return clouds().adopt(); });
   handle('cloud:syncAll', () => { idle(); return clouds().cycle(true); });
   handle('cloud:launcher', (_, on) => { idle(); return clouds().keepLauncher(on); });
   handle('cloud:versions', (_, key) => clouds().versions(key));
@@ -1524,20 +1596,184 @@ async function start() {
 
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
   let lastEmulator: Emulator | undefined;
+  // ---------- v1.8: HDR, duas telas, Modo Jogo e botões extras ----------
+  // Capturas e testes de interface usam telas, programas e controle de mentira: nada do PC muda.
+  const pretend = !!captureDir || !!sandbox;
+  const fakeScreens: Screen[] = [
+    { path: 'tela-tv', name: 'TV da sala', active: true, primary: true, hdr: false, rect: { x: 0, y: 0, width: 1920, height: 1080 } },
+    { path: 'tela-pc', name: 'Monitor do PC', active: true, primary: false, hdr: null, rect: { x: 1920, y: 0, width: 1920, height: 1080 } }];
+  const fakePrograms = [{ exe: 'C:\\Apps\\Navegador.exe', name: 'Navegador', window: true }, { exe: 'C:\\Apps\\Conversa.exe', name: 'Conversa', window: true }];
+  const fakeClosed = new Set<string>();
+  const screensNow = () => pretend ? fakeScreens : listScreens();
+  const hdrNow = (at: string, on: boolean) => {
+    if (!pretend) return setScreenHdr(at, on);
+    const s = fakeScreens.find(x => x.path === at);
+    if (s) s.hdr = on;
+    return !!s;
+  };
+  const gameOptions = new GameOptions(path.join(app.getPath('userData'), 'game-options.json'));
+  // O que falta devolver ao Windows, aos emuladores e ao controle é do PC, não do perfil.
+  const pcData = (name: string) => path.join(profiles.base, 'preparo', name);
+  const inGame = () => !!session || !!externalPending || !!externalRunning || !!runningRetro?.busy;
+  const autoHdr = new AutoHdr({ file: pcData('hdr.json'), io: { screens: screensNow, set: hdrNow }, playing: inGame });
+  hdrBefore = id => {
+    const choice = gameOptions.hdr(id);
+    if (!safeMode && (choice === 'on' || choice === 'follow' && catalog.settings.autoHdr)) autoHdr.start();
+  };
+  const notice = (text: string) => win?.webContents.send('gameplay:notice', text);
+  const exeOpen = (exe: string) => processFiles(f => f.toLowerCase() === exe.toLowerCase()).length > 0;
+  const dualScreens = new DualScreens(pcData('telas'), saveHomeMachine.roaming, exeOpen);
+  let settling: NodeJS.Timeout | undefined;
+  /** Devolve a configuração do emulador assim que ele estiver fechado, inclusive depois de uma queda do launcher. */
+  const settleScreens = () => {
+    if (settling || !dualScreens.pending) return;
+    const step = () => void dualScreens.restore().catch(() => {}).finally(() => { settling = dualScreens.pending ? later(step, 5000) : undefined; settling?.unref(); });
+    settling = later(step, 0);
+  };
+  settleScreens();
+  let screenPlan: { kind: ScreenKind; choice: ScreenChoice; slot: number; rect: Rect | null } | null = null;
+  let asking: { token: string; done: (r: { choice: ScreenChoice; remember: boolean } | null) => void } | undefined;
+  /** A escolhida; senão, a primeira acesa que não é a principal. */
+  const secondScreen = () => {
+    const list = screensNow().filter(s => !s.primary);
+    return list.find(s => s.path === gameOptions.second) ?? list.find(s => s.active) ?? list[0];
+  };
+  const screenItems = (): ScreenItem[] => { const second = secondScreen();
+    return screensNow().map(s => ({ id: modeToken(s.path), name: s.name, active: s.active, primary: s.primary, chosen: s === second || s.path === second?.path })); };
+  /** Número do controle que está com o botão de confirmar apertado agora. */
+  const confirmingPad = () => { const held = padsNow?.().find(p => p.buttons & 0x1000); return held ? held.player - 1 : -1; };
+  async function chooseScreens(id: unknown, emulatorId: unknown) {
+    const game = catalog.retro.games.find(g => g.id === id), emu = game?.kind === 'rom' ? retroLauncher.resolveEmulator(game, typeof emulatorId === 'string' ? emulatorId : null) : null;
+    const kind = screenKind(emu);
+    if (!game || !kind || safeMode || !catalog.settings.twoScreens) return null;
+    const key = 'retro:' + game.id, kept = gameOptions.screens(key), second = secondScreen();
+    if (kept === 'one') return { kind, choice: kept, slot: -1, rect: null };
+    if (kept === 'two' && second?.active) return { kind, choice: kept, slot: confirmingPad(), rect: second.rect };
+    if (!kept && !second?.active) return null;
+    asking?.done(null);
+    const token = randomUUID();
+    const reply = await new Promise<{ choice: ScreenChoice; remember: boolean } | null>(done => {
+      asking = { token, done };
+      win?.webContents.send('screens:ask', { token, kind, game: catalog.retro.meta?.[game.id]?.title ?? game.title, screens: screenItems(),
+        notice: kept ? (second ? second.name + ' está desligada.' : 'A segunda tela não está ligada ao PC.') + ' Ligue o monitor ou jogue com uma tela.' : '' } satisfies ScreenAsk);
+    }).finally(() => { if (asking?.token === token) asking = undefined; });
+    if (!reply) throw new Error('Tudo bem, o jogo não foi aberto.');
+    if (reply.remember) gameOptions.setScreens(key, reply.choice);
+    return { kind, choice: reply.choice, slot: confirmingPad(), rect: reply.choice === 'two' ? secondScreen()?.rect ?? null : null };
+  }
+  /** Chamada com o emulador fechado, logo antes de abrir. Um problema aqui não impede o jogo. */
+  async function openScreens(emu: Emulator) {
+    settleScreens();
+    if (!screenPlan) return;
+    const { kind, choice, slot, rect } = screenPlan;
+    try { await dualScreens.apply(emu, kind, choice, slot, rect); }
+    catch (err) { screenPlan = null; notice((err instanceof Error ? err.message : 'Não foi possível trocar as telas.') + ' O jogo abre como estava.'); }
+  }
+  /** Leva a segunda janela para o outro monitor e devolve o foco ao jogo. */
+  function placeSecond() {
+    const plan = screenPlan, start = Date.now();
+    screenPlan = null;
+    secondWindow = undefined;
+    if (plan?.choice !== 'two' || !plan.rect || pretend) return;
+    const { kind, rect } = plan;
+    secondWindow = kind;
+    let steady = 0;
+    const step = () => {
+      if (!runningRetro?.runningId) { secondWindow = undefined; return; }
+      const list = topWindows(retroPids()), other = list.find(w => isSecond(kind, w.title));
+      steady = other && fillScreen(other.hwnd, rect) ? steady + 1 : 0;
+      if (other && steady >= 4) {
+        const main = list.filter(w => w !== other && !w.owned).sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0))[0];
+        if (main && String(foregroundWindow()) === String(other.hwnd)) frontWindow(main.hwnd);
+        return;
+      }
+      if (Date.now() - start > 60_000) { if (!other) notice('O emulador não abriu a segunda tela neste jogo.'); return; }
+      later(step, 300).unref();
+    };
+    later(step, 500).unref();
+  }
+  const playMode = new PlayMode({ config: path.join(app.getPath('userData'), 'play-mode.json'), state: pcData('modo-jogo.json') }, {
+    screens: screensNow, hdr: hdrNow, wait: ms => new Promise(r => setTimeout(r, pretend ? 1 : ms)),
+    photograph: () => pretend ? { paths: '', modes: '', targets: [], active: fakeScreens.filter(s => s.active).map(s => s.path), primary: 'tela-tv' } : photograph(),
+    light: async list => { if (!pretend) return lightOnly(list, list.length === 1 ? list[0] : screensNow().find(s => s.primary)?.path); for (const s of fakeScreens) s.active = list.includes(s.path); return true; },
+    restore: async shot => { if (!pretend) return restoreScreens(shot); for (const s of fakeScreens) s.active = shot.active.includes(s.path); return true; },
+    audio: () => outputs(), setAudio: id => setOutput(id),
+    plans: async () => pretend ? demoPlans : listPowerPlans(), setPlan: async id => pretend || changePowerPlan(id),
+    programs: () => pretend ? fakePrograms.filter(p => !fakeClosed.has(p.exe)) : openPrograms([...installed.values(), ...[...installations.values()].map(i => i.dir), ...catalog.retro.emulators.map(e => path.dirname(e.exe))].filter(Boolean)),
+    same: sameProgram, isOpen: exe => pretend ? !fakeClosed.has(exe) : isOpen(exe),
+    close: async exe => pretend ? !!fakeClosed.add(exe) : closeProgram(exe), open: async exe => pretend ? fakeClosed.delete(exe) : openProgram(exe),
+    takeHdr: () => autoHdr.release(),
+    moved: () => { if (!pretend) later(() => {
+      if (!win || win.isDestroyed() || !win.isFullScreen()) return;
+      const area = screen.getDisplayMatching(win.getBounds()).bounds;
+      win.setFullScreen(false); win.setBounds(area); win.setFullScreen(true);
+    }, 700).unref(); },
+  });
+  const modeReady = () => { if (safeMode) throw new Error('Indisponível no modo seguro.'); };
+  handle('mode:state', (_, brief) => playMode.state(brief === true));
+  handle('mode:toggle', () => { modeReady(); return playMode.toggle(); });
+  handle('mode:change', (_, change) => { modeReady(); return playMode.change(change as PlayModeChange); });
+  leaveMode = async () => {
+    // O jogo já fechou e o launcher está saindo antes dos 10 segundos: devolve o HDR agora.
+    if (!inGame() && autoHdr.pending) autoHdr.restore();
+    if (catalog.settings.playModeExit && playMode.on && !playMode.busy && !safeMode) await playMode.disable();
+  };
+  if (!safeMode && !captureDir) later(() => { if (catalog.settings.playModeStart && !playMode.on) void Promise.resolve().then(() => playMode.enable()).catch(() => {}); }, 1500).unref();
+  const extraButtons = new ExtraButtons(pcData('controles'), gameOptions,
+    pretend ? fakePads(path.join(app.getPath('userData'), 'controle-de-teste.bin')) : { list: () => safeMode ? [] : listHid(), open: (info, model) => hidChannel(openHid(info.path), model.pages) },
+    () => catalog.settings.extraButtons);
+  const optionId = (id: unknown) => { if (typeof id !== 'string' || !id || id.length > 200) throw new Error('Jogo inválido.'); return id; };
+  const gameScope = (id: unknown) => id === null || id === undefined ? null : optionId(id);
+  handle('extras:state', (_, game) => extraButtons.state(gameScope(game)));
+  handle('extras:set', async (_, pad, game, button, target) => { modeReady(); await extraButtons.set(pad, gameScope(game), button, target); return extraButtons.state(gameScope(game)); });
+  handle('extras:prepare', (_, pad) => { modeReady(); return extraButtons.prepare(pad); });
+  const playOptions = (id: string): PlayOptions => {
+    const game = id.startsWith('retro:') ? catalog.retro.games.find(g => g.id === id.slice(6)) : undefined;
+    const kind = game?.kind === 'rom' ? screenKind(retroLauncher.resolveEmulator(game)) : null;
+    return { hdr: gameOptions.hdr(id), autoHdr: catalog.settings.autoHdr, screens: kind && { kind, choice: gameOptions.screens(id) ?? 'ask', enabled: catalog.settings.twoScreens } };
+  };
+  handle('gameplay:options', (_, id) => playOptions(optionId(id)));
+  handle('gameplay:set', (_, value, key, choice) => {
+    const id = optionId(value);
+    if (key === 'hdr' && (choice === 'follow' || choice === 'on' || choice === 'off')) gameOptions.setHdr(id, choice);
+    else if (key === 'screens' && (choice === 'ask' || choice === 'one' || choice === 'two')) gameOptions.setScreens(id, choice === 'ask' ? null : choice);
+    else throw new Error('Opção inválida.');
+    return playOptions(id);
+  });
+  // Os dois programas fariam a mesma coisa ao mesmo tempo. O launcher só avisa: nunca lê a configuração dele nem o fecha.
+  handle('gameplay:modeOn', () => pretend ? false : processFiles(f => path.basename(f).toLowerCase() === 'gamemodeon.exe').length > 0);
+  handle('screens:list', () => screenItems());
+  handle('screens:second', (_, id) => {
+    const found = screensNow().find(s => !s.primary && modeToken(s.path) === id);
+    if (!found) throw new Error('Esta tela não está mais ligada ao PC.');
+    gameOptions.setSecond(found.path);
+    return screenItems();
+  });
+  handle('screens:answer', (_, token, reply) => {
+    if (!asking || asking.token !== token) return;
+    const r = reply as { choice?: unknown; remember?: unknown } | null;
+    if (r && r.choice !== 'one' && r.choice !== 'two') throw new Error('Opção inválida.');
+    if (r?.choice === 'two' && !secondScreen()?.active) throw new Error('A segunda tela está desligada. Ligue o monitor ou jogue com uma tela.');
+    asking.done(r && { choice: r.choice as ScreenChoice, remember: r.remember === true });
+  });
   const retroLauncher = new RetroLauncher(catalog, {
-    ready: emu => { lastEmulator = emu; return saveHome.ensureAvailable(emu); },
+    ready: async emu => { lastEmulator = emu; await saveHome.ensureAvailable(emu); await openScreens(emu); },
     statesDir: emu => saveHome.statesDir(emu),
     state: s => win?.webContents.send('retro:run', s),
     running: game => {
       armCapture('retro:' + game.id, game.title);
       // O emulador abre sem diálogos: só falta garantir que a janela dele venha para a frente.
       if (!safeMode) { gameFront.begin(retroPids, false); gameFront.confirmed(); }
+      if (!safeMode) extraButtons.playing('retro:' + game.id);
+      placeSecond();
     },
-    beforeGame: game => saves.begin(game),
-    afterGame: game => { cloudAfter('retro:' + game.id, game.kind === 'rom' ? lastEmulator : undefined); return saves.end(game); },
+    beforeGame: game => { hdrBefore?.('retro:' + game.id); return saves.begin(game); },
+    afterGame: async game => { await dualScreens.restore().catch(() => {}); cloudAfter('retro:' + game.id, game.kind === 'rom' ? lastEmulator : undefined); later(() => void retro.refreshFolders().catch(() => {}), 4000).unref(); return saves.end(game); },
     saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
       endGameWindow();
+      extraButtons.playing(null);
+      settleScreens();
       closeHud?.();
       overlay?.dismiss('quit');
       if (typeof shortcutApp === 'string') disarmCapture();
@@ -1564,6 +1800,8 @@ async function start() {
     if (configuring) throw new Error('Feche o emulador aberto para configuração antes de jogar.');
     if (saves.writing) throw new Error('Aguarde a operação de saves antes de jogar.');
     await cloudBefore('retro:' + id, typeof emulatorId === 'string' ? emulatorId : null);
+    screenPlan = null;
+    if (!retroLauncher.busy) screenPlan = await chooseScreens(id, emulatorId);
     if (session || externalPending || externalRunning) throw new Error('Feche o jogo de PC antes de abrir um jogo retrô.');
     await retroLauncher.launch(id, emulatorId, resume === true);
   });
@@ -1574,6 +1812,7 @@ async function start() {
     return retro.state();
   });
   void scanner.start();
+  if (!safeMode && !captureDir) later(() => void retro.refreshFolders().catch(() => {}), 3000).unref();
   if (!safeMode) later(() => cloud?.start(), 4000).unref();
 
   const details = new GameDetails(app.getPath('userData'), catalog);
@@ -1889,6 +2128,19 @@ async function start() {
     if (area === 'quick') overlay?.window?.webContents.send('quick:settings', catalog.settings);
     return { settings: catalog.settings, homeMotion: catalog.snapshot().homeMotion };
   });
+  // Saídas de som: a tela recebe um código, nunca o id do aparelho no Windows.
+  const outputToken = (id: string) => createHash('sha256').update(id).digest('hex').slice(0, 16);
+  let demoOutput = 0;
+  const outputs = () => captureDir || sandbox ? ['TV da sala', 'Fones de ouvido', 'Caixas de som'].map((name, i) => ({ id: 'demo' + i, name, active: i === demoOutput })) : audioOutputs();
+  const outputView = () => outputs().map(({ id, name, active }) => ({ id: outputToken(id), name, active }));
+  handle('audio:list', () => outputView());
+  const setOutput = (id: string) => { if (!captureDir && !sandbox) return setAudioOutput(id); demoOutput = Number(id.slice(4)); return true; };
+  handle('audio:choose', (_, token) => {
+    const found = outputs().find(o => outputToken(o.id) === token);
+    if (!found) throw new Error('Esta saída de som não está mais ligada.');
+    if (!setOutput(found.id)) throw new Error('O Windows não deixou trocar a saída de som.');
+    return outputView();
+  });
   handle('mods:status',event=>{
     if(event.sender===overlay?.window?.webContents&&!overlay.quick)return {sync:'unset',hub:'unset'};
     return backupDemo?{sync:'ready',hub:'ready'}:modStatus(catalog.modApps);
@@ -1979,6 +2231,7 @@ async function start() {
       externalPending=pending;
       try {
         if(!safeMode)gameFront.begin(()=>externalPids(appId),catalog.settings.launchOnTop);
+        hdrBefore?.(appId);
         await launchExternal(entry,uri=>shell.openExternal(uri),undefined,async e=>{
           // O atalho leva pasta e argumentos; o próprio Windows pede a permissão de administrador.
           const file=path.join(app.getPath('userData'),'abrir-jogo.lnk');
@@ -2490,6 +2743,7 @@ async function start() {
   main.once('closed', () => { endGameWindow(); resumeGame = undefined; });
   handle('pause:command', (_, action, token) => menu?.command(action, token));
   const pads = captureDir || safeMode ? undefined : xinput();
+  padsNow = () => pads?.read() ?? [];
   // v1.2 (C2): DualSense e Switch Pro por HID, só com a opção ligada. Jogadores 5 a 8.
   const hidPads = captureDir || safeMode ? undefined : new HidPads({ list: listHid, open: openHid },
     () => catalog.settings.hidDirect, key => catalog.motionCalibration[key]);
@@ -2786,7 +3040,7 @@ app.on('before-quit', (event) => {
   // Se o launcher fechar antes do jogo, registrar apenas o intervalo observado.
   void finishSession(true);
   void finishExternal(true);
-  void Promise.all([catalog.flush(), logs.write('Launcher encerrado.')]).then(() => {
+  void Promise.all([catalog.flush(), logs.write('Launcher encerrado.'), leaveMode?.().catch(() => {})]).then(() => {
     flushed = true;
     app.quit();
   });

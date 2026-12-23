@@ -1,3 +1,4 @@
+import type { ExtrasState, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenItem, ScreenReply } from './gameplay';
 import type { ArtKind, MetaField, RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
 import type { Artwork, ArtType, ArtOptions } from './artwork';
@@ -149,6 +150,22 @@ export interface DiscordState { phase: 'closed' | 'loading' | 'ready' | 'error';
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  // v1.8: preparo em volta do jogo.
+  gameplayOptions(id: string): Promise<PlayOptions>;
+  setGameplay(id: string, key: 'hdr' | 'screens', choice: string): Promise<PlayOptions>;
+  /** O GameModeOn está aberto neste PC? */
+  modeOnOpen(): Promise<boolean>;
+  onGameplayNotice(cb: (text: string) => void): () => void;
+  screenList(): Promise<ScreenItem[]>;
+  chooseSecond(id: string): Promise<ScreenItem[]>;
+  answerScreens(token: string, reply: ScreenReply | null): Promise<void>;
+  onScreenAsk(cb: (ask: ScreenAsk) => void): () => void;
+  playMode(brief?: boolean): Promise<PlayModeState>;
+  togglePlayMode(): Promise<PlayModeState>;
+  changePlayMode(change: PlayModeChange): Promise<PlayModeState>;
+  extraButtons(game: string | null): Promise<ExtrasState>;
+  setExtraButton(pad: string, game: string | null, button: string, target: PadTarget | null): Promise<ExtrasState>;
+  prepareExtraPad(pad: string): Promise<string>;
   readonly safeMode: boolean;
   diagnosticSummary(): Promise<import('./maintenance').DiagnosticSummary>;
   diagnosticExport(): Promise<boolean>;
@@ -195,7 +212,7 @@ export interface LauncherApi {
   retroAddDir(system: string): Promise<RetroState | null>;
   retroRemoveDir(system: string, index: number): Promise<RetroState>;
   retroSetSystem(system: string, patch: { recursive?: boolean; emulator?: string | null; alt?: string | null }): Promise<RetroState>;
-  retroAddEmulator(preset: string | null, system: string): Promise<{ state: RetroState; id: string; warning?: string } | null>;
+  retroAddEmulator(preset: string | null, system: string): Promise<{ state: RetroState; id: string; warning?: string; /** Pastas que o launcher achou sozinho. */ folders: string[] } | null>;
   retroUpdateEmulator(id: string, patch: { name?: string; args?: string; systems?: string[] }): Promise<RetroState>;
   retroEmulatorWorkdir(id: string, reset: boolean): Promise<RetroState | null>;
   retroRemoveEmulator(id: string): Promise<RetroState>;
@@ -219,6 +236,11 @@ export interface LauncherApi {
   cloudView(id: string, check?: boolean): Promise<import('./cloud').CloudView>;
   cloudBadges(): Promise<Record<string, import('./cloud').CloudBadge>>;
   cloudOverview(): Promise<import('./cloud').CloudOverview>;
+  /** Pastas do GameModeSync; `check` compara com a nuvem, sem mudar nada. */
+  cloudFolders(check: boolean): Promise<import('./cloud').CloudFolders>;
+  cloudAsk(what: 'sync' | 'open'): Promise<import('./cloud').CloudAsk>;
+  audioOutputs(): Promise<import('./quickPanel').AudioChoice[]>;
+  chooseAudio(id: string): Promise<import('./quickPanel').AudioChoice[]>;
   /** Escolhe o arquivo da chave do Google. null = cancelado. */
   cloudKey(): Promise<import('./cloud').CloudAccount | null>;
   cloudEnter(): Promise<import('./cloud').CloudAccount>;
@@ -230,6 +252,7 @@ export interface LauncherApi {
   cloudDisconnect(key: string): Promise<void>;
   cloudSync(key: string, choice: import('./cloud').CloudChoice | null): Promise<import('./cloud').CloudResult>;
   cloudSyncAll(): Promise<void>;
+  cloudAdopt(): Promise<import('./cloud').CloudAdopted>;
   cloudVersions(key: string): Promise<import('./cloud').CloudVersion[]>;
   cloudRestore(key: string, version: number): Promise<import('./cloud').CloudResult>;
   cloudForever(key: string, version: number, on: boolean): Promise<import('./cloud').CloudVersion[]>;
@@ -257,7 +280,8 @@ export interface LauncherApi {
   retroManualInfo(id: string): Promise<RetroManualInfo | null>;
   retroManualChoose(id: string, folder: boolean): Promise<RetroManualInfo | null>;
   retroManualPdf(id: string): Promise<void>;
-  retroFolder(system: string, kind: import('./retro').RetroFolder, action: 'choose' | 'open' | 'clear'): Promise<RetroState>;
+  retroFolder(system: string, kind: import('./retro').RetroFolder, action: 'choose' | 'open' | 'clear' | 'use'): Promise<RetroState>;
+  retroFolderHints(system: string): Promise<import('./retro').FolderHints | null>;
   retroShaderOptions(system: string, game: string | null): Promise<{ token: string; label: string }[]>;
   retroShader(system: string, game: string | null, token: string | null): Promise<RetroState>;
   retroSaveOptions(system: string, auto: boolean, keep: number): Promise<RetroState>;
@@ -317,6 +341,7 @@ export interface LauncherApi {
   /** Teclado virtual escrevendo no Discord; `null` fecha o teclado. */
   discordKey(token: string | null): Promise<boolean>;
   /** Completa as partes que faltam na caixa de um jogo. */
+  retroFacts(id: string): Promise<{ result: 'filled' | 'complete' | 'none'; state: RetroState }>;
   boxArtComplete(id: string): Promise<{ saved: number; state: RetroState }>;
   readingList(): Promise<import('./reading').ReadingItem[]>;
   readingStatus(): Promise<import('./reading').ReadingStatus>;

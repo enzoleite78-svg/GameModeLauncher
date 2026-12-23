@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { nav } from '../components/Modal';
+import { CardCloud, CloudChip } from '../components/CloudSaves';
 import { Glyph } from '../components/ui';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey, registerGridMove } from '../lib/nav';
@@ -18,6 +19,8 @@ export interface PickerView {
   /** Console que dá o formato da caixa. */
   shape?: string;
   hero?: string; logo?: string; facts: string[]; desc?: string; favorite?: boolean; missing?: string; badge?: string;
+  /** Id do jogo na nuvem, para o selo. */
+  cloud?: string;
 }
 // A escolha sobrevive à troca de tela, separada por modo.
 const memories = new Map<string, { filter: string; game: string; grid: boolean }>();
@@ -40,7 +43,7 @@ function Case({ view }: { view: PickerView }) {
     <span className="rp-case">
       <span className="rp-face is-front">{cover ? <img className="rp-cover" src={cover} alt="" draggable={false} onError={() => fail(cover)}
         onLoad={e => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w && h) setRatio(Math.max(.5, Math.min(1.5, w / h))); }} />
-        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" /></span>
+        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" />{view.cloud && <CardCloud id={view.cloud} />}</span>
       <span className="rp-face is-back">{back ? <img src={back} alt="" loading="lazy" draggable={false} onError={() => fail(back)} />
         : <span className="rp-blurb"><b>{view.title}</b><span>{view.desc ?? view.facts.slice(1).join(' · ')}</span><small>{view.platform}</small></span>}</span>
       <span className="rp-face is-spine">{side}</span>
@@ -59,6 +62,7 @@ function Box({ view }: { view: PickerView }) {
     <span className="rp-case">
       {view.cover && bad !== view.cover ? <img className="rp-cover" src={view.cover} alt="" draggable={false} onError={() => setBad(view.cover!)} />
         : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}
+      {view.cloud && <CardCloud id={view.cloud} />}
     </span>
     {view.badge && <em className="rp-badge">{view.badge}</em>}
   </span>;
@@ -69,7 +73,7 @@ function Title({ view }: { view: PickerView }) {
   return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : view.title;
 }
 
-export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false }: {
+export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false, size = 'medium' }: {
   kind: 'pc' | 'retro'; layout: 'classic' | 'vitrine'; filters: PickerFilter[];
   /** Jogos do filtro, já em ordem. A referência só pode mudar quando os dados mudam. */
   select: (filter: string) => T[]; view: (item: T) => PickerView;
@@ -77,6 +81,8 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   active: boolean; onFilter?: (id: string) => void; tools?: ReactNode;
   /** Capas planas, sem lombada nem perspectiva. */
   flat?: boolean;
+  /** Tamanho das caixas. */
+  size?: 'small' | 'medium' | 'large';
 }) {
   const memory = memoryOf(kind, filters[0]?.id ?? 'all');
   const [filter, setFilter] = useState(memory.filter);
@@ -150,8 +156,8 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
     const el = row.current;
     if (!el) return;
     const measure = () => {
-      const size = parseFloat(getComputedStyle(document.documentElement).fontSize);
-      columns.current = grid ? Math.max(2, Math.floor((el.clientWidth + size) / ((kind === 'retro' ? 14 : 11) * size))) : 1;
+      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      columns.current = grid ? Math.max(2, Math.floor((el.clientWidth + rem) / ((kind === 'retro' ? { small: 11, medium: 14, large: 19 }[size] : 11) * rem))) : 1;
       el.style.setProperty('--cols', String(columns.current));
       setTick(n => n + 1);
     };
@@ -159,7 +165,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
     observer.observe(el);
     measure();
     return () => observer.disconnect();
-  }, [grid, !!game]);
+  }, [grid, !!game, size]);
   const [, setTick] = useState(0);
   const cols = columns.current;
   const line = Math.floor(index / cols);
@@ -182,7 +188,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
       onClick={() => choose(f.id)}>{f.name} <small>{f.count}</small></button>)}
   </div>;
   const changeGrid = () => { setGrid(!grid); requestAnimationFrame(() => focusByKey('rp-view', false)); };
-  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '') + (solid ? ' is-solid' : ' is-flat')} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
+  return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '') + (solid ? ' is-solid' : ' is-flat') + ` box-${size}`} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
     <div className="rp-backdrop" aria-hidden="true">
       {shown.url && <img key={shown.url} className={shown.soft ? 'soft' : ''} src={shown.url} alt=""
         onError={() => setShown(s => s.back && s.back !== s.url ? { url: s.back, soft: true, back: undefined } : { ...s, url: undefined })} />}
@@ -197,7 +203,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
     {!game || !now ? <p className="rp-empty">Nenhum jogo aqui ainda.</p> : <>
       <div className="rp-info">
         <h1 key={game.id}><Title view={now} /></h1>
-        <p className="rp-facts">{now.favorite && <span aria-label="Favorito">★</span>}{now.facts.map((f, i) => <span key={i}>{f}</span>)}{now.missing && <span className="danger">{now.missing}</span>}</p>
+        <p className="rp-facts">{now.favorite && <span aria-label="Favorito">★</span>}{now.facts.map((f, i) => <span key={i}>{f}</span>)}{now.cloud && <CloudChip id={now.cloud} />}{now.missing && <span className="danger">{now.missing}</span>}</p>
         {!grid && !vitrine && now.desc && <p className="rp-desc">{now.desc}</p>}
       </div>
       <div className="rp-view" ref={row}>

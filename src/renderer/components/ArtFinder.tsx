@@ -43,15 +43,15 @@ export function ArtEngine({ toast }: { toast: (t: string, tone?: 'info' | 'ok' |
   return <section className="glass panel art-engine">
     <h2>Capas, cartuchos e discos</h2>
     <p>O launcher procura capa, cartucho ou disco, verso, lombada, logo e fundo de cada jogo, sem conta nem chave.
-      {!status?.baseAt && ' Na primeira vez ele baixa uma base de cerca de 112 MB.'}</p>
+      {!status?.baseAt && ' Na primeira vez ele baixa uma base de cerca de 112 MB.'} Ano, estúdio, gênero e descrição vêm da Wikipédia em português.</p>
     <div className="rs-tabs">
       <button {...nav('set-retroAutoArt')} role="switch" aria-checked={retroAutoArt} disabled={catalogReadOnly}
-        onClick={() => void updateSettings({ retroAutoArt: !retroAutoArt }).catch(() => toast('Não foi possível salvar.', 'warn'))}>Capas automáticas para jogos novos: {retroAutoArt ? 'ligado' : 'desligado'}</button>
+        onClick={() => void updateSettings({ retroAutoArt: !retroAutoArt }).catch(() => toast('Não foi possível salvar.', 'warn'))}>Capas e informações automáticas para jogos novos: {retroAutoArt ? 'ligado' : 'desligado'}</button>
       {running ? <button {...nav('art-engine')} onClick={() => void window.api.boxArtCancel().then(reload)}>Parar busca</button>
         : <button {...nav('art-engine')} disabled={catalogReadOnly} onClick={() => void start()}>Buscar artes de todos os jogos</button>}
     </div>
     <p role="status">{error || (running ? progressText(status) : status?.message ?? (status?.total ? `Busca concluída: ${status.saved} imagens novas.` : ''))}</p>
-    <small>Fontes: libretro-thumbnails e LaunchBox Games Database.</small>
+    <small>Fontes: libretro-thumbnails, LaunchBox Games Database, GameTDB, Wikidata e Wikipédia (CC BY-SA).</small>
   </section>;
 }
 
@@ -95,6 +95,7 @@ export function ArtFinder({ game, kinds = ['front'], close }: { game: RetroGame;
           <img src={'gameimg://boxart/' + o.token} alt="" loading="lazy" /><span>{o.label}</span><small>{o.source}</small>
         </button>)}
       </div> : <p role="status">{result.message ?? 'Nada encontrado com este título.'}</p>}
+      {result && !result.base && !running && status?.message && <p role="alert">{status.message}</p>}
       {result && !result.base && <div className="rs-tabs">
         <button {...nav('found-base')} disabled={running} onClick={() => void window.api.boxArtStart('base').then(reload, err => setError(ipcMessage(err, 'Não foi possível baixar.')))}>
           {running ? progressText(status) : 'Baixar base de cartuchos e discos (112 MB)'}</button>

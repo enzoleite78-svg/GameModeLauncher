@@ -1,16 +1,34 @@
 import { useEffect, useState } from 'react';
 import { BIOS, type BiosResult } from '../../shared/bios';
-import { RETRO_FOLDERS, type RetroFolder, type SystemConfig } from '../../shared/retro';
+import { RETRO_FOLDERS, type FolderHints, type RetroFolder, type SystemConfig } from '../../shared/retro';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage, setRetroState } from '../lib/retro';
 import { catalogReadOnly } from '../lib/store';
 import { Modal, nav } from './Modal';
 
+const FOLDER_HELP: Record<RetroFolder, string> = {
+  saves: 'Onde o emulador já guarda os saves hoje. O launcher usa para mostrar e copiar; nada é movido.',
+  states: 'Onde o emulador já guarda os salvamentos rápidos.',
+  bios: 'Onde estão os arquivos de BIOS deste console, para o launcher conferir.',
+  textures: 'Atalho para abrir a pasta de texturas do emulador.',
+  artDir: 'Capas e imagens suas para os jogos deste console.',
+};
+const flat = (p: string) => p.replace(/[\\/]+/g, '/').replace(/\/$/, '').toLowerCase() + '/';
+/** Mesma pasta, ou uma dentro da outra: a pessoa pode ter escolhido só uma parte. */
+const related = (a: string, b: string) => flat(a).startsWith(flat(b)) || flat(b).startsWith(flat(a));
+
 // O renderer identifica o slot da pasta. Escolha, abertura e remoção são resolvidas no main.
 export function RetroFolders({ system, config }: { system: string; config: SystemConfig }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  async function act(kind: RetroFolder, action: 'open' | 'choose' | 'clear') {
+  const [hints, setHints] = useState<FolderHints | null>(null);
+  useEffect(() => {
+    let live = true;
+    setHints(null);
+    window.api.retroFolderHints(system).then(h => { if (live) setHints(h); }, () => {});
+    return () => { live = false; };
+  }, [system, config.emulator, config.alt]);
+  async function act(kind: RetroFolder, action: 'open' | 'choose' | 'clear' | 'use') {
     setBusy(true); setMessage('');
     try { setRetroState(await window.api.retroFolder(system, kind, action)); }
     catch (err) { setMessage(ipcMessage(err, 'Não foi possível usar a pasta.')); }
@@ -21,14 +39,20 @@ export function RetroFolders({ system, config }: { system: string; config: Syste
   }
   return <section>
     <h3>Pastas</h3>
-    {(Object.entries(RETRO_FOLDERS) as [RetroFolder, string][]).map(([kind, name]) => <div key={kind} className="retro-runtime-row">
-      <div><strong>{name}</strong><p>{config[kind] ?? 'Nenhuma pasta selecionada'}</p></div>
+    {(Object.entries(RETRO_FOLDERS) as [RetroFolder, string][]).map(([kind, name]) => {
+      const now = config[kind], found = kind === 'saves' || kind === 'states' ? hints?.[kind] : null;
+      const offer = found && !(now && related(now, found)) ? found : null;
+      return <div key={kind} className="retro-runtime-row">
+      <div><strong>{name}</strong><p className="rs-note">{FOLDER_HELP[kind]}</p><p>{now ?? 'Nenhuma pasta escolhida'}</p>
+        {offer && <p className="rs-folder-hint">{now ? `O ${hints!.emulator} usa outra pasta hoje: ` : `Encontrei no ${hints!.emulator}: `}{offer}</p>}
+        {kind === 'saves' && !now && hints && !offer && <p className="rs-note">Não achei a pasta do {hints.emulator} sozinho. Salve uma vez em um jogo ou escolha a pasta à mão. Alguns emuladores guardam os saves junto dos jogos.</p>}</div>
       <div className="rs-actions">
-        <button {...nav('rs-folder-' + kind + '-choose')} disabled={busy || catalogReadOnly} onClick={() => act(kind, 'choose')}>Escolher pasta</button>
+        {offer && <button {...nav('rs-folder-' + kind + '-use')} className="folder-primary" disabled={busy || catalogReadOnly} onClick={() => act(kind, 'use')}>Usar esta pasta</button>}
+        <button {...nav('rs-folder-' + kind + '-choose')} disabled={busy || catalogReadOnly} onClick={() => act(kind, 'choose')}>{offer ? 'Escolher outra' : now ? 'Trocar pasta' : 'Escolher pasta'}</button>
         <button {...nav('rs-folder-' + kind + '-open')} disabled={busy || !config[kind]} onClick={() => act(kind, 'open')}>Abrir pasta</button>
-        <button {...nav('rs-folder-' + kind + '-clear')} disabled={busy || catalogReadOnly || !config[kind]} onClick={() => act(kind, 'clear')}>Remover referência</button>
+        <button {...nav('rs-folder-' + kind + '-clear')} disabled={busy || catalogReadOnly || !config[kind]} onClick={() => act(kind, 'clear')}>Esquecer pasta</button>
       </div>
-    </div>)}
+    </div>; })}
     {message && <p role="alert">{message}</p>}
   </section>;
 }

@@ -1982,6 +1982,17 @@ html[data-shelf] .mode-retro .toast { background: #0b0e16ee; color: #e8ecf5; }
 /* Página retrô sobre a estante pausada. Os painéis empilham em retrato. */
 .retro-game-page { position: absolute; inset: 0; z-index: 8; overflow: auto; background: #100c17; color: var(--text); }
 .app:has(.retro-game-page) > .hints { display: none; }
+/* A página rola: o rodapé fica preso à janela, com fundo próprio para não se misturar ao conteúdo. */
+.retro-game-page > .hints { position: fixed; background: linear-gradient(0deg, #100c17 55%, transparent); }
+html[data-theme=light]:not([data-shelf]) .retro-game-page > .hints { background: linear-gradient(0deg, var(--bg) 55%, transparent); }
+html[data-rail] .retro-game-page > .hints { left: var(--rail); }
+.app:has(.retro-game-page) .topbar, html[data-shelf] .app.mode-retro:has(.retro-game-page) .topbar { background: linear-gradient(180deg, #100c17 78%, transparent); }
+html[data-theme=light]:not([data-shelf]) .app:has(.retro-game-page) .topbar { background: linear-gradient(180deg, var(--bg) 78%, transparent); }
+.retro-game-page .panel .rs-actions button { border-radius: .6rem; background: #ffffff14; }
+.retro-game-page .rg-fields strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.retro-game-page .panel .rs-actions .folder-primary, .retro-game-page .panel .folder-primary { background: var(--accent); color: #051f28; }
+.retro-game-page .panel h3 { margin: 1.4rem 0 .4rem; }
+.retro-game-page .panel .rs-actions { margin: .8rem 0; }
 .rg-body { width: min(100%, 96rem); margin: 0 auto; padding: 7rem clamp(1.4rem, 4vw, 5rem) 6rem; }
 .rg-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; }
 .rg-heading h1 { margin: 0; font-size: clamp(2rem, 4vw, 4rem); overflow-wrap: anywhere; }
@@ -1998,9 +2009,18 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 }
 .retro-game-page .panel p, .retro-game-page .retro-sheet dt, .retro-game-page .rg-fields span { color: #bab0c9; }
 .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
+/* Aberta pelo Museu, que é sempre escuro, a página também fica escura no modo claro. */
+html[data-shelf] .retro-game-page { background: #100c17; }
+:where(html[data-shelf]) :is(.rg-tabs, .rg-options, .rg-fields) button, :where(html[data-shelf]) .retro-game-page :is(.sheet-actions, .rs-actions) button:not(:first-child, .folder-primary),
+:where(html[data-shelf]) .retro-game-page .rs-actions button:not(.folder-primary) { background: #ffffff14; }
+:where(html[data-shelf]) .rg-tabs button[aria-current] { background: #66428a; }
+html[data-shelf] .retro-game-page :is(.panel p, .retro-sheet dt, .retro-sheet code, .rg-fields span) { color: #bab0c9; }
+html[data-shelf] .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
 /* Pastas e diagnóstico quebram nomes longos sem alargar a tela. */
 .retro-runtime-row { display: grid; gap: .35rem; padding: .65rem 0; overflow-wrap: anywhere; }
 .retro-runtime-row p { margin: 0; }
+.retro-runtime-row .rs-folder-hint { color: var(--accent); }
+.retro-runtime-row .folder-primary { background: var(--accent); color: #051f28; }
 .retro-runtime-row + .retro-runtime-row { border-top: 1px solid #8885; }
 /* A lista de shaders usa o mesmo contraste do diálogo escuro mesmo nas Configurações claras. */
 .folder-dialog .shader-options button { color: #eef2f8; height: auto; overflow-wrap: anywhere; }
@@ -2027,6 +2047,7 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 .game-controls .rg-options, .retro-game-page .game-controls { margin-top: 1rem; }
 .game-controls .rg-options button { flex-wrap: wrap; align-items: center; }
 .game-controls strong { color: var(--accent); }
+.game-controls [data-nav]:focus { box-shadow: 0 0 0 .18rem var(--accent); }
 .rg-fields button, .rg-options button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; }
 .rg-fields strong, .rg-options code { overflow-wrap: anywhere; white-space: pre-wrap; }
 .retro-game-page .sheet-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -2118,14 +2139,16 @@ html[data-theme=light] .btn-play { background: linear-gradient(135deg, #3ecfbf, 
 html[data-theme=light] .card, html[data-theme=light] .folder-dialog { --shadow-ink: #3c285a; }
 html[data-theme=light] .folder-dialog { background: #fff; }
 html[data-theme=light] .folder-dialog::backdrop { background: #2a243580; }
-html[data-theme=light] :is(.glass, .panel) { box-shadow: 0 .8rem 2.2rem -1.4rem #3c285a55; }
+html[data-theme=light] :is(.glass, .panel):not(:focus, .search:focus-within) { box-shadow: 0 .8rem 2.2rem -1.4rem #3c285a55; }
 /* Sobre a arte, no claro, texto e botões ganham papel atrás. */
 html[data-theme=light] :is(.hero, .gp-top) :is(.btn-ghost, .chip, .store-badge) { background: #fffffff0; color: #1d1b29; border-color: #1d1b2914; backdrop-filter: none; }
 html[data-theme=light] .hero-stat { padding: .45rem 1rem; border-radius: 1rem; background: #fffffff0; }
 html[data-theme=light] .gp-meta > :is(span:not(.store-badge), .gp-path) { padding: .3rem .8rem; border-radius: .7rem; background: #fffffff0; color: #1d1b29; }
 html[data-theme=light] .trailer-controls button { color: #eef2f7; }
 html[data-theme=light] .portraits button[aria-pressed=true] { background: #14998f1a; }
-html[data-theme=light] .rs-detail button, html[data-theme=light] .rs-emu button { background: #1d1b290f; box-shadow: none; }
+/* :not(:focus): sem isto a sombra apagada levava junto o contorno do item escolhido no controle. */
+html[data-theme=light] :is(.rs-detail, .rs-emu) button { background: #1d1b290f; }
+html[data-theme=light] :is(.rs-detail, .rs-emu) button:not(:focus) { box-shadow: none; }
 html[data-theme=light] :is(.retro-sheet, .retro-game-page .retro-sheet) .sheet-sub { color: hsl(var(--hue) 60% 38%); }
 
 /* ---- Revistas e guias, montagem da caixa (v1.4) ---- */

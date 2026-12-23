@@ -5,7 +5,7 @@ import { KeyLink } from './ApiKey';
 import { Modal, nav, TextPad } from './Modal';
 import { catalogReadOnly } from '../lib/store';
 import { focusByKey } from '../lib/nav';
-import { ipcMessage } from '../lib/retro';
+import { ipcMessage, setRetroState } from '../lib/retro';
 
 const labels = { devid: 'ID de desenvolvedor', devpassword: 'Senha de desenvolvedor', ssid: 'Usuário pessoal (opcional)',
   sspassword: 'Senha pessoal (opcional)' };
@@ -107,6 +107,8 @@ export function RetroScraperGame({ game }: { game: RetroGame }) {
   const [open, setOpen] = useState(false);
   const [status, setStatus] = useState<ScreenResult['state']>();
   const [configured, setConfigured] = useState<boolean>();
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
   useEffect(() => {
     if (open) return;
     let active = true;
@@ -114,11 +116,26 @@ export function RetroScraperGame({ game }: { game: RetroGame }) {
     window.api.screenStatus().then(info => { if (active) setConfigured(!!info.fields.devid); }).catch(() => {});
     return () => { active = false; };
   }, [game.id, open]);
+  async function fill() {
+    setBusy(true); setMessage('Procurando na Wikipédia…');
+    try {
+      const { result, state } = await window.api.retroFacts(game.id);
+      setRetroState(state);
+      setMessage({ filled: 'Informações preenchidas. Você pode corrigir qualquer campo.', complete: 'Não há nada novo para preencher.',
+        none: 'Não encontrei este jogo pelo nome. Corrija o título e tente de novo, ou preencha à mão.' }[result]);
+    } catch (err) { setMessage(ipcMessage(err, 'Não foi possível procurar agora. Confira a conexão.')); }
+    finally { setBusy(false); requestAnimationFrame(() => focusByKey('rg-facts', false)); }
+  }
   return <section className="glass panel">
-    <h2>ScreenScraper</h2>
+    <h2>Preencher sozinho</h2>
+    <p>Ano, estúdio, publicadora, gênero e descrição, sem conta. O que você escreveu nunca é trocado.</p>
+    <div className="rs-actions"><button {...nav('rg-facts')} className="folder-primary" aria-busy={busy} disabled={catalogReadOnly} onClick={() => { if (!busy) void fill(); }}>Buscar informações</button></div>
+    {message && <p role="status">{message}</p>}
+    <small>Fontes: Wikidata e Wikipédia (CC BY-SA).</small>
+    <h3>ScreenScraper (opcional)</h3>
     {status === 'confirm' && <p>A confirmar</p>}
-    {configured === false && <p>Cadastre suas credenciais nas Configurações do Retrô, em Fontes de artes e dados.</p>}
-    <button {...nav('rg-screen')} onClick={() => setOpen(true)}>Buscar dados e artes</button>
+    {configured === false && <p>Precisa de uma conta de desenvolvedor, cadastrada nas Configurações do Retrô, em Fontes de artes e dados.</p>}
+    <div className="rs-actions"><button {...nav('rg-screen')} onClick={() => setOpen(true)}>Buscar dados e artes</button></div>
     {open && <Lookup game={game} close={() => { setOpen(false); requestAnimationFrame(() => focusByKey('rg-screen', false)); }} />}
   </section>;
 }

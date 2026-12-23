@@ -1,0 +1,78 @@
+// v1.8: escolha de telas antes do jogo, HDR por jogo, Modo Jogo e botões extras, com monitores e controle de mentira.
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { EventEmitter } = require('node:events');
+process.env.RETRO_STABLE_MS ??= '50';
+let child;
+require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, catalog, capture }) => {
+  const dir = process.env.UI_PROFILE, ini = path.join(dir, 'user/config/qt-config.ini'), padFile = path.join(dir, 'controle-de-teste.bin');
+  const until = async (code, label) => { for (let i = 0; i < 80; i++) { if (typeof code === 'function' ? await code() : await js(code)) return; await wait(100); } assert.fail(label); };
+  const text = s => js(`document.querySelector(${JSON.stringify(s)})?.innerText ?? ''`), has = k => js(`!!document.querySelector('[data-nav-key="${k}"]')`);
+  await until("window.api.retroState().then(s => s.data.games.length === 1)", 'ROM');
+  const id = await js('window.api.retroState().then(s => s.data.games[0].id)'), original = fs.readFileSync(ini, 'utf8');
+  const launch = () => js(`window.launched = 'indo'; window.api.retroLaunch(${JSON.stringify(id)}).then(() => { window.launched = 'aberto'; }, e => { window.launched = e.message; }); 0`);
+  // Cancelar não abre nada.
+  await launch(); await until(() => has('screens-two'), 'Escolha de telas');
+  assert.match(await text('.folder-dialog'), /3DS[\s\S]*Uma tela[\s\S]*Duas telas[\s\S]*Monitor do PC/); assert.equal(await key(), 'screens-two');
+  await wait(250); await capture('telas-3ds');
+  await js("window.__debug.settings({ retroTheme: 'light', pcTheme: 'light' })"); await wait(400); await capture('telas-3ds-claro'); await js("window.__debug.settings({ retroTheme: 'dark', pcTheme: 'dark' })");
+  await pad(1); await until("/não foi aberto/.test(window.launched)", 'Cancelado'); assert.equal(child, undefined); assert.equal(fs.readFileSync(ini, 'utf8'), original);
+  // HDR geral ligado, duas telas, Y lembra.
+  await js("window.api.saveSettings({ autoHdr: true })");
+  await launch(); await until(() => has('screens-two'), 'Escolha de novo');
+  await pad(3); await until("document.querySelector('[data-nav-key=screens-remember]').getAttribute('aria-checked') === 'true'", 'Y lembra');
+  await click('screens-two'); await until("window.launched === 'aberto'", 'Jogo aberto');
+  assert.ok(child, 'emulador aberto'); assert.match(fs.readFileSync(ini, 'utf8'), /layout_option=4/); assert.match(child.ini, /layout_option=4/, 'mudou antes de abrir'); assert.match(child.hdr, /tela-tv/, 'HDR ligado antes de abrir');
+  assert.equal(await has('screens-two'), false);
+  // O botão extra só entra no controle com o jogo aberto.
+  await js("window.api.setExtraButton('g7pro', null, 'L4', 'RB')"); assert.equal(fs.readFileSync(padFile)[179], 6);
+  child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0);
+  await until(() => fs.readFileSync(ini, 'utf8') === original, 'Configuração devolvida'); await until(() => fs.readFileSync(padFile)[179] === 17, 'Botão devolvido');
+  // Lembrado: abre direto.
+  child = undefined; await launch(); await until("window.launched === 'aberto'", 'Abre sem perguntar'); assert.match(child.ini, /layout_option=4/);
+  child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0); await until(() => fs.readFileSync(ini, 'utf8') === original, 'Devolvida outra vez');
+
+  // Página do jogo.
+  await js(`window.api.retroState().then(() => window.__debug.go('museum'))`); await until("window.Museum?.isActive() && !window.Museum.isFilling() && !window.Museum.isWide()", 'Estante');
+  await pad(0); await wait(900); await pad(0); await until("!!document.querySelector('.retro-sheet')", 'Ficha'); await click('sheet-details');
+  await js("[...document.querySelectorAll('.retro-game-page [data-nav-key^=rg-tab]')].find(b => /Opções/.test(b.innerText)).click()"); await until(() => has('play-hdr'), 'Tela neste jogo');
+  assert.match(await text('.play-options'), /Seguir a opção geral \(ligado\)[\s\S]*Duas telas/);
+  await click('play-hdr'); assert.match(await text('.play-options'), /Sempre/); await click('play-hdr'); assert.match(await text('.play-options'), /Nunca/); await click('play-screens'); assert.match(await text('.play-options'), /Perguntar ao abrir/);
+  await until(() => has('extra-g7pro-L5'), 'Botões extras do jogo'); assert.match(await text('.extra-buttons'), /RB · escolha geral/);
+  await js("document.querySelector('.extra-buttons').scrollIntoView()"); await wait(300); await capture('jogo-opcoes');
+  // Aperta o B: ele é a resposta, e não "voltar".
+  await click('extra-g7pro-L5'); await until(() => has('extra-press'), 'Janela do botão'); await click('extra-press'); await until("!!document.querySelector('.extra-listen')", 'Esperando'); await wait(200); await capture('botao-extra');
+  await pad(1); await until(async () => /Pequeno de cima, esquerda \(L5\)\s*B/.test(await text('.extra-buttons')), 'B escolhido'); assert.equal(await has('extra-press'), false);
+  await until(async () => await key() === 'extra-g7pro-L5', 'Foco volta'); assert.equal(fs.readFileSync(padFile)[178 + 338 + 1], 31, 'sem jogo aberto não grava');
+
+  // Modo Jogo.
+  await js("window.__debug.go('settings')"); await wait(400); await click('cat-modojogo'); await until(() => has('mode-toggle'), 'Modo Jogo'); await wait(300);
+  assert.equal(await js("document.querySelector('[data-nav-key=mode-toggle]').disabled"), true); assert.match(await text('.settings-pane'), /TV da sala[\s\S]*Monitor do PC[\s\S]*Fones de ouvido[\s\S]*Navegador/);
+  await click('mode-screen-0'); await click('mode-audio-1'); await click('mode-program-0'); await click('mode-hdr'); await wait(200); await capture('modo-jogo');
+  await js("window.__debug.settings({ retroTheme: 'light', pcTheme: 'light' })"); await wait(400); await capture('modo-jogo-claro'); await js("window.__debug.settings({ retroTheme: 'dark', pcTheme: 'dark' })");
+  const screens = () => js("window.api.screenList().then(l => l.map(s => s.name + s.active).join())");
+  await click('mode-toggle'); await until(async () => /Ligado agora/.test(await text('.settings-pane')), 'Ligado');
+  assert.equal(await screens(), 'TV da salatrue,Monitor do PCfalse'); assert.match(await js("window.api.audioOutputs().then(l => l.find(o => o.active).name)"), /Fones/);
+  await js("window.dispatchEvent(new Event('show-quick'))"); await js("window.__debug.go('quick-panel')").catch(() => {}); await wait(300);
+  if (!await js("!!document.querySelector('.quick-drawer[open]')")) await js("window.__debug.go('quick-tab-inicio')").catch(() => {});
+  await until("!!document.querySelector('.quick-drawer[open]')", 'Painel'); await click('quick-tab-inicio'); await until(() => has('quick-playmode'), 'Botão no painel');
+  await click('quick-audio'); await wait(300); await capture('painel-inicio'); await click('quick-audio');
+  assert.match(await text('.play-toggle'), /Ligado/); await click('quick-playmode'); await until(async () => /Desligado/.test(await text('.play-toggle')), 'Desligado');
+  assert.equal(await screens(), 'TV da salatrue,Monitor do PCtrue'); assert.match(await js("window.api.audioOutputs().then(l => l.find(o => o.active).name)"), /TV da sala/);
+  assert.equal((await catalog()).settings.twoScreens, true);
+  await click('quick-back'); await wait(400); await click('cat-controles'); await until(() => has('set-second-screen'), 'Monitor da segunda tela'); await js("document.querySelector('[data-nav-key=set-autoHdr]').scrollIntoView({ block: 'center' })"); await wait(200); await capture('config-controles');
+  await js('navigator.getGamepads = () => []; 0'); await click('set-controllers'); await until(() => has('control-tab-extras'), 'Controles'); await click('control-tab-extras'); await until(() => has('extra-g7pro-L4'), 'Botões extras gerais'); await wait(200); await capture('controles-extras');
+}, dir => {
+  const roms = path.join(dir, 'roms'), exe = path.join(dir, 'azahar.exe'), ini = path.join(dir, 'user/config/qt-config.ini');
+  fs.mkdirSync(roms); fs.writeFileSync(path.join(roms, 'Aurora.3ds'), 'Teste'); fs.writeFileSync(exe, ''); fs.mkdirSync(path.dirname(ini), { recursive: true });
+  fs.writeFileSync(ini, '[Controls]\nprofile=0\nprofiles\\1\\button_a="code:65,engine:keyboard"\n\n[Layout]\nlayout_option\\default=true\nlayout_option=0\n\n[UI]\nfullscreen\\default=true\nfullscreen=false\n');
+  const bytes = Buffer.alloc(1070); [17, 18, 31, 32].forEach((c, i) => Buffer.from([1, c, 0, 0, 0, 0]).copy(bytes, 178 + 169 * i)); fs.writeFileSync(path.join(dir, 'controle-de-teste.bin'), bytes);
+  const emulator = { id: 'emu-azahar01', preset: 'azahar', name: 'Azahar', exe, args: ['-f', '{rom}'], workdir: null, systems: ['n3ds'] };
+  fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({ version: 1, library: null, onboardingDone: true, migrated: true, userData: { favorites: [], progress: {} },
+    retro: { emulators: [emulator], games: [], play: {}, systems: { n3ds: { dirs: [roms], recursive: false, emulator: emulator.id, alt: null } } } }));
+  const cp = require('node:child_process'), spawn = cp.spawn, read = f => { try { return fs.readFileSync(f, 'utf8'); } catch { return ''; } };
+  cp.spawn = (file, ...args) => {
+    if (file !== exe) return spawn(file, ...args);
+    child = Object.assign(new EventEmitter(), { pid: 99999999, exitCode: null, ini: read(ini), hdr: read(path.join(dir, 'preparo/hdr.json')) });
+    setImmediate(() => child.emit('spawn'));
+    return child;
+  };
+});

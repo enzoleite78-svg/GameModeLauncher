@@ -6,7 +6,7 @@ let quickShortcut;
 let pauseShortcut;
 
 // O mesmo callback registrado no Windows dispara o fluxo real do launcher.
-require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalog})=>{
+require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalog, capture})=>{
   const { BrowserWindow }=require('electron');
   const main=BrowserWindow.getAllWindows()[0];
   async function until(check,label,timeout=6000) {
@@ -52,6 +52,19 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   await js("window.__debug.go('quick-tab-rede')");
   await until(async()=>(await sections())[0]==='wireless','Aba Rede');
   assert.ok(!(await sections()).includes('network'));
+  // Saída de som (aparelhos de mentira no teste): abre a lista, troca e volta para a linha.
+  await click('quick-tab-inicio');
+  const audio=()=>js("document.querySelector('[data-nav-key=quick-audio]')?.innerText??''");
+  await until(async()=>(await audio()).includes('TV da sala'),'Saída atual');
+  await click('quick-audio');
+  await until(()=>js("!!document.querySelector('[data-nav-key=quick-audio-1]')"),'Lista de saídas');
+  await wait(200);await capture('painel-som');
+  await click('quick-audio-1');
+  await until(async()=>(await audio()).includes('Fones de ouvido'),'Saída trocada');
+  assert.equal(await key(),'quick-audio');
+  await assert.rejects(js("window.api.chooseAudio('demo0')"),/não está mais ligada/);
+  await click('quick-tab-nuvem');
+  await until(()=>js("(document.querySelector('.cp-title')?.innerText??'').includes('não conectada')"),'Nuvem sem conta');
   await click('quick-tab-inicio');
   await click('quick-dnd');
   assert.ok((await catalog()).settings.doNotDisturb);

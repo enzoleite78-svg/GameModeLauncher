@@ -19,6 +19,20 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   await wait(150);
   assert.equal(await title(), 'Jogo 30', 'repetição rápida passa da área montada');
   assert.match(await key(), /^rp-r/);
+  // Mudar o foco entre a caixa e os filtros nunca rola a tela inteira.
+  const steady = async where => {
+    const seen = await js(`(async () => {
+      let most = 0, who = '';
+      const look = () => { for (const el of document.querySelectorAll('html, body, #root, .app, .stage, .screen, .retro-picker, .rp-view')) if (el.scrollTop > most) { most = el.scrollTop; who = el.className || el.tagName; } };
+      for (const k of ['ArrowUp', 'ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'ArrowLeft']) { window.dispatchEvent(new KeyboardEvent('keydown', { key: k })); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 25)); look(); } }
+      return { most, who };
+    })()`);
+    assert.deepEqual(seen, { most: 0, who: '' }, 'a tela subiu: ' + where);
+  };
+  // Com a capa borrada no fundo, que passa das bordas e dava espaço para rolar.
+  await js("{ const i = new Image(); i.className = 'soft'; i.id = 'fundo'; i.src = 'data:image/svg+xml,<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"9\" height=\"9\"/>'; document.querySelector('.rp-backdrop').append(i); }"); await wait(100);
+  await steady('fileira');
+  await js("document.getElementById('fundo').remove()");
   // Analógico direito gira a caixa; trocar de jogo devolve a pose da vitrine.
   const stick = (x, y) => js(`navigator.getGamepads = () => [{ index: 0, id: 'Xbox', connected: true, axes: [0, 0, ${x}, ${y}], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }]; window.dispatchEvent(new Event('focus'))`);
   const pose = () => js("document.querySelector('.rp-item[aria-current] .rp-case').style.transform");
@@ -57,6 +71,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   await send('ArrowDown'); await wait(80);
   assert.notEqual(await title(), first, 'desce uma linha');
   await capture('retro-picker-grid');
+  await steady('grade');
   await click('rp-view'); await wait(100);
 
   // Trocar a capa: ficha → busca → escolha. A imagem escolhida fica travada.

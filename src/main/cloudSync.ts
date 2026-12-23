@@ -234,6 +234,12 @@ export class CloudSync {
   }
 
   /** Só olha: não envia nem baixa. */
+  /** Confere uma pasta que é de outro programa. Só leitura, dos dois lados. */
+  async compare(id: string, folder: string, base: Link['base'], signal?: AbortSignal): Promise<Result & { name?: string }> {
+    const raw = await this.record(id, signal);
+    if (!raw) return { status: 'gone', detail: 'Este jogo não está mais na nuvem.' };
+    return { ...decide({ base }, await look(folder, false), raw.game), name: raw.game.nome };
+  }
   check(key: string, signal?: AbortSignal): Promise<Result> {
     return this.one(key, async () => {
       const link = (await this.links())[key];

@@ -16,5 +16,5 @@ export interface BoxArtStatus {
   baseAt?: number;
   message?: string;
 }
-export interface BoxArtOption { token: string; label: string; source: 'libretro' | 'LaunchBox' }
+export interface BoxArtOption { token: string; label: string; source: 'libretro' | 'LaunchBox' | 'GameTDB' }
 export interface BoxArtOptions { items: BoxArtOption[]; base: boolean; message?: string }

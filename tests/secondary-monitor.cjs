@@ -12,7 +12,10 @@ module.exports=function secondaryMonitor({app,screen,globalShortcut}){
     const place=()=>{
       const size=win.getBounds();
       const width=Math.min(size.width,work.width),height=Math.min(size.height,work.height);
-      win.setBounds({x:work.x+Math.floor((work.width-width)/2),y:work.y+Math.floor((work.height-height)/2),width,height});
+      const area={x:work.x+Math.floor((work.width-width)/2),y:work.y+Math.floor((work.height-height)/2),width,height};
+      win.setBounds(area);
+      // Entre monitores com escalas diferentes, o Windows muda o tamanho ao atravessar: repete já no destino.
+      if(win.getBounds().width!==width||win.getBounds().height!==height)win.setBounds(area);
     };
     // Janelas secundárias e a instância cheia herdam a posição antes de aparecer.
     place();

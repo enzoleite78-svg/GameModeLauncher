@@ -3,9 +3,11 @@ import type { PauseInfo } from './pause';
 // A ordem inclui os módulos ocultos, para preservar sua posição quando voltarem.
 export const quickNames = { summary:'Resumo', system:'Sistema', pads:'Controles', battery:'Bateria do PC',
   console:'Modo console', display:'Tela', power:'Energia', audio:'Áudio', wireless:'Wi-Fi e Bluetooth',
-  network:'Rede', storage:'Armazenamento', actions:'Ajustes rápidos' } as const;
+  network:'Rede', storage:'Armazenamento', actions:'Ajustes rápidos', cloud:'Saves na nuvem' } as const;
 export type QuickModule = keyof typeof quickNames;
-export const quickOrder: QuickModule[] = ['summary','system','actions','pads','battery','network','storage','console','display','power','audio','wireless'];
+export const quickOrder: QuickModule[] = ['summary','system','actions','pads','battery','network','storage','console','display','power','audio','wireless','cloud'];
+/** `id` é um código da sessão, não o nome do aparelho no Windows. */
+export interface AudioChoice { id: string; name: string; active: boolean }
 export type QuickLayout = { order: QuickModule[]; hidden: QuickModule[] };
 export const quickLayout: QuickLayout = { order: quickOrder, hidden: [] };
 export function validQuickLayout(value: unknown): value is QuickLayout {

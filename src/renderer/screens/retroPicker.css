@@ -1,5 +1,6 @@
 /* Vitrine de jogos (Picker.tsx). Movimento só em transform e opacity. As cores vêm de --scrim, --pill e --pill-ink (styles.css). */
-.retro-picker { position: absolute; inset: 0; overflow: hidden; color: var(--text); --size: 13rem; --gap: 1.4rem; }
+/* `clip`, e não `hidden`: hidden ainda rola por código, e mudar o foco fazia a tela inteira subir e descer. */
+.retro-picker { position: absolute; inset: 0; overflow: clip; color: var(--text); --size: 13rem; --gap: 1.4rem; }
 .rp-backdrop { position: absolute; inset: 0; background: radial-gradient(120% 90% at 70% 10%, hsl(var(--hue) 45% 34%), hsl(var(--hue) 40% 14%) 70%); }
 .rp-backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: rp-fade .45s ease-out; }
 .rp-backdrop img.soft { transform: scale(1.15); filter: blur(2.6rem) saturate(1.2); opacity: .75; }
@@ -44,7 +45,7 @@
 .rp-count { position: absolute; right: var(--pad-x); bottom: 4.6rem; margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Grade */
 .is-grid { --size: calc((100vw - var(--pad-x) * 2 + 1rem) / var(--cols, 6) - 1rem); --gap: 1rem; }
-.is-grid .rp-view { top: 21rem; bottom: 5.6rem; height: auto; overflow: hidden; --size: calc((100vw - var(--pad-x) * 2 + 1rem) / var(--cols, 6) - 1rem); margin: 0 -.5rem; padding: 0 .5rem; }
+.is-grid .rp-view { top: 21rem; bottom: 5.6rem; height: auto; overflow: clip; --size: calc((100vw - var(--pad-x) * 2 + 1rem) / var(--cols, 6) - 1rem); margin: 0 -.5rem; padding: 0 .5rem; }
 .is-grid .rp-row { left: .5rem; transform: translate3d(0, calc(.5rem - var(--at) * (var(--size) * 1.36 + 3.4rem)), 0); }
 .is-grid .rp-item { top: 0; bottom: auto; transform: translate3d(calc(var(--i) * (var(--size) + var(--gap))), calc(var(--row) * (var(--size) * 1.36 + 3.4rem)), 0); }
 .is-grid .rp-box { transform: scale(.94); opacity: .9; }
@@ -65,10 +66,31 @@
 /* No Retrô a caixa é a estrela, com quase metade da altura da tela, como no BoxShelf. */
 .kind-retro:not(.is-grid) { --size: min(18rem, 27vh); --gap: 1.2rem; }
 .kind-retro.is-vitrine:not(.is-grid) { --size: min(20.5rem, 31vh); --gap: 3rem; }
+/* Tamanho escolhido nas Configurações; o médio é o de cima. */
+.kind-retro.box-small:not(.is-grid) { --size: min(13.5rem, 20vh); }
+.kind-retro.box-large:not(.is-grid) { --size: min(24rem, 35vh); }
+.kind-retro.is-vitrine.box-small:not(.is-grid) { --size: min(15.5rem, 23vh); }
+.kind-retro.is-vitrine.box-large:not(.is-grid) { --size: min(25.5rem, 38vh); }
+/* No grande, título e descrição encolhem para a caixa não passar por cima deles. */
+.kind-retro.is-classic.box-large:not(.is-grid) .rp-info h1 { min-height: 4.6rem; margin-bottom: .8rem; font-size: 2.6rem; }
+.kind-retro.is-classic.box-large:not(.is-grid) .rp-info h1 img { height: 5.4rem; }
+.kind-retro.is-classic.box-large:not(.is-grid) .rp-desc { margin-top: .6rem; -webkit-line-clamp: 2; }
+.kind-retro.is-vitrine.box-large:not(.is-grid) .rp-info h1 { margin-bottom: 1rem; font-size: 2.8rem; }
+.kind-retro.is-vitrine.box-large:not(.is-grid) .rp-info h1 img { height: min(7rem, 11vh); }
+.is-vitrine .rp-info h1 img { height: min(16rem, 26vh); max-width: 38rem; object-position: center bottom; }
+/* Tela baixa, como uma TV 4K com escala de 300%: o texto já está no tamanho mínimo e quem cede é o espaço. */
+@media (max-height: 760px) {
+  .kind-retro.is-classic.box-medium:not(.is-grid) .rp-info h1 { min-height: 4.6rem; margin-bottom: .8rem; font-size: 2.6rem; }
+  .kind-retro.is-classic.box-medium:not(.is-grid) .rp-info h1 img { height: 5.4rem; }
+  .kind-retro.is-classic.box-medium:not(.is-grid) .rp-desc { margin-top: .6rem; -webkit-line-clamp: 2; }
+  .kind-retro.is-classic.box-large:not(.is-grid) { --size: min(24rem, 32vh); }
+  .kind-retro.is-classic.box-large:not(.is-grid) .rp-desc { -webkit-line-clamp: 1; }
+  .kind-retro.is-vitrine:not(.is-grid) .rp-info h1 img { height: 14vh; }
+  .kind-retro.is-vitrine.box-large:not(.is-grid) .rp-info h1 img { height: 7vh; }
+}
 .is-vitrine .rp-backdrop::after { background: linear-gradient(0deg, rgb(var(--scrim)) 0%, rgb(var(--scrim) / .97) 24%, rgb(var(--scrim) / .55) 40%, rgb(var(--scrim) / 0) 60%); }
 .is-vitrine .rp-info { inset: 2.5rem 3rem calc(var(--size) * 1.36 + 15.4rem) var(--edge); width: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; }
 .is-vitrine .rp-info h1 { min-height: 0; margin: 0 0 1.6rem; justify-content: center; color: #fff; font-size: 4rem; text-shadow: 0 3px 22px #000a, 0 1px 3px #000c; }
-.is-vitrine .rp-info h1 img { height: min(16rem, 26vh); max-width: 38rem; object-position: center bottom; }
 .is-vitrine .rp-facts { gap: 0; padding: .5rem 1.3rem; border-radius: 1.4rem; background: #14161fd9; color: #f1f3f8; flex-wrap: nowrap; text-shadow: none; }
 .is-vitrine .rp-facts span { padding: 0; border: 0; background: none; color: inherit; font-weight: 600; white-space: nowrap; }
 .is-vitrine .rp-facts span + span::before { content: '·'; margin: 0 .7rem; opacity: .7; }
@@ -77,10 +99,12 @@
 .rp-pill .rp-filters { flex: 0 1 auto; padding: .2rem; mask-image: none; }
 .is-vitrine .rp-filters button { background: none; border: 0; padding: .55rem 1.1rem; color: var(--muted); }
 .is-vitrine .rp-filters button[aria-current] { background: var(--card-solid); color: var(--text); box-shadow: 0 .3rem 1rem -.4rem var(--shade); }
-html[data-theme=light] .is-vitrine .rp-filters button[aria-current] { background: #1d1b290f; box-shadow: none; }
+html[data-theme=light] .is-vitrine .rp-filters button[aria-current] { background: #1d1b290f; }
+html[data-theme=light] .is-vitrine .rp-filters button[aria-current]:not(:focus) { box-shadow: none; }
 .is-vitrine .rp-filters button[aria-current] small { opacity: 1; color: var(--accent); font-weight: 700; }
 .is-vitrine .rp-filters button:focus { box-shadow: 0 0 0 .16rem var(--accent); }
 .is-vitrine .rp-bar > button { display: flex; align-items: center; gap: .6rem; height: 3.3rem; padding: 0 1.4rem; background: var(--pill); color: var(--pill-ink); box-shadow: 0 .8rem 2rem -1.2rem var(--shade); }
+.is-vitrine .rp-bar > button:focus { box-shadow: 0 0 0 .18rem var(--accent); }
 .is-vitrine .rp-bar > .rp-round { width: 3.3rem; padding: 0; justify-content: center; border-radius: 50%; }
 .rp-round svg { width: 1.5rem; }
 .is-vitrine .rp-view { left: var(--edge); right: 0; bottom: 6.4rem; height: calc(var(--size) * 1.36 + 2.6rem); }

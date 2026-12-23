@@ -28,6 +28,7 @@ export const options = {
   pcTheme: ['dark', 'light'],
   retroTheme: ['dark', 'light'],
   menuPlace: ['top', 'side'],
+  retroBox: ['small', 'medium', 'large'],
 } as const;
 
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
@@ -89,8 +90,19 @@ export interface Settings {
   retroTheme: Choice<'retroTheme'>;
   /** Menu do layout Vitrine: em cima ou na lateral. O Clássico é sempre em cima. */
   menuPlace: Choice<'menuPlace'>;
+  /** Tamanho das caixas do Retrô, na fileira e na grade. */
+  retroBox: Choice<'retroBox'>;
   /** Vitrine do PC com caixas em 3D. Desligado = capas planas. */
   pcBox3d: boolean;
+  /** v1.8: liga o HDR antes do jogo e desliga depois. */
+  autoHdr: boolean;
+  /** v1.8: pergunta entre uma e duas telas no Wii U e no 3DS. */
+  twoScreens: boolean;
+  /** v1.8: botões extras do controle nos jogos do Retrô. */
+  extraButtons: boolean;
+  /** v1.8: Modo Jogo ao abrir e ao sair do launcher. */
+  playModeStart: boolean;
+  playModeExit: boolean;
   /** Abrir o GameModeSync minimizado junto com o launcher. */
   syncStart: boolean;
   detailsURL: string | null;
@@ -105,7 +117,8 @@ export const defaultSettings: Settings = {
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
   sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
-  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', menuPlace: 'top', pcBox3d: false, syncStart: false,
+  pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', menuPlace: 'top', retroBox: 'medium', pcBox3d: false, syncStart: false,
+  autoHdr: false, twoScreens: true, extraButtons: true, playModeStart: false, playModeExit: false,
   detailsURL: null,
 };
 
@@ -121,7 +134,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['autoHdr','twoScreens','extraButtons','playModeStart','playModeExit','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

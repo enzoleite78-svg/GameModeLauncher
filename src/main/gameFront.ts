@@ -11,6 +11,8 @@ export interface FrontIO {
   top(on: boolean): void;
   focusSelf(): void;
   focus(hwnd: number | bigint): boolean;
+  /** Põe o launcher atrás dessa janela. Ter o foco não basta: o Windows pode deixar o launcher desenhado por cima. */
+  behind(hwnd: number | bigint): void;
   /** Último recurso: sai da frente para o Windows ativar o jogo. */
   yield(): void;
   now(): number;
@@ -77,6 +79,7 @@ export class GameFront {
       const key = String(window.hwnd);
       if (pids.has(front)) {
         this.attempts.set(key, 9);
+        this.io.behind(window.hwnd);
         const shown = this.shown;
         this.shown = undefined;
         shown?.();

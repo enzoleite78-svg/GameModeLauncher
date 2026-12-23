@@ -19,3 +19,9 @@ export function dll(name: string) {
     };
   } catch { return undefined; }
 }
+
+/** O koffi, para as poucas chamadas COM que não são funções exportadas de uma DLL. */
+export function native() {
+  if (!enabled || process.platform !== 'win32') return;
+  try { return require('koffi') as typeof import('koffi'); } catch { return undefined; }
+}

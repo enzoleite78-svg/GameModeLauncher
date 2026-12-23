@@ -16,9 +16,9 @@ const {GameFreeze,freezable}=load('main/gameFreeze');
 const {stickDirection,validControllers,deviceFamily,deviceProfile,physicalButton,physicalLabel,defaultControllers}=load('shared/controllers');
 
 function front(){
-  const f={now:0,front:1,windows:[],pids:new Set(),steam:new Set([50]),log:[]};
+  const f={now:0,front:1,windows:[],pids:new Set(),steam:new Set([50]),log:[],under:[]};
   f.service=new GameFront({self:1,now:()=>f.now,foreground:()=>f.front,windows:pids=>f.windows.filter(w=>pids.has(w.pid)),steam:()=>f.steam,
-    top:on=>f.log.push('top:'+on),focusSelf:()=>f.log.push('self'),focus:h=>{f.log.push('focus:'+h);return true;},yield:()=>f.log.push('yield')},1e6);
+    top:on=>f.log.push('top:'+on),focusSelf:()=>f.log.push('self'),focus:h=>{f.log.push('focus:'+h);return true;},yield:()=>f.log.push('yield'),behind:h=>f.under.push(h)},1e6);
   f.at=t=>{f.now=t;f.service.tick();};
   f.begin=(cover=true)=>f.service.begin(()=>f.pids,cover);
   return f;
@@ -38,6 +38,17 @@ test('por cima durante a abertura; a janela do jogo vem para a frente e a troca 
   assert.equal(f.log.at(-1),'focus:8');
   f.at(9500);f.at(10000);f.at(10500);
   assert.deepEqual(f.log.slice(-2),['focus:8','yield']);
+  f.service.end();
+});
+test('jogo que pega o foco sozinho: o launcher sai de cima dele',()=>{
+  const f=front();f.begin();
+  f.pids.add(9);f.windows=[{hwnd:7,pid:9,width:1920,height:1080}];f.front=9;f.at(1000);
+  assert.deepEqual(f.log,['top:true','top:false']);
+  assert.deepEqual(f.under,[7]);
+  f.windows=[{hwnd:8,pid:9,width:1920,height:1080}];f.at(2000);
+  assert.deepEqual(f.under,[7,8]);
+  f.front=1;f.windows=[];f.at(3000);
+  assert.equal(f.under.length,2,'sem o jogo na frente, nada muda');
   f.service.end();
 });
 test('Alt+Tab do usuário não é desfeito e a cobertura acaba',()=>{

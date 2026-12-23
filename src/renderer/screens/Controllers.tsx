@@ -12,12 +12,13 @@ import { pulse } from '../lib/haptics';
 import { useSettings } from '../lib/settings';
 import { catalogReadOnly } from '../lib/store';
 import { Modal,TextPad } from '../components/Modal';
+import { ExtraButtonsPanel } from '../components/Gameplay';
 import { Cycle,Toggle } from '../components/SettingRows';
 import './controllers.css';
 
-export type ControlTab = 'profiles'|'tester'|'remap';
+export type ControlTab = 'profiles'|'tester'|'remap'|'extras';
 const labels:Record<Family,string>={xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo',generic:'Genérico'};
-const tabs:Record<ControlTab,string>={profiles:'Perfis',tester:'Testador',remap:'Remapeamento'};
+const tabs:Record<ControlTab,string>={profiles:'Perfis',tester:'Testador',remap:'Remapeamento',extras:'Botões extras'};
 const buttonNames=['Confirmar','Voltar','Ação X','Ação Y','Ombro esquerdo','Ombro direito','Selecionar','Iniciar'];
 const shortcuts={pause:'Menu de pause',quick:'Acesso rápido',mouse:'Modo mouse'};
 const strength={low:'Baixa',normal:'Normal',high:'Alta'};
@@ -161,7 +162,8 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       }}/>
     </Modal>}
     {error&&<p role="alert" className="control-error">{error}</p>}
-    {tab==='tester'?<><section className="control-card control-tester">
+    {tab==='extras'?window.api.safeMode?<p className="setting-note">Indisponível no modo seguro.</p>:<><div className="extras-switch"><Toggle k="extraButtons" label="Usar os botões extras nos jogos do Retrô" hint="A função é gravada no controle só durante o jogo. Antes da primeira vez, a configuração inteira dele é copiada." toast={setError}/></div>
+      <ExtraButtonsPanel game={null}/></>:tab==='tester'?<><section className="control-card control-tester">
       <h2>Testador · P{selected+1}</h2>
       <div className="control-sticks">
         <Stick title="Esquerdo" x={raw?.axes[0]??0} y={raw?.axes[1]??0} zone={tester.stick}/>

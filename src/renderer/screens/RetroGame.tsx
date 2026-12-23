@@ -9,6 +9,7 @@ import { RetroAchievementsPanel } from '../components/RetroAchievements';
 import { CloudChip, CloudPanel } from '../components/CloudSaves';
 import { RetroSavesPanel } from '../components/RetroSaves';
 import { RetroShader } from '../components/RetroRuntime';
+import { ExtraButtonsPanel, PlayOptionsPanel } from '../components/Gameplay';
 import { GameControlPanel } from '../components/GameControls';
 import { RetroScraperGame } from '../components/RetroScraper';
 import { RetroVersionsPanel } from '../components/RetroVersions';
@@ -128,7 +129,9 @@ export function RetroGamePage({ game, state, summary, close, toast }: {
         {game.kind === 'rom' && emulator?.preset === 'retroarch' && <RetroShader system={game.system} game={game.id} selected={profile?.shader} />}
         {game.kind !== 'rom' && <button {...nav('rg-port-place')} disabled={busy || catalogReadOnly} onClick={() => void save(() => window.api.retroPortPlace(game.id, !game.atOrigin))}>
           <span>Aparece em</span><strong>{systemById(shelfOf(game))?.name} ↻</strong></button>}
+        <PlayOptionsPanel key={'play-' + game.id + (emulator?.id ?? '')} id={'retro:' + game.id} />
         <GameControlPanel key={game.id} id={game.id} />
+        {!window.api.safeMode && <ExtraButtonsPanel game={'retro:' + game.id} />}
         {error && !editing && <p role="alert">{error}</p>}
       </section>}
       {tab === 'Mídias' && <>

@@ -281,9 +281,13 @@ const dolphin: Finder = async (emu, pc) => {
     links: [{ name: 'Save States', target: path.join(user, 'StateSaves') }], notes: [] };
 };
 
+/** Pasta de configuração do Cemu: portátil, ao lado do programa ou em AppData. */
+export async function cemuRoot(exe: string, roaming: string) {
+  const app = path.dirname(exe), portable = path.join(app, 'portable');
+  return await isDir(portable) ? portable : await exists(path.join(app, 'settings.xml')) ? app : path.join(roaming, 'Cemu');
+}
 const cemu: Finder = async (emu, pc) => {
-  const app = path.dirname(emu.exe), portable = path.join(app, 'portable');
-  const root = await isDir(portable) ? portable : await exists(path.join(app, 'settings.xml')) ? app : path.join(pc.roaming, 'Cemu');
+  const app = path.dirname(emu.exe), root = await cemuRoot(emu.exe, pc.roaming);
   const config = path.join(root, 'settings.xml'), raw = readEntry(await required(config), 'xml', null, 'mlc_path');
   if (raw === null) throw new Error(ONCE);
   return { folder: 'Cemu', config, format: 'xml', create: false,
@@ -309,10 +313,14 @@ const rpcs3: Finder = async (emu, pc) => {
     links: [{ name: 'Save States', target: path.join(root, 'savestates') }] };
 };
 
+/** Pasta do Azahar, Lime3DS ou Citra: "user" ao lado do programa ou AppData. */
+export async function azaharRoot(exe: string, roaming: string) {
+  const base = path.basename(exe).toLowerCase(), name = base.startsWith('citra') ? 'Citra' : base.startsWith('lime3ds') ? 'Lime3DS' : 'Azahar';
+  const local = path.join(path.dirname(exe), 'user');
+  return { name, root: await isDir(local) ? local : path.join(roaming, name) };
+}
 const azahar: Finder = async (emu, pc) => {
-  const app = path.dirname(emu.exe), exe = path.basename(emu.exe).toLowerCase();
-  const name = exe.startsWith('citra') ? 'Citra' : exe.startsWith('lime3ds') ? 'Lime3DS' : 'Azahar';
-  const local = path.join(app, 'user'), root = await isDir(local) ? local : path.join(pc.roaming, name);
+  const { name, root } = await azaharRoot(emu.exe, pc.roaming);
   const config = path.join(root, 'config', 'qt-config.ini'), text = await required(config), section = 'Data%20Storage';
   const get = (key: string) => readEntry(text, 'ini', section, key + '\\default') === 'true' ? null : readEntry(text, 'ini', section, key);
   const custom = get('use_custom_storage') === 'true';

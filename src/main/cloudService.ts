@@ -1,18 +1,18 @@
 // Nuvem de saves do launcher (v1.7): conta, jogos, telas e os momentos certos de sincronizar.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setInterval, setTimeout } from 'node:timers';
-import { look, overlap } from './cloudFiles';
+import { look, overlap, type CloudFile } from './cloudFiles';
 import { emulatorPlaces } from './cloudPlaces';
-import { DriveStore, FolderStore, GoogleLogin, googleKey, LoginExpired, type CloudStore, type GoogleKey } from './cloudStore';
+import { CloudOffline, DriveStore, FolderStore, GoogleLogin, googleKey, LoginExpired, type CloudStore, type GoogleKey } from './cloudStore';
 import { AccountSync, type AccountSyncOptions } from './accountData';
 import { CloudSync, plain, type Result } from './cloudSync';
 import { SaveDatabase, type Places } from './ludusavi';
 import type { Machine } from './saveLayouts';
 import type { SteamCloud } from './steamCloud';
 import type { Emulator } from '../shared/retro';
-import type { CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudNotice, CloudOption, CloudOverview, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
+import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudOption, CloudOverview, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
 
 /** Um jogo como a nuvem precisa dele. */
 export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; emulator?: Emulator; note?: string }
@@ -20,6 +20,10 @@ export interface CloudServiceOptions {
   dir: string;
   /** Pasta de dados do GameModeSync deste PC. Só leitura. */
   syncApp: string;
+  /** O programa ainda está neste PC? Aberto agora, no início do Windows ou no caminho escolhido no launcher. */
+  syncAppHere: () => Promise<boolean>;
+  /** Aberto agora. */
+  syncAppOpen?: () => boolean;
   machine: Machine;
   places: Places;
   forbidden: () => string[];
@@ -45,6 +49,8 @@ export interface CloudServiceOptions {
   fixture?: string;
   database?: SaveDatabase;
 }
+/** `plain`: pasta inteira e perfil principal, sem ajustes que só o GameModeSync entende. */
+interface SyncGame { id: string; folder: string; name: string; steam: number; when: number; plain: boolean; /** Como estava na última vez que ele sincronizou. */ base: { number: number; files: CloudFile[] } | null }
 interface Account { key?: GoogleKey; token?: string; name?: string }
 const ALERT = new Set<CloudStatus>(['conflict', 'strange', 'empty', 'error', 'gone']);
 export const CONFLICT = 'Escolha qual save usar antes de jogar.';
@@ -63,7 +69,7 @@ export class CloudService {
   private free: number | null = null;
   private tokens = new Map<string, { id: string; key: string; folder: string; at: number }>();
   private skip = new Set<string>();
-  private foreign?: { at: number; games: { folder: string; name: string; steam: number; when: number }[] };
+  private foreign?: { at: number; games: SyncGame[]; gone: boolean };
   private placed = new Map<string, { at: number; found: ReturnType<typeof emulatorPlaces> }>();
   private steamIds = new Set<number>();
   private timer?: NodeJS.Timeout;
@@ -151,16 +157,90 @@ export class CloudService {
 
   // ---------- GameModeSync deste PC ----------
   /** Só as pastas e os nomes. O arquivo também guarda senhas: nada mais sai daqui. */
-  private async syncGames() {
-    if (this.foreign && Date.now() - this.foreign.at < 15_000) return this.foreign.games;
-    let games: NonNullable<typeof this.foreign>['games'] = [];
+  private async syncGames() { return (await this.syncApp()).games; }
+  /** O arquivo dele continua no PC depois que o programa é apagado: só vale enquanto o programa existir, ou até a pessoa mandar o launcher assumir. */
+  private async syncApp() {
+    if (this.foreign && Date.now() - this.foreign.at < 15_000) return this.foreign;
+    let games: SyncGame[] = [];
     try {
       const raw = JSON.parse((await fs.readFile(path.join(this.o.syncApp, 'estado.json'), 'utf8')).replace(/^\uFEFF/, ''));
       if (raw.provedor && Array.isArray(raw.jogos)) games = raw.jogos.flatMap((j: Record<string, unknown>) => typeof j?.pasta === 'string' && path.isAbsolute(j.pasta)
-        ? [{ folder: path.resolve(j.pasta), name: String(j.nomeConhecido ?? '').slice(0, 120), steam: Number(j.steamId) || 0, when: Date.parse(String(j.ultimaSyncUtc ?? '')) || 0 }] : []);
+        ? [{ id: String(j.id ?? ''), plain: !j.mapa && j.ignorarStates !== true && (!j.principal || j.principal === j.id), folder: path.resolve(j.pasta), name: String(j.nomeConhecido ?? '').slice(0, 120), steam: Number(j.steamId) || 0, when: Date.parse(String(j.ultimaSyncUtc ?? '')) || 0,
+          base: Number.isSafeInteger(j.baseNumero) && Array.isArray(j.baseArquivos) ? { number: j.baseNumero as number, files: (j.baseArquivos as CloudFile[]).filter(f => typeof f?.caminho === 'string' && typeof f.sha256 === 'string') } : null }] : []);
     } catch { /* não instalado */ }
-    this.foreign = { at: Date.now(), games };
-    return games;
+    // Na dúvida, ele está aqui: dois programas na mesma pasta seria pior que um aviso a menos.
+    const gone = !!games.length && !await this.o.syncAppHere().catch(() => true), mark = path.join(this.o.dir, 'assumido.json');
+    const adopted = !!games.length && await fs.access(mark).then(() => true, () => false);
+    // Voltou a ser usado: as pastas são dele de novo, e uma próxima saída pergunta outra vez.
+    if (!gone && adopted) await fs.unlink(mark).catch(() => {});
+    if (gone && adopted) games = [];
+    return this.foreign = { at: Date.now(), games, gone: gone && !adopted };
+  }
+
+  /** Situação de cada pasta do GameModeSync. Com `check`, compara com a nuvem agora; nunca envia, baixa ou grava nada. */
+  async folders(check = false): Promise<CloudFolders> {
+    if (check) this.foreign = undefined;
+    const { games, gone } = await this.syncApp(), online = check && await this.connected();
+    const app = !games.length ? 'none' as const : gone ? 'gone' as const : this.o.syncAppOpen?.() ?? true ? 'open' as const : 'closed' as const;
+    const signal = AbortSignal.timeout(45_000), folders: CloudFolder[] = Array(games.length);
+    let next = 0, reached = online;
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      while (next < games.length) {
+        const i = next++, g = games[i], id = createHash('sha256').update(g.id + '|' + g.folder).digest('hex').slice(0, 16);
+        const last = g.when ? { status: 'unknown' as const, detail: 'Não comparei com a nuvem agora.' } : { status: 'upload' as const, detail: 'Está no GameModeSync, mas ainda não sincronizou neste PC.' };
+        let name = g.name || path.basename(g.folder), found: Pick<CloudFolder, 'status' | 'detail'> = last;
+        if (online && /^[\w-]{1,64}$/.test(g.id)) {
+          if (!g.plain) found = { status: 'unknown', detail: 'Tem ajustes próprios: confira no GameModeSync.' };
+          else try {
+            const r = await this.sync.compare(g.id, g.folder, g.base, signal);
+            name = g.name || r.name || name;
+            found = { status: r.status, detail: r.detail };
+          } catch (err) {
+            if (err instanceof LoginExpired || err instanceof CloudOffline || signal.aborted) reached = false;
+            else found = { status: 'error', detail: err instanceof Error ? err.message : 'Não consegui conferir.' };
+          }
+        }
+        folders[i] = { id, name, at: g.when, ...found };
+      }
+    }));
+    return { app, online: reached, folders: folders.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) };
+  }
+
+  /** A pessoa mandou o launcher cuidar das pastas que eram do GameModeSync. Só liga o que é igual nos dois; diferença vira pergunta. */
+  async adopt(): Promise<CloudAdopted> {
+    if (!await this.connected()) throw new Error('Entre no Google primeiro.');
+    this.foreign = undefined;
+    const { games, gone } = await this.syncApp();
+    if (!gone) throw new Error('O GameModeSync está neste PC e continua cuidando dos saves.');
+    // Antes de mudar qualquer coisa: sem internet, nada acontece.
+    const cloud = new Set((await this.sync.games('', AbortSignal.timeout(60_000))).map(g => g.id));
+    await fs.mkdir(this.o.dir, { recursive: true });
+    await fs.writeFile(path.join(this.o.dir, 'assumido.json'), JSON.stringify({ at: Date.now() }));
+    this.foreign = undefined;
+    const same = (a: string, b: string) => !path.relative(a.toLowerCase(), b.toLowerCase()), done = new Set<SyncGame>(), keys = new Set(Object.keys(await this.sync.links()));
+    let linked = 0, review = 0;
+    for (const t of this.o.targets()) {
+      if (t.steam && this.steamIds.has(t.steam) || t.note) continue;
+      for (const slot of (await this.slots(t)).slots) {
+        if (keys.has(slot.key)) {
+          // Já era do launcher de uma vez anterior: não falta nada.
+          const folder = (await this.sync.links())[slot.key]?.folder;
+          for (const x of games) if (folder && same(x.folder, folder)) done.add(x);
+          continue;
+        }
+        const g = games.find(x => !done.has(x) && x.plain && cloud.has(x.id) && (slot.folder ? same(x.folder, slot.folder) : t.emulator ? false
+          : t.steam && x.steam === t.steam || !!x.name && plain(x.name) === plain(t.name) || !!t.dir && overlap(x.folder, t.dir)));
+        if (!g) continue;
+        keys.add(slot.key);
+        try {
+          const r = await this.sync.connect(slot.key, g.name || t.name, g.folder, g.id, AbortSignal.timeout(10 * 60_000));
+          done.add(g); linked++;
+          if (ALERT.has(r.status)) review++;
+        } catch { /* fica na lista do que falta */ }
+      }
+    }
+    this.touch();
+    return { linked, review, left: games.filter(g => !done.has(g)).map(g => g.name || path.basename(g.folder)) };
   }
 
   // ---------- jogos ----------
@@ -178,10 +258,12 @@ export class CloudService {
     return { slots, note };
   }
   private async slot(t: CloudTarget, s: { key: string; label: string; folder?: string }): Promise<CloudSlot> {
-    const link = (await this.sync.links())[s.key], other = await this.syncGames();
+    const link = (await this.sync.links())[s.key], { games: other, gone } = await this.syncApp();
     const folder = link?.folder ?? s.folder, same = folder ? other.find(g => overlap(g.folder, folder)) : t.emulator ? undefined
       : other.find(g => t.steam && g.steam === t.steam || !!g.name && plain(g.name) === plain(t.name) || !!t.dir && overlap(g.folder, t.dir));
     const base = { key: s.key, label: s.label, folder: folder ?? same?.folder, busy: this.sync.busy(s.key) };
+    if (same && gone) return { ...base, owner: 'sync-app', abandoned: true, status: 'unknown', at: same.when, name: same.name,
+      detail: 'O GameModeSync cuidava destes saves, mas não está mais neste PC. Agora ninguém está enviando.' };
     if (same) return { ...base, owner: 'sync-app', status: same.when ? 'synced' : 'unknown', detail: same.when ? 'O GameModeSync deste PC cuida destes saves.' : 'Está no GameModeSync, mas ainda não sincronizou neste PC.', at: same.when, name: same.name };
     if (!link) return { ...base, owner: 'none', status: 'unknown', detail: '', at: 0 };
     return { ...base, owner: 'launcher', ...this.sync.result(s.key), at: link.at, name: link.name };
@@ -217,7 +299,11 @@ export class CloudService {
     const links = await this.sync.links(), out: Record<string, CloudBadge> = {}, emus = new Map<string, CloudBadge | undefined>();
     const of = (slots: CloudSlot[]): CloudBadge | undefined => {
       const on = slots.filter(s => s.owner !== 'none');
-      return !on.length ? undefined : on.some(s => s.owner === 'launcher' && ALERT.has(s.status)) ? 'alert' : 'synced';
+      if (!on.length) return undefined;
+      if (on.some(s => s.owner === 'launcher' && ALERT.has(s.status) || s.abandoned)) return 'alert';
+      // O selo fala dos saves; os save states só decidem quando são a única pasta ligada.
+      const main = on.filter(s => !s.key.endsWith(':states'));
+      return (main.length ? main : on).some(s => s.owner === 'sync-app' && s.status === 'unknown') ? 'waiting' : 'synced';
     };
     for (const t of this.o.targets()) {
       if (t.steam && this.steamIds.has(t.steam)) { out[t.id] = 'steam'; continue; }
@@ -233,8 +319,8 @@ export class CloudService {
   async overview(): Promise<CloudOverview> {
     const links = await this.sync.links();
     const drive = this.drive instanceof DriveStore ? this.drive : null;
-    return { account: await this.state(), syncApp: (await this.syncGames()).length, launcher: await this.launcher.view(), folder: drive ? drive.place : 'GameModeSync', waiting: drive?.waiting ?? [],
-      entries: Object.entries(links).map(([key, l]) => ({ key, name: l.name, ...this.sync.result(key), at: l.at, busy: this.sync.busy(key) })).map(({ key, name, status, detail, busy, at }) => ({ key, name, status, detail, busy, at }))
+    return { account: await this.state(), syncApp: (await this.syncGames()).length, syncGone: (await this.syncApp()).gone, launcher: await this.launcher.view(), folder: drive ? drive.place : 'GameModeSync', waiting: drive?.waiting ?? [],
+      entries: Object.entries(links).map(([key, l]) => ({ key, name: l.name, ...this.sync.result(key), at: l.at, busy: this.sync.busy(key) })).map(({ key, name, status, detail, busy, at, local, cloud }) => ({ key, name, status, detail, busy, at, local, cloud }))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) };
   }
 
@@ -356,6 +442,8 @@ export class CloudService {
     return this.overview();
   }
   start() {
+    // Com folga para o Windows terminar de abrir os programas dele.
+    setTimeout(() => void this.syncApp().then(s => { if (s.gone) this.o.notify({ text: 'O GameModeSync não está mais neste PC e os saves dele pararam de ir para a nuvem. Veja em Configurações, Nuvem.', tone: 'warn' }); }).catch(() => {}), 60_000).unref();
     void this.refreshSteam().catch(() => {});
     void this.connected().then(on => on ? this.about() : undefined).then(() => this.cycle()).catch(() => {});
     this.timer = setInterval(() => void this.cycle().catch(() => {}), 5 * 60_000);

@@ -330,7 +330,7 @@ export class CatalogStore {
     if (!validSystem(id) || !validSystemConfig(config)) throw new Error('Console inválido.');
     const clean: SystemConfig = { dirs: [...config.dirs], recursive: config.recursive, emulator: config.emulator, alt: config.alt,
       artDir: config.artDir, saves: config.saves, states: config.states, bios: config.bios,
-      textures: config.textures, shader: config.shader, saveAuto: config.saveAuto, saveKeep: config.saveKeep };
+      textures: config.textures, shader: config.shader, ownFolders: config.ownFolders, saveAuto: config.saveAuto, saveKeep: config.saveKeep };
     await this.retroUpdate(r => ({ ...r, systems: { ...r.systems, [id]: clean } }));
   }
 
@@ -401,6 +401,20 @@ export class CatalogStore {
     };
     if (JSON.stringify(current) === JSON.stringify(merge(current))) return Promise.resolve();
     return this.saveRetroMeta(id, merge);
+  }
+
+  /** Completa só os campos vazios. Campo travado (escrito ou apagado pela pessoa) nunca muda. */
+  async mergeFoundRetroMeta(id: string, found: Partial<RetroMeta>) {
+    const fresh = (previous: RetroMeta | undefined) => Object.fromEntries(Object.entries(found).filter(([k, v]) =>
+      v !== undefined && previous?.[k as keyof RetroMeta] === undefined && !previous?.locked.includes(k)));
+    let saved = false;
+    await this.retroUpdate(r => {
+      const previous = r.meta?.[id], values = fresh(previous);
+      if (!r.games.some(g => g.id === id) || !Object.keys(values).length) return r;
+      saved = true;
+      return { ...r, meta: { ...r.meta, [id]: { source: 'auto', locked: [], ...previous, ...values } as RetroMeta } };
+    });
+    return saved;
   }
 
   saveRetroProfile(id: string, profile: RetroProfile | ((previous: RetroProfile | undefined) => RetroProfile)) {

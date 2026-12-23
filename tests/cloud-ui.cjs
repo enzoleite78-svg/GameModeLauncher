@@ -95,6 +95,31 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await click('cloud-connect-emu:emu-000snes9:saves'); await until("document.querySelector('[data-nav-key=cloud-ok]')?.disabled === false", 'conexão');
   await click('cloud-ok'); await until(`(${panel}).includes('Em dia')`, 'emulador na nuvem');
 
+  // O selo também aparece na vitrine do Retrô, na capa e ao lado do nome.
+  await js("window.__debug.go('home')"); await wait(500);
+  await js("window.__debug.go('retro')"); await until("!!document.querySelector('.retro-picker .rp-item .card-cloud.synced')", 'selo na capa do Retrô');
+  assert.match(await js("document.querySelector('.rp-facts').innerText"), /Na nuvem/); await wait(900); await capture('nuvem-vitrine-retro');
+
+  // Painel rápido: situação de tudo, sincronizar na mão, pedido ao GameModeSync e conflito resolvido ali.
+  await js("window.__debug.go('quick-tab-nuvem')");
+  const quick = "document.querySelector('.quick-body')?.innerText ?? ''";
+  await until(`(${quick}).includes('Trem Noturno') && (${quick}).includes('Castelo Azul')`, 'lista no painel');
+  await until(`(${quick}).includes('Saiu da nuvem')`, 'problema do GameModeSync à vista');
+  await wait(400); await capture('painel-nuvem');
+  put('Documents/Castelo Azul/fase.sav', 'pelo painel'); await click('cloud-panel-all');
+  await until(`(${quick}).includes('Pronto, tudo conferido')`, 'sincronizou tudo');
+  assert.equal(fs.readFileSync(at('pedidos-sync.txt'), 'utf8'), 'sincronizar\n', 'quem envia as pastas dele é ele');
+  await deck.sync('j', null); assert.equal(fs.readFileSync(at('saves-deck/fase.sav'), 'utf8'), 'pelo painel');
+  put('saves-deck/fase.sav', 'do Deck'); await deck.sync('j', null); put('Documents/Castelo Azul/fase.sav', 'fase 1');
+  await js("[...document.querySelectorAll('[data-nav-key^=cloud-panel-sync-]')].find(b => b.closest('.cp-row').innerText.includes('Castelo Azul')).click()");
+  await until("!!document.querySelector('[data-nav-key^=cloud-panel-choose-]')", 'conflito no painel');
+  await wait(300); await capture('painel-nuvem-conflito');
+  await js("document.querySelector('[data-nav-key^=cloud-panel-choose-]').click()"); await until(has('cloud-choose-local'), 'pergunta'); assert.equal(await key(), 'cloud-choose-cancel');
+  await wait(300); await capture('painel-nuvem-escolha');
+  await click('cloud-choose-local'); await until("!document.querySelector('.folder-dialog')", 'resolvido no painel');
+  await until("!document.querySelector('[data-nav-key^=cloud-panel-choose-]')", 'sem conflito');
+  await click('quick-back'); await until("!document.querySelector('.quick-drawer')", 'painel fechado');
+
   // Configurações.
   await js("window.__debug.go('settings-nuvem')");
   await until("document.querySelectorAll('.cloud-list > div').length === 2", 'lista de jogos na nuvem');
@@ -122,6 +147,13 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await assert.rejects(js("window.api.cloudSync('C:/Windows', null)"), /não está na nuvem/);
   await assert.rejects(js("window.api.cloudOptions('C:/Windows', 'x')"), /inválido/);
   await js('window.api.cloudLeave()');
+  // Sem o programa no PC: aviso, confirmação que começa em Cancelar e o que falta ligar à mão.
+  await js('window.api.cloudEnter()'); fs.writeFileSync(at('Roaming/GameModeSync/sem-programa'), ''); await wait(15500);
+  await js("window.__debug.go('home')"); await wait(300); await js("window.__debug.go('settings-nuvem')");
+  await until(has('cloud-adopt'), 'aviso de que ele saiu'); await js("document.querySelector('[data-nav-key=cloud-adopt]').scrollIntoView({ block: 'center' })"); await wait(500); await capture('nuvem-sem-gamemodesync');
+  await click('cloud-adopt'); await until(has('cloud-adopt-ok'), 'confirmação'); assert.equal(await key(), 'cloud-adopt-cancel'); await wait(400); await capture('nuvem-assumir');
+  await click('cloud-adopt-ok'); await until("/Trem Noturno/.test(document.querySelector('.folder-dialog')?.innerText ?? '')", 'resultado');
+  await click('cloud-adopt-cancel'); await until('!' + has('cloud-adopt'), 'aviso some');
   assert.equal(fs.readFileSync(at('Roaming/GameModeSync/estado.json'), 'utf8'), state, 'o GameModeSync não foi tocado');
   assert.ok(!(await js('JSON.stringify([document.body.innerHTML])')).includes('SEGREDO'));
   console.log('Cloud OK');

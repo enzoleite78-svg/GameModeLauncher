@@ -6,6 +6,7 @@ import { noLinks } from '../realPath';
 const user = dll('user32');
 const kernel = dll('kernel32');
 const foreground = user?.('GetForegroundWindow', 'uintptr_t');
+const position = user?.('SetWindowPos', 'int', 'uintptr_t', 'uintptr_t', 'int', 'int', 'int', 'int', 'uint32');
 const activate = user?.('SetForegroundWindow', 'int', 'uintptr_t');
 const rect = user?.('GetWindowRect', 'int', 'uintptr_t', 'void *');
 const owner = user?.('GetWindowThreadProcessId', 'uint32', 'uintptr_t', 'void *');
@@ -186,6 +187,12 @@ export function foregroundPid() {
   const pid = Buffer.alloc(4);
   return hwnd && owner?.(hwnd, pid) ? pid.readUInt32LE() : 0;
 }
+export const foregroundWindow = () => foreground?.() ?? 0;
+/** Põe uma janela nossa logo atrás de outra, sem mexer em tamanho, lugar nem foco. */
+export function placeBehind(own: number | bigint, other: number | bigint) {
+  // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE. Primeiro sai do grupo "sempre por cima" (HWND_NOTOPMOST).
+  return !!own && !!other && !!position?.(own, 0xfffffffffffffffen, 0, 0, 0, 0, 0x13) && !!position(own, other, 0, 0, 0, 0, 0x13);
+}
 /** Traz a janela do jogo sem mudar o tamanho: só restaura se estiver minimizada. */
 export function frontWindow(hwnd: number | bigint) {
   if (iconic?.(hwnd)) show?.(hwnd, 9);
@@ -196,3 +203,39 @@ export const processCreated = (pid: number) => inspect(pid)?.created;
 export const processTarget = (pid: number) => inspect(pid);
 /** SW_RESTORE e traz para a frente (botão "Mostrar Steam"). */
 export function restoreWindow(hwnd: number | bigint) { return !!show?.(hwnd, 9) && !!activate?.(hwnd); }
+
+const post = user?.('PostMessageW', 'int', 'uintptr_t', 'uint32', 'uintptr_t', 'intptr_t');
+/** WM_CLOSE: o mesmo pedido do X da janela. */
+export const askClose = (hwnd: number | bigint) => !!post?.(hwnd, 0x10, 0, 0);
+const style = user?.('GetWindowLongPtrW', 'intptr_t', 'uintptr_t', 'int');
+const restyle = user?.('SetWindowLongPtrW', 'intptr_t', 'uintptr_t', 'int', 'intptr_t');
+/** Sem bordas e cobrindo a tela. Devolve verdadeiro quando a janela já está exatamente ali. */
+export function fillScreen(hwnd: number | bigint, r: { x: number; y: number; width: number; height: number }) {
+  const area = Buffer.alloc(16);
+  if (!position || !style || !restyle || !rect) return false;
+  if (iconic?.(hwnd)) show?.(hwnd, 9);
+  const now = Number(style(hwnd, -16));
+  if (now & 0xc40000) restyle(hwnd, -16, now & ~0xc40000); // WS_CAPTION | WS_THICKFRAME
+  position(hwnd, 0, r.x, r.y, r.width, r.height, 0x74); // FRAMECHANGED | SHOWWINDOW | NOACTIVATE | NOZORDER
+  return !!rect(hwnd, area) && area.readInt32LE(0) === r.x && area.readInt32LE(4) === r.y &&
+    area.readInt32LE(8) - r.x === r.width && area.readInt32LE(12) - r.y === r.height;
+}
+
+const version = dll('version');
+const infoSize = version?.('GetFileVersionInfoSizeW', 'uint32', 'str16', 'void *');
+const infoRead = version?.('GetFileVersionInfoW', 'int', 'str16', 'uint32', 'uint32', 'void *');
+/** Nome e empresa escritos dentro do .exe. */
+export function fileInfo(file: string): { name: string; company: string } {
+  const size = infoSize?.(file, null) ?? 0;
+  if (!size || size > 1 << 20 || !infoRead) return { name: '', company: '' };
+  const data = Buffer.alloc(size);
+  if (!infoRead(file, 0, size, data)) return { name: '', company: '' };
+  const get = (key: string) => {
+    const at = data.indexOf(Buffer.from(key + '\0', 'utf16le'));
+    if (at < 6) return '';
+    let from = at + (key.length + 1) * 2;
+    from += (4 - from % 4) % 4;
+    return data.toString('utf16le', from, from + data.readUInt16LE(at - 4) * 2).split('\0', 1)[0].trim();
+  };
+  return { name: get('FileDescription') || get('ProductName'), company: get('CompanyName') };
+}

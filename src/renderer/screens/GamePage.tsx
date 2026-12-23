@@ -2,6 +2,7 @@ import { storeNames } from '../../shared/stores';
 import { useLayoutEffect, useState, type CSSProperties } from 'react';
 import type { Artwork } from '../../shared/artwork';
 import { PersonalPanel } from '../components/PersonalPanel';
+import { PlayOptionsPanel } from '../components/Gameplay';
 import { GameControlPanel } from '../components/GameControls';
 import { EditLocalGame } from '../components/AddGame';
 import { CloudChip, CloudPanel } from '../components/CloudSaves';
@@ -177,6 +178,7 @@ export function GamePage({
         </div>
         <CloudPanel key={'cloud-' + game.id} id={game.id} toast={onToast} />
         <PersonalPanel key={game.id} appId={identity} />
+        <PlayOptionsPanel key={'play-' + game.id} id={steam ? 'steam:' + game.appId : game.id} />
         <GameControlPanel key={'controls-' + game.id} id={steam ? 'steam:' + game.appId : game.id} steam={steam ? game.appId : undefined} />
         {steam&&<Achievements id={game.appId} onSettings={onSettings} />}
         <Gallery appId={identity} onToast={onToast} />

@@ -2,6 +2,7 @@ import { useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode } 
 import type { SystemChange,SystemReply,SystemState } from '../../shared/system';
 import { onAction,onNativeAction,type Action } from '../lib/input';
 import { activate,focusByKey,move } from '../lib/nav';
+import { AudioOutputs } from './AudioOutputs';
 import './systemControls.css';
 
 export type SystemGroup='console'|'display'|'power'|'audio';
@@ -16,7 +17,6 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
   const [monitor,setMonitor]=useState('');
   const [mode,setMode]=useState('');
   const [plan,setPlan]=useState('');
-  const [audio,setAudio]=useState<string[]>([]);
   const [remaining,setRemaining]=useState(15);
   const dialog=useRef<HTMLDialogElement>(null);
   const returnFocus=useRef<HTMLElement|null>(null);
@@ -46,20 +46,6 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
       if(modal.current)void window.api.system('cancel').catch(()=>{});
     };
   },[refresh]);
-  const showAudio=groups.includes('audio');
-  useEffect(()=>{
-    if(!state||!showAudio)return;
-    if(state.demo){
-      setAudio(['TV da sala · demonstração','Fones · demonstração']);
-      return;
-    }
-    // Sem solicitar acesso ao microfone. Alguns drivers ocultam os nomes ao Chromium.
-    let live=true;
-    void navigator.mediaDevices?.enumerateDevices().then(devices=>{
-      if(live)setAudio([...new Set(devices.filter(d=>d.kind==='audiooutput'&&d.label).map(d=>d.label))]);
-    }).catch(()=>{});
-    return ()=>{live=false;};
-  },[state?.demo,showAudio]);
   const token=prompt?.trial?.token ?? prompt?.review?.token;
   useLayoutEffect(()=>{
     const el=dialog.current;
@@ -172,7 +158,7 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
     </section>,
     audio:<section className="system-card" data-system-group="audio">
       <h2>Áudio</h2>
-      {audio.length?<ul>{audio.map(name=><li key={name}>{name}</li>)}</ul>:<p>Saídas disponíveis nas Configurações do Windows.</p>}
+      <AudioOutputs scope="system" open/>
       {row('sound','Abrir configurações de som',()=>review({kind:'sound'}))}
     </section>,
   };

@@ -151,6 +151,7 @@ GameModeLauncher is a controller-friendly Windows launcher for Steam, optional l
 ## Créditos e licença
 
 - [BoxShelf](https://github.com/sassiestrhihno/boxshelf-source) (GPL-3.0) — base do Museu usado na estante Retrô, das medidas das caixas em 3D, das fontes e regras de título da busca de artes e da busca de revistas, guias e manuais. A tela "Montar a caixa" é inspirada no Art Studio dele.
+- [8bitdo-ultimate2-linux](https://github.com/MiguelSanzBr/8bitdo-ultimate2-linux) (MIT) — referência do protocolo dos botões extras do 8BitDo Ultimate 2.
 - [Internet Archive](https://archive.org) — revistas, guias e manuais de acesso público, baixados só quando a pessoa pede.
 - [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) (MIT, de mtkennerly) — lista de onde cada jogo de PC guarda os saves, baixada só ao conectar um jogo à nuvem.
 - [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) e [LaunchBox Games Database](https://gamesdb.launchbox-app.com/) — imagens dos jogos retrô, baixadas só em tempo de execução.

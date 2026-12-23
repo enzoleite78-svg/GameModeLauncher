@@ -85,6 +85,9 @@ export interface HidDevice {
   readonly serial: string;
   readonly writable: boolean;
   readonly outputLength: number;
+  readonly inputLength: number;
+  /** Página de uso HID: separa o canal de configuração do controle comum. */
+  readonly usagePage: number;
   /** Relatórios que chegaram desde a última chamada (no máximo 64). Lança erro se o controle sumiu. */
   read(): Buffer[];
   /** Envia um relatório de saída sem esperar. Falso se ainda há um envio pendente. */
@@ -106,7 +109,7 @@ export function openHid(path: string): HidDevice | null {
   const data = pointer.readBigUInt64LE(0);
   const ok = caps!(data, info) === 0x110000;
   freePreparsed?.(data);
-  const inputLength = info.readUInt16LE(4), outputLength = info.readUInt16LE(6), featureLength = info.readUInt16LE(8);
+  const usagePage = info.readUInt16LE(2), inputLength = info.readUInt16LE(4), outputLength = info.readUInt16LE(6), featureLength = info.readUInt16LE(8);
   if (!ok || inputLength < 2 || inputLength > 1024) { closeHandle!(h); return null; }
   inputBuffers?.(h, 8);
   const serialBuffer = Buffer.alloc(256);
@@ -138,7 +141,7 @@ export function openHid(path: string): HidDevice | null {
 
   return {
     bluetooth: /00001124-0000-1000-8000-00805f9b34fb|bthenum|bthledevice/i.test(path),
-    serial, writable, outputLength,
+    serial, writable, outputLength, inputLength, usagePage,
     read() {
       if (closed) throw new Error('Controle fechado.');
       const out: Buffer[] = [];

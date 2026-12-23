@@ -1,0 +1,17 @@
+.cloud-quick p { margin: .2rem 0 .6rem; }
+.cloud-quick h2 { display: flex; justify-content: space-between; align-items: baseline; }
+.cloud-quick h2 small { color: #bbcee2; font-weight: 400; }
+.cp-title { font-size: 1.3rem; font-weight: 700; color: #cbd6e2; }
+.cp-title.ok { color: #8fe3b4; }
+.cp-title.alert { color: #ffc46b; }
+.cp-text { color: #bbcee2; font-size: .95rem; }
+.cp-row { display: grid; gap: .2rem; padding: .5rem .1rem; border-top: 1px solid #ffffff14; }
+h2 + .cp-row, h2 + [data-nav] > .cp-row { border-top: 0; }
+.cp-row > div:first-child { display: flex; align-items: center; justify-content: space-between; gap: .7rem; }
+.cp-row strong { min-width: 0; overflow-wrap: anywhere; }
+.cp-row small { color: #bbcee2; font-size: .86rem; }
+.cp-row .cloud-status { font-size: .8rem; }
+.cloud-quick [data-nav]:is(div) { border-radius: .45rem; scroll-margin: 5rem 0 1rem; }
+.cloud-quick [data-nav]:is(div):focus { outline: 2px solid var(--accent); outline-offset: .15rem; }
+.cp-actions { display: flex; justify-content: flex-end; }
+.cp-line { width: 100%; min-height: 3rem; margin-top: .4rem; }

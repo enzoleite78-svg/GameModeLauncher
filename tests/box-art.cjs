@@ -41,6 +41,8 @@ const base = zip({
   'Mame.xml': '<LaunchBox><MameFile><FileName>navaz</FileName><Name>Nave Azul</Name></MameFile></LaunchBox>',
 });
 
+// Só o cabeçalho importa: uma imagem de 4 × 1.
+const wide = Buffer.from(png); wide.writeUInt32BE(4, 16);
 async function setup(t, names, roms) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'boxart-'));
   t.after(() => fs.rm(dir, { recursive: true, force: true }));
@@ -50,9 +52,11 @@ async function setup(t, names, roms) {
   await db.saveRetroGames(games);
   const art = new RetroArtStore(db, path.join(dir, 'retroart')), calls = [];
   const state = { offline: false, auto: true };
-  const engine = new BoxArt(path.join(dir, 'boxart'), { catalog: db, art, playing: () => false, changed() {}, auto: () => state.auto, fetch: async url => {
+  const engine = new BoxArt(path.join(dir, 'boxart'), { catalog: db, art, playing: () => false, changed() {}, auto: () => state.auto, crop: (bytes, from, to) => { state.crops = [...state.crops ?? [], [from, to]]; return png; }, fetch: async url => {
     calls.push(url);
     if (state.offline) throw new Error('offline');
+    if (state.down && url.includes('launchbox-app.com')) return new Response('manutenção', { status: 503 });
+    if (url.startsWith('https://art.gametdb.com/')) return url.includes('/US/') ? new Response(url.includes('coverfull') ? wide : png) : new Response(null, { status: 404 });
     if (url.startsWith('https://api.github.com/')) return Response.json({ tree: names.map(n => ({ path: n + '.png' })) });
     if (url === 'https://gamesdb.launchbox-app.com/Metadata.zip') return new Response(base);
     if (decodeURIComponent(url).endsWith('Atalho (USA).png')) return new Response('Vale & Torre (USA).png');
@@ -118,6 +122,35 @@ test('base: cartuchos, nomes do arcade, tokens e escolha travada', async t => {
   assert.throws(() => engine.start('x'));
   state.offline = true;
   assert.equal((await engine.serve(new URL('gameimg://boxart/' + items[0].token))).status, 404);
+});
+
+test('a base vem sozinha uma vez; LaunchBox fora do ar é explicado e as capas continuam', async t => {
+  const { db, engine, calls, games, state } = await setup(t, ['Vale _ Torre (USA)'], [['snes', 'Vale & Torre.sfc']]);
+  const bases = () => calls.filter(u => u.endsWith('Metadata.zip')).length;
+  state.down = true;
+  assert.match((await engine.options(games[0].id, 'back')).message, /ainda não foi baixada/);
+  engine.auto(games); await engine.idle();
+  assert.equal(db.retro.art[games[0].id].front.source, 'auto'); assert.equal(bases(), 1);
+  engine.auto(games); await engine.idle(); assert.equal(bases(), 1, 'não insiste a cada leitura');
+  engine.start('base'); await engine.idle(); assert.match((await engine.status()).message, /fora do ar/);
+  engine.start('all'); await engine.idle(); assert.match((await engine.status()).message, /fora do ar/);
+  state.down = false; engine.baseAfter = 0;
+  engine.auto(games); await engine.idle();
+  assert.ok((await engine.status()).baseAt); assert.equal(db.retro.art[games[0].id].media.source, 'auto');
+});
+
+test('GameTDB: código do disco, verso e lombada recortados', async t => {
+  const { db, engine, calls, games, state, dir } = await setup(t, [], [['gc', 'Ilha.iso'], ['wii', 'Praia.rvz'], ['gc', 'Sem codigo.iso'], ['ps2', 'Outro.iso']]);
+  await fs.writeFile(path.join(dir, 'Ilha.iso'), 'GALE01 resto'); await fs.writeFile(path.join(dir, 'Praia.rvz'), Buffer.concat([Buffer.alloc(0x58), Buffer.from('RSPP01xx')])); await fs.writeFile(path.join(dir, 'Sem codigo.iso'), Buffer.alloc(64));
+  state.down = true;
+  engine.auto(games); await engine.idle();
+  assert.deepEqual(Object.keys(db.retro.art[games[0].id]).sort(), ['back', 'front', 'media', 'spine']);
+  assert.deepEqual(state.crops.sort(), [[0, .474], [.474, .526]]);
+  assert.ok(calls.includes('https://art.gametdb.com/wii/coverHQ/EN/RSPP01.png')); assert.equal(db.retro.art[games[1].id], undefined, 'inexistente não vira imagem');
+  assert.equal(db.retro.art[games[2].id], undefined); assert.ok(!calls.some(u => u.includes('gametdb') && !/GALE01|RSPP01/.test(u)));
+  const { items } = await engine.options(games[0].id, 'back');
+  assert.deepEqual(items.map(i => i.source), ['GameTDB']); assert.deepEqual((await engine.options(games[1].id, 'back')).items, []);
+  await engine.pick(games[0].id, 'back', items[0].token); assert.equal(db.retro.art[games[0].id].back.locked, true);
 });
 
 test('sem rede a busca termina com aviso e não estraga nada', async t => {

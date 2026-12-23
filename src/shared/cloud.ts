@@ -9,6 +9,8 @@ export interface CloudSlot {
   label: string;
   /** sync-app = o GameModeSync deste PC já cuida dela. */
   owner: 'launcher' | 'sync-app' | 'none';
+  /** O GameModeSync cuidava dela, mas não está mais neste PC. */
+  abandoned?: boolean;
   status: CloudStatus;
   detail: string;
   busy: boolean;
@@ -38,9 +40,17 @@ export interface CloudOption { token: string; path: string; files: number; bytes
 export interface CloudGame { id: string; name: string; same: boolean; when: number; bytes: number; device: string }
 export interface CloudConnect { name: string; options: CloudOption[]; games: CloudGame[]; note?: string }
 export interface CloudVersion { number: number; when: number; device: string; bytes: number; files: number; current: boolean; forever: boolean; reason: string }
-export interface CloudEntry { key: string; name: string; status: CloudStatus; detail: string; busy: boolean; at: number }
-export type CloudBadge = 'steam' | 'synced' | 'alert' | 'off';
+export interface CloudEntry { key: string; name: string; status: CloudStatus; detail: string; busy: boolean; at: number; local?: CloudSide; cloud?: CloudSide }
+/** Uma pasta que o GameModeSync cuida, conferida pelo launcher sem mexer nela. */
+export interface CloudFolder { id: string; name: string; status: CloudStatus; detail: string; at: number }
+/** `online`: a comparação com a nuvem foi feita agora. */
+export interface CloudFolders { app: 'none' | 'open' | 'closed' | 'gone'; online: boolean; folders: CloudFolder[] }
+/** asked = ele está conferindo; opened = foi aberto agora; old = a versão dele ainda não aceita o pedido. */
+export type CloudAsk = 'asked' | 'opened' | 'old'
+/** `waiting`: a pasta está no GameModeSync, mas ainda não subiu deste PC. */
+export type CloudBadge = 'steam' | 'synced' | 'alert' | 'off' | 'waiting';
 /** Preferências, progresso, horas e conquistas do launcher na conta. */
 export interface CloudAccountData { on: boolean; at: number; busy: boolean; error: string; folder: string }
-export interface CloudOverview { account: CloudAccount; entries: CloudEntry[]; launcher: CloudAccountData; /** Pasta dos saves no Drive. */ folder: string; /** Aparelhos que seguram a mudança para a pasta nova. */ waiting: string[]; /** Pastas que o GameModeSync deste PC cuida. */ syncApp: number }
+export interface CloudOverview { account: CloudAccount; entries: CloudEntry[]; launcher: CloudAccountData; /** Pasta dos saves no Drive. */ folder: string; /** Aparelhos que seguram a mudança para a pasta nova. */ waiting: string[]; /** Pastas que o GameModeSync deste PC cuida. */ syncApp: number; /** Ele saiu deste PC e ninguém está enviando essas pastas. */ syncGone: boolean }
+export interface CloudAdopted { linked: number; /** Precisam de uma escolha da pessoa. */ review: number; /** Ficaram para ligar à mão. */ left: string[] }
 export interface CloudNotice { text: string; tone: 'info' | 'ok' | 'warn' }

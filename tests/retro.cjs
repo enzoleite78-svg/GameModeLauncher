@@ -576,3 +576,34 @@ test('continuar no RetroArch: usa o estado mais novo do núcleo certo, sem tocar
   assert.deepEqual((await find()).args, ['-e', '4']);
   assert.equal(await find(null), null);
 });
+
+test('retrô: pasta de saves sugerida vem do emulador e só vale quando confirmada', async () => {
+  const { RetroService } = load('src/main/retro.ts', ['electron']);
+  const systems = { gc: { ...R.emptySystem(), emulator: 'emu-abcd1234' }, wii: { ...R.emptySystem(), emulator: 'emu-abcd1234' }, snes: R.emptySystem() };
+  let places = [{ slug: 'gamecube', label: '', folder: 'D:\\D\\GC' }, { slug: 'wii', label: '', folder: 'D:\\D\\Wii' }, { slug: 'states', label: '', folder: 'D:\\D\\StateSaves' }];
+  const catalog = { retro: { emulators: [emu()], games: [], systems }, retroSystem: id => systems[id], saveRetroSystem: async (id, cfg) => { systems[id] = cfg; } };
+  const s = new RetroService(catalog, () => {}, () => {}, { list: async () => ({}) }, () => ({}), async () => ({ places }));
+  assert.deepEqual(await s.folderHints('gc'), { emulator: 'Dolphin', saves: 'D:\\D\\GC', states: 'D:\\D\\StateSaves' });
+  assert.equal((await s.folderHints('wii')).saves, 'D:\\D\\Wii');
+  assert.equal(await s.folderHints('snes'), null, 'sem emulador não há sugestão');
+  assert.equal(systems.wii.saves ?? null, null);
+  await s.folder('wii', 'saves', 'use');
+  assert.equal(systems.wii.saves, 'D:\\D\\Wii');
+  assert.equal(systems.gc.saves ?? null, null);
+  places = [];
+  await assert.rejects(s.folder('gc', 'saves', 'use'), /Não encontrei/);
+  await assert.rejects(s.folder('wii', 'bios', 'use'), /Não encontrei/);
+  assert.equal(systems.wii.saves, 'D:\\D\\Wii', 'falha não apaga a escolha');
+  // Busca automática: só preenche o vazio, respeita a escolha e o "Esquecer".
+  places = [{ slug: 'gamecube', label: '', folder: 'D:\\D\\GC' }, { slug: 'wii', label: '', folder: 'D:\\D\\Outra' }, { slug: 'states', label: '', folder: 'D:\\D\\StateSaves' }];
+  assert.deepEqual(await s.fillFolders(), ['Saves', 'Save states']);
+  assert.equal(systems.gc.saves, 'D:\\D\\GC'); assert.equal(systems.wii.saves, 'D:\\D\\Wii'); assert.equal(systems.wii.states, 'D:\\D\\StateSaves'); assert.equal(systems.snes.saves ?? null, null);
+  await s.folder('gc', 'saves', 'clear');
+  assert.deepEqual(await s.fillFolders(), []); assert.equal(systems.gc.saves, null);
+  // Trocar de emulador troca a pasta que era do anterior e mantém a escolhida à mão.
+  systems.wii.saves = 'D:\\Minha'; systems.wii.states = 'D:\\D\\StateSaves';
+  await s.setSystem('wii', { emulator: null });
+  assert.equal(systems.wii.saves, 'D:\\Minha'); assert.equal(systems.wii.states, null);
+  await s.setSystem('wii', { emulator: 'emu-abcd1234' });
+  assert.equal(systems.wii.saves, 'D:\\Minha'); assert.equal(systems.wii.states, 'D:\\D\\StateSaves');
+});

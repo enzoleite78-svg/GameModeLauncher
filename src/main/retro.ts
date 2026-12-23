@@ -16,12 +16,13 @@ import path from 'node:path';
 import { realEntry } from './realPath';
 import type { CatalogStore } from './catalog';
 import type { RetroModels } from './retroModels';
+import type { emulatorPlaces } from './cloudPlaces';
 import { BIOS } from '../shared/bios';
 import { checkBios, listShaders, resolveShader } from './retroRuntime';
 import { imageKind } from './avatar';
 import {
   EMULATOR_PRESETS, SYSTEMS, absPath, emptySystem, emulatorId, presetById, splitArgs, validArgs, validSystem,
-  META_FIELDS, RETRO_FOLDERS, type RetroFolder, validMetaValue, type MetaField, type Emulator, type SystemConfig,
+  META_FIELDS, RETRO_FOLDERS, type RetroFolder, type FolderHints, validMetaValue, type MetaField, type Emulator, type SystemConfig,
   shelfOf,
 } from '../shared/retro';
 import { groupKey, validRegionOrder, type RetroDigests } from '../shared/retroVersions';
@@ -42,7 +43,8 @@ export class RetroService {
   private detected = new Map<string, DetectCandidate & { exe: string; at: number }>();
 
   constructor(private catalog: CatalogStore, private changed: () => void, private scanSoon: (system: string | null) => void,
-    private models: RetroModels, private hashes: () => RetroDigests = () => ({})) {}
+    private models: RetroModels, private hashes: () => RetroDigests = () => ({}),
+    private places: (emu: Emulator) => ReturnType<typeof emulatorPlaces> = async () => ({ places: [] })) {}
 
   /** Estado completo para a interface: dados do catálogo + estado de cada console. */
   async state(): Promise<RetroState> {
@@ -142,7 +144,7 @@ export class RetroService {
   }
 
   /** Subpastas, emulador padrão e alternativo. O emulador precisa atender o console. */
-  // O seletor nativo é a única origem para caminhos novos. Abrir e remover usam só a referência atual.
+  // Caminho novo vem do seletor nativo ou da configuração do emulador, lida aqui na hora. Abrir e esquecer usam só a referência atual.
   async folder(id: unknown, key: unknown, action: unknown, win?: BrowserWindow) {
     if (!validSystem(id) || typeof key !== 'string' || !Object.hasOwn(RETRO_FOLDERS, key)) throw new Error('Pasta inválida.');
     const kind = key as RetroFolder;
@@ -157,11 +159,48 @@ export class RetroService {
       const result = await dialog.showOpenDialog(win, { title: 'Pasta · ' + RETRO_FOLDERS[kind], properties: ['openDirectory'] });
       if (result.canceled || !result.filePaths[0]) return this.state();
       folder = result.filePaths[0];
+    } else if (action === 'use') {
+      const hints = kind === 'saves' || kind === 'states' ? await this.folderHints(id) : null;
+      folder = hints?.[kind as 'saves' | 'states'] ?? null;
+      if (!folder) throw new Error('Não encontrei mais essa pasta. Escolha a pasta à mão.');
     } else if (action !== 'clear') throw new Error('Ação indisponível.');
-    await this.catalog.saveRetroSystem(id, { ...this.system(id), [kind]: folder });
+    await this.catalog.saveRetroSystem(id, { ...this.system(id), [kind]: folder,
+      ...((kind === 'saves' || kind === 'states') && { ownFolders: action === 'clear' }) });
     if (kind === 'artDir') this.scanSoon(id);
     return this.done();
   }
+
+  /** Onde o emulador deste console guarda os saves hoje. Só leitura. */
+  async folderHints(id: unknown): Promise<FolderHints | null> {
+    const { emu } = this.runtime(id, null);
+    if (!emu) return null;
+    const { places } = await this.places(emu);
+    const at = (slug: string) => places.find(p => p.slug === slug)?.folder ?? null;
+    // O Dolphin atende dois consoles, cada um com a própria pasta.
+    const saves = emu.preset === 'dolphin' ? at(id === 'wii' ? 'wii' : 'gamecube') : at('saves');
+    return { emulator: emu.name, saves, states: at('states') };
+  }
+
+  /**
+   * Preenche as pastas de saves vazias com as que o emulador já usa. Só guarda a referência: nada é movido, e uma pasta
+   * escolhida pela pessoa (ou que ela mandou esquecer) fica como está. Devolve o que achou.
+   */
+  async fillFolders(ids: string[] = Object.keys(this.catalog.retro.systems)): Promise<string[]> {
+    const found = new Set<string>();
+    for (const id of ids) {
+      const empty = (['saves', 'states'] as const).filter(k => !this.system(id)[k]);
+      if (!empty.length || this.system(id).ownFolders) continue;
+      const hints = await this.folderHints(id).catch(() => null);
+      // Lido de novo: a pessoa pode ter mudado algo enquanto o disco respondia.
+      const cfg = this.system(id), patch = Object.fromEntries(empty.filter(k => !cfg[k] && absPath(hints?.[k])).map(k => [k, hints![k]]));
+      if (cfg.ownFolders || !Object.keys(patch).length) continue;
+      await this.catalog.saveRetroSystem(id, { ...cfg, ...patch });
+      for (const k of Object.keys(patch)) found.add(RETRO_FOLDERS[k as RetroFolder]);
+    }
+    return [...found];
+  }
+  /** Depois de abrir o launcher e de fechar um jogo: o emulador pode ter acabado de criar as pastas. */
+  async refreshFolders() { if ((await this.fillFolders()).length) await this.done(); }
 
   artDirectory(win: BrowserWindow, id: unknown, clear: boolean) {
     return this.folder(id, 'artDir', clear ? 'clear' : 'choose', win);
@@ -214,6 +253,7 @@ export class RetroService {
   async setSystem(system: unknown, patch: { recursive?: unknown; emulator?: unknown; alt?: unknown }) {
     const cfg = this.system(system);
     const next = { ...cfg };
+    const before = patch?.emulator !== undefined ? await this.folderHints(system).catch(() => null) : null;
     const serves = (id: unknown) => id === null ||
       (emulatorId(id) && this.catalog.retro.emulators.some(e => e.id === id && e.systems.includes(system as string)));
     if (patch?.recursive !== undefined) {
@@ -224,7 +264,13 @@ export class RetroService {
       if (!serves(patch[k])) throw new Error('Esse emulador não atende este console.');
       next[k] = patch[k] as string | null;
     }
+    if (next.emulator !== cfg.emulator) {
+      next.ownFolders = undefined;
+      // A pasta era a do emulador anterior: dá lugar à do novo. Uma escolhida à mão continua.
+      for (const k of ['saves', 'states'] as const) if (before?.[k] && next[k]?.toLowerCase() === before[k].toLowerCase()) next[k] = null;
+    }
     await this.catalog.saveRetroSystem(system as string, next);
+    if (next.emulator !== cfg.emulator) await this.fillFolders([system as string]);
     if (patch?.recursive !== undefined) this.scanSoon(system as string);
     return this.done();
   }
@@ -246,7 +292,8 @@ export class RetroService {
     const warning = p && !p.exes.includes(path.basename(exe).toLowerCase())
       ? `O arquivo escolhido não se chama ${p.exes[0]}. Confira se é o ${p.name}.` : undefined;
     const id = await this.register(p?.id ?? null, exe, system as string);
-    return { state: await this.done(), id, warning };
+    const folders = await this.fillFolders([system as string]);
+    return { state: await this.done(), id, warning, folders };
   }
 
   private async register(preset: string | null, exe: string, system: string | null) {
@@ -369,6 +416,7 @@ export class RetroService {
       this.detected.delete(t as string);
       await this.register(c.preset, c.exe, null);
     }
+    await this.fillFolders();
     return this.done();
   }
 

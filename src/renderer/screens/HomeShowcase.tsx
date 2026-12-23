@@ -44,6 +44,7 @@ export function HomeShowcase({ games, folders, runningId, busy, onOpen, onPlay }
       cover: hasArt(g) ? img(g, 'capsule') : undefined, hero: steam || g.artAppId ? img(g, 'hero') : undefined,
       logo: (steam || g.artAppId) && (!g.originalName || g.artwork?.logo) ? img(g, 'logo') : undefined,
       facts: [storeNames[g.source], playtime(g), ...(g.lastPlayed ? ['Última sessão: ' + lastPlayed(g)] : [])],
+      cloud: g.id,
       badge: running ? 'Jogando' : g.installed ? undefined : g.download === undefined ? 'Não instalado' : `Baixando ${g.download}%`,
     };
   };

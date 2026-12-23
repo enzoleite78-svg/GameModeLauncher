@@ -132,6 +132,8 @@ export interface SystemConfig {
   states?: string | null;
   bios?: string | null;
   textures?: string | null;
+  /** A pessoa mandou esquecer uma pasta de saves: a busca automática não a põe de volta. */
+  ownFolders?: boolean;
   saveAuto?: boolean;
   saveKeep?: number;
   shader?: string | null;
@@ -139,6 +141,8 @@ export interface SystemConfig {
 
 export const RETRO_FOLDERS = { saves: 'Saves', states: 'Save states', bios: 'BIOS', textures: 'Texturas', artDir: 'Artes locais' } as const;
 export type RetroFolder = keyof typeof RETRO_FOLDERS;
+/** Pasta que o emulador do console usa hoje, para a pessoa confirmar. */
+export interface FolderHints { emulator: string; saves: string | null; states: string | null }
 
 // O aviso mostra somente os ids daquela leitura, mesmo depois de outro scan.
 export function recentRetroGames(games: RetroGame[], ids: readonly string[]) {
@@ -292,6 +296,7 @@ export function validSystemConfig(c: SystemConfig): boolean {
     new Set(c.dirs.map(d => d.toLowerCase())).size === c.dirs.length && typeof c.recursive === 'boolean' &&
     (c.emulator === null || emulatorId(c.emulator)) && (c.alt === null || emulatorId(c.alt)) &&
     [c.artDir, c.saves, c.states, c.bios, c.textures].every(v => v == null || absPath(v)) && validShader(c.shader) &&
+    (c.ownFolders === undefined || typeof c.ownFolders === 'boolean') &&
     (c.saveAuto === undefined || typeof c.saveAuto === 'boolean') &&
     (c.saveKeep === undefined || typeof c.saveKeep === 'number' && Number.isInteger(c.saveKeep) && c.saveKeep >= 1 && c.saveKeep <= 50);
 }

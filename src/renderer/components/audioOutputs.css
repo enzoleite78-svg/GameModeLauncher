@@ -1,0 +1,9 @@
+.audio-outputs { display: grid; gap: .4rem; margin-bottom: .5rem; }
+.audio-outputs button { display: flex; align-items: center; justify-content: space-between; gap: .8rem; width: 100%; min-height: 3rem; text-align: left; font-size: 1.02rem; }
+.audio-current span { display: grid; font-size: .85rem; min-width: 0; }
+.audio-current b { font-size: 1.05rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.audio-current svg { flex: none; width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.audio-choice { margin-left: .8rem; width: calc(100% - .8rem) !important; }
+.audio-choice small { display: block; opacity: .8; }
+.audio-choice > b { flex: none; font-size: .85rem; color: var(--accent); }
+.audio-choice:focus > b { color: inherit; }
