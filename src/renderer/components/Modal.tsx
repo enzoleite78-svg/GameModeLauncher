@@ -5,7 +5,7 @@ import { hoverFocus } from './ui';
 
 export const nav = (key: string) => ({ 'data-nav': '', 'data-nav-key': key, onMouseEnter: hoverFocus });
 
-export function Modal({ children, close, initial }: { children: ReactNode; close: () => void; initial: string }) {
+export function Modal({ children, close, initial, className = 'folder-dialog' }: { children: ReactNode; close: () => void; initial: string; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
@@ -20,7 +20,7 @@ export function Modal({ children, close, initial }: { children: ReactNode; close
     if (action === 'back') latest.current();
     return ['back', 'lb', 'rb', 'select', 'y', 'x', 'start'].includes(action);
   }), []);
-  return <dialog ref={ref} data-nav-layer className="folder-dialog" aria-labelledby="folder-title"
+  return <dialog ref={ref} data-nav-layer className={className} aria-labelledby="folder-title"
     onCancel={e => { e.preventDefault(); close(); }}>{children}</dialog>;
 }
 

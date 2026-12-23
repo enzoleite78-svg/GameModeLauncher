@@ -193,8 +193,8 @@ export class Overlay {
       if (action === 'state') {
         if (this.quick) return { panel:true };
         if (!this.game) return {};
-        const { title, cover, start, source } = this.game;
-        return { game: { title, cover, start, source } };
+        const { title, cover, start, source, home } = this.game;
+        return { game: { title, cover, start, source, ...home && { home: { ...home, pad: this.hasController() } } } };
       }
       if (action === 'cancel') return {};
       if (action === 'close' && this.game && this.sameGame()) return await this.prepareClose(win, this.game);

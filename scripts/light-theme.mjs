@@ -5,7 +5,7 @@
 
 // Ficam escuros nos dois temas: selos sobre as capas, vídeos, leitores, Museu, descanso, teclado e janelas sobre o jogo.
 const KEEP = /data-theme|card-(badge|live|fav|store|cloud)|all-grid|gp-store-cover|\.trailer|viewer|gallery-grid b|idle-|#museum|shelf-|data-shelf|retro-launch|rgrid (img|button > span)|\.rp-|retro-picker|glyph-(xbox|playstation|nintendo)|portrait|overlay|hud|pause|retro-reader-stage|art-preview span|avatar-colors|avatar-playing|mode-indicator|mode-switch button\.active|person i|details-area|discord-call|\.setup-hero|award|btn-play|card-fallback/;
-const KEEP_FILE = /(keyboard|pause|achievementShelf|controllers)\.css$/;
+const KEEP_FILE = /(keyboard|pause|consoleScreens|achievementShelf|controllers)\.css$/;
 const INK = [29, 27, 41], PAPER = [238, 233, 230], TEAL = [20, 153, 143], TEAL_INK = [13, 122, 114];
 const COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
 

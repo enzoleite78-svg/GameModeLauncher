@@ -1,5 +1,6 @@
 import { Glyph } from '../components/ui';
 import { QuickPanel } from '../components/QuickPanel';
+import { HomeMenu, type HomeGame } from '../components/ConsoleScreens';
 import { Keyboard } from '../components/Keyboard';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PauseCommand, PauseInfo, PauseReply } from '../../shared/pause';
@@ -50,6 +51,7 @@ export function Pause() {
   const [message, setMessage] = useState('');
   const busy = useRef(false);
   const origin = useRef('pause-resume');
+  const extras = useRef<((a: Action) => void) | null>(null);
 
   // Só o processo principal cria confirmações. O token muda inclusive ao
   // passar de encerramento normal para forçado, reiniciando o foco em Cancelar.
@@ -90,9 +92,10 @@ export function Pause() {
     focus();
     window.addEventListener('focus', focus);
     return () => window.removeEventListener('focus', focus);
-  }, [prompt,quick]);
+  }, [prompt,quick,ready]);
   useEffect(() => {
     function act(action: Action) {
+      if (extras.current) { extras.current(action); return true; }
       if (action === 'back') void command(prompt ? 'cancel' : 'resume');
       else if (action === 'accept') activate();
       else if (action === 'up' || action === 'down' || action === 'left' || action === 'right') move(action);
@@ -118,6 +121,9 @@ export function Pause() {
   if(special?.mode==='mouse')return <aside className="external-input mouse-indicator">Modo mouse · Guide para sair</aside>;
   if(special?.mode==='keyboard')return <section className="external-input">Digitando em: {special.title || 'Janela atual'}
     <Keyboard theme={special.theme} external={key=>void window.api.pause('type',key).then(r=>setMessage(r.error??''))} value="" change={()=>{}} cancel={()=>void command('resume')}/>{message}</section>;
+  // Sem o estado ainda não se sabe qual menu é o deste jogo.
+  if (!ready && !quick) return null;
+  if (game?.home && !quick) return <HomeMenu game={game as HomeGame} prompt={prompt} message={message} command={command} keys={extras} />;
   return <><main className="pause" hidden={quick && standalone.current}>
     <section className="pause-card">
       <Session game={game} />

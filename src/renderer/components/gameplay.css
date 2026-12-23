@@ -1,13 +1,4 @@
 .play-note { margin: .3rem 0 .6rem; padding: .6rem .8rem; border-left: 3px solid #e0a93b; border-radius: .4rem; background: rgba(224, 169, 59, .12); font-size: .95rem; }
-.screens-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1rem 0; }
-.folder-dialog .screens-card { height: auto; min-width: 0; display: grid; justify-items: center; align-content: start; gap: .35rem; padding: 1.4rem 1rem; text-align: center; border-radius: 1rem; }
-.screens-card strong { font-size: 1.2rem; }
-.screens-card small { opacity: .85; }
-.screens-card em { font-style: normal; font-size: .85rem; opacity: .85; }
-.screens-art { display: flex; align-items: center; gap: .8rem; height: 5rem; }
-.screens-art svg { width: 4.4rem; fill: none; stroke: currentColor; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-.screens-art svg + svg { width: 3.4rem; }
-.screens-rows { display: grid; gap: .4rem; }
 .play-quick { margin-bottom: .5rem; }
 .play-toggle { display: flex; align-items: center; justify-content: space-between; gap: .8rem; width: 100%; min-height: 3.2rem; text-align: left; font-size: 1.05rem; }
 .play-toggle small { display: block; opacity: .85; font-size: .85rem; }
@@ -19,11 +10,11 @@
 .extra-listen { padding: 1.6rem 0; font-size: 1.25rem; text-align: center; }
 .extra-listen b { color: var(--accent); }
 /* Chaves fora das Configurações. */
-:is(.screens-rows, .extras-switch) .setup-line { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; height: auto; min-height: 3rem; text-align: left; }
-:is(.screens-rows, .extras-switch) .setup-line i { flex: none; width: 3.3rem; padding: .24rem; border-radius: 2rem; background: #657284; }
-:is(.screens-rows, .extras-switch) .setup-line i::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform 160ms var(--ease); }
-:is(.screens-rows, .extras-switch) .setup-line[aria-checked=true] i { background: var(--accent); }
-:is(.screens-rows, .extras-switch) .setup-line[aria-checked=true] i::before { transform: translateX(1.47rem); }
+.extras-switch .setup-line { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; height: auto; min-height: 3rem; text-align: left; }
+.extras-switch .setup-line i { flex: none; width: 3.3rem; padding: .24rem; border-radius: 2rem; background: #657284; }
+.extras-switch .setup-line i::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform 160ms var(--ease); }
+.extras-switch .setup-line[aria-checked=true] i { background: var(--accent); }
+.extras-switch .setup-line[aria-checked=true] i::before { transform: translateX(1.47rem); }
 .extras-switch { margin: 1rem 0; }
 [data-nav-key=extra-refresh] { margin-top: .8rem; }
 :is(.play-options, .extra-buttons) [data-nav]:focus, .folder-dialog .rg-options button:focus { outline: 2px solid var(--accent); outline-offset: 2px; }

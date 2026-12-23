@@ -11,7 +11,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeI
 import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessionControls, type Family, type Haptic } from '../shared/controllers';
 import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
-import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind } from '../shared/gameplay';
+import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply } from '../shared/gameplay';
 import { AutoHdr } from './autoHdr';
 import { DualScreens, isSecond, screenKind } from './dualScreens';
 import { ExtraButtons, fakePads, hidChannel } from './extraButtons';
@@ -49,6 +49,7 @@ import { BoxArt } from './boxArt';
 import { GameFacts } from './gameFacts';
 import { Reading } from './reading';
 import { AvatarStore } from './avatar';
+import { ScreenArt } from './screenArt';
 import { DetailsView, validRect } from './detailsView';
 import { DiscordView } from './discordView';
 import { SoundPacks } from './soundPacks';
@@ -164,7 +165,7 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
     const frame = event.senderFrame;
     const pause = channel === 'pause:command' ||
       (['quick:command','controllers:get','system:command','wireless:command','mods:status','mods:open',
-        'audio:list','audio:choose','cloud:overview','cloud:folders','cloud:sync','cloud:syncAll','cloud:ask','mode:state','mode:toggle'].includes(channel) && event.sender === overlay?.window?.webContents);
+        'audio:list','audio:choose','cloud:overview','cloud:folders','cloud:sync','cloud:syncAll','cloud:ask','mode:state','mode:toggle','extras:state','extras:set','extras:prepare'].includes(channel) && event.sender === overlay?.window?.webContents);
     const hud = channel === 'quick:hudState';
     const owner = hud ? hudWindow : pause ? overlay?.window : win;
     if (!owner || !frame || event.sender !== owner.webContents ||
@@ -1061,6 +1062,7 @@ async function start() {
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const music = new Music(catalog, path.join(app.getPath('userData'), 'sounds'));
   const consoleSounds = new ConsoleSounds(catalog, path.join(app.getPath('userData'), 'sounds', 'consoles'));
+  const screenArt = new ScreenArt(path.join(app.getPath('userData'), 'fundos'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
   // O hash usa leitura em blocos e cede a fila enquanto há uma partida.
   let runningRetro: RetroLauncher | undefined;
@@ -1297,7 +1299,7 @@ async function start() {
     }
     const cover = await storeArt?.serve(url);
     if (cover) return cover;
-    const shot = await captures.serve(url) ?? await avatars.serve(url) ?? await sounds.serve(url) ?? await retro.serve(url) ?? await models.serve(url);
+    const shot = await screenArt.serve(url) ?? await captures.serve(url) ?? await avatars.serve(url) ?? await sounds.serve(url) ?? await retro.serve(url) ?? await models.serve(url);
     if (shot) return shot;
     await discovery;
     if (req.url.startsWith('gameimg://avatar/') && !avatarPath) await refreshing;
@@ -1632,7 +1634,7 @@ async function start() {
   };
   settleScreens();
   let screenPlan: { kind: ScreenKind; choice: ScreenChoice; slot: number; rect: Rect | null } | null = null;
-  let asking: { token: string; done: (r: { choice: ScreenChoice; remember: boolean } | null) => void } | undefined;
+  let asking: { token: string; done: (r: ScreenReply | null) => void } | undefined;
   /** A escolhida; senão, a primeira acesa que não é a principal. */
   const secondScreen = () => {
     const list = screensNow().filter(s => !s.primary);
@@ -1652,12 +1654,14 @@ async function start() {
     if (!kept && !second?.active) return null;
     asking?.done(null);
     const token = randomUUID();
-    const reply = await new Promise<{ choice: ScreenChoice; remember: boolean } | null>(done => {
+    const reply = await new Promise<ScreenReply | null>(done => {
       asking = { token, done };
-      win?.webContents.send('screens:ask', { token, kind, game: catalog.retro.meta?.[game.id]?.title ?? game.title, screens: screenItems(),
+      win?.webContents.send('screens:ask', { token, kind, game: catalog.retro.meta?.[game.id]?.title ?? game.title, screens: screenItems(), background: screenArt.url(kind),
         notice: kept ? (second ? second.name + ' está desligada.' : 'A segunda tela não está ligada ao PC.') + ' Ligue o monitor ou jogue com uma tela.' : '' } satisfies ScreenAsk);
     }).finally(() => { if (asking?.token === token) asking = undefined; });
     if (!reply) throw new Error('Tudo bem, o jogo não foi aberto.');
+    // Como está: nada muda no emulador e o jogo continua perguntando.
+    if (reply.choice === 'same') return null;
     if (reply.remember) gameOptions.setScreens(key, reply.choice);
     return { kind, choice: reply.choice, slot: confirmingPad(), rect: reply.choice === 'two' ? secondScreen()?.rect ?? null : null };
   }
@@ -1749,12 +1753,15 @@ async function start() {
     gameOptions.setSecond(found.path);
     return screenItems();
   });
+  handle('screens:walls', () => screenArt.all);
+  handle('screens:wall', (_, kind) => { if (safeMode || !win || captureDir) throw new Error('Indisponível.'); return screenArt.choose(win, kind); });
+  handle('screens:wallClear', (_, kind) => { modeReady(); return screenArt.clear(kind); });
   handle('screens:answer', (_, token, reply) => {
     if (!asking || asking.token !== token) return;
     const r = reply as { choice?: unknown; remember?: unknown } | null;
-    if (r && r.choice !== 'one' && r.choice !== 'two') throw new Error('Opção inválida.');
+    if (r && r.choice !== 'one' && r.choice !== 'two' && r.choice !== 'same') throw new Error('Opção inválida.');
     if (r?.choice === 'two' && !secondScreen()?.active) throw new Error('A segunda tela está desligada. Ligue o monitor ou jogue com uma tela.');
-    asking.done(r && { choice: r.choice as ScreenChoice, remember: r.remember === true });
+    asking.done(r && { choice: r.choice as ScreenReply['choice'], remember: r.remember === true });
   });
   const retroLauncher = new RetroLauncher(catalog, {
     ready: async emu => { lastEmulator = emu; await saveHome.ensureAvailable(emu); await openScreens(emu); },
@@ -2630,7 +2637,9 @@ async function start() {
     if (captureDir) return { title: 'Stardew Valley', start: demoStart, source: 'Steam', target: 413150,
       cover: 'gameimg://steam/413150/capsule' };
     const retro = retroLauncher.pauseSession;
+    const kind = retro && ({ wiiu: 'wiiu', n3ds: '3ds' } as const)[retro.game.system as 'wiiu' | 'n3ds'];
     if (retro) return { title: displayTitle(catalog.retro, retro.game), source: 'Retrô', start: retro.start, pid: retro.pid,
+      ...kind && { home: { kind, id: 'retro:' + retro.game.id, background: screenArt.url(kind), paused: catalog.settings.pauseFreeze } },
       cover: retroArtUrl(catalog.retro, retro.game.id, 'front') ??
         (retro.game.cover && !catalog.retro.artHidden?.[retro.game.id]?.includes('front') ? 'gameimg://retro/' + retro.game.id + '/cover' : ''),
       target: { retro: retro.game.title } };

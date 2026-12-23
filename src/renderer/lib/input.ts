@@ -93,6 +93,11 @@ export function glyphFamily(): Device {
   return device === 'mouse' ? (navigator.getGamepads().some(Boolean) ? padFamily : 'keyboard') : device;
 }
 
+/** Antes do primeiro aperto: o menu foi aberto pelo controle, que ainda não agiu nesta janela. */
+export function startWithPad() {
+  if (device === 'keyboard') setDevice(padFamily);
+}
+
 export function onDeviceChange(cb: (d: Device) => void) {
   deviceListeners.add(cb);
   return () => {

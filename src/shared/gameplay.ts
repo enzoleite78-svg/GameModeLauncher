@@ -10,8 +10,9 @@ export interface PlayOptions {
   screens: { kind: ScreenKind; choice: 'ask' | ScreenChoice; enabled: boolean } | null;
 }
 export interface ScreenItem { id: string; name: string; active: boolean; primary: boolean; chosen: boolean }
-export interface ScreenAsk { token: string; game: string; kind: ScreenKind; screens: ScreenItem[]; notice: string }
-export interface ScreenReply { choice: ScreenChoice; remember: boolean }
+export interface ScreenAsk { token: string; game: string; kind: ScreenKind; screens: ScreenItem[]; notice: string; /** Imagem escolhida pela pessoa; vazio = fundo desenhado. */ background: string }
+/** 'same' = abrir como o emulador está, sem mudar nada. */
+export interface ScreenReply { choice: ScreenChoice | 'same'; remember: boolean }
 
 export interface ModeOption { id: string; name: string; chosen: boolean; /** Ligado, aberto ou em uso agora. */ active: boolean }
 export interface PlayModeState {

@@ -9,12 +9,12 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   await until("window.api.retroState().then(s => s.data.games.length === 1)", 'ROM');
   const id = await js('window.api.retroState().then(s => s.data.games[0].id)'), original = fs.readFileSync(ini, 'utf8');
   const launch = () => js(`window.launched = 'indo'; window.api.retroLaunch(${JSON.stringify(id)}).then(() => { window.launched = 'aberto'; }, e => { window.launched = e.message; }); 0`);
-  // Cancelar não abre nada.
+  // B: abre como o emulador está, sem mudar nada nem perguntar de novo.
   await launch(); await until(() => has('screens-two'), 'Escolha de telas');
-  assert.match(await text('.folder-dialog'), /3DS[\s\S]*Uma tela[\s\S]*Duas telas[\s\S]*Monitor do PC/); assert.equal(await key(), 'screens-two');
+  assert.match(await text('.cs-dialog'), /Como você quer jogar[\s\S]*Só na TV[\s\S]*Segunda tela[\s\S]*Monitor do PC/); assert.equal(await key(), 'screens-two');
   await wait(250); await capture('telas-3ds');
   await js("window.__debug.settings({ retroTheme: 'light', pcTheme: 'light' })"); await wait(400); await capture('telas-3ds-claro'); await js("window.__debug.settings({ retroTheme: 'dark', pcTheme: 'dark' })");
-  await pad(1); await until("/não foi aberto/.test(window.launched)", 'Cancelado'); assert.equal(child, undefined); assert.equal(fs.readFileSync(ini, 'utf8'), original);
+  await pad(1); await until("window.launched === 'aberto'", 'Abre como está'); assert.equal(child.ini, original); child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0); await wait(400); child = undefined;
   // HDR geral ligado, duas telas, Y lembra.
   await js("window.api.saveSettings({ autoHdr: true })");
   await launch(); await until(() => has('screens-two'), 'Escolha de novo');

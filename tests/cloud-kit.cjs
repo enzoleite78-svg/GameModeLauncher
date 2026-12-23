@@ -3,7 +3,7 @@ const fs = require('node:fs'), os = require('node:os'), path = require('node:pat
 const { buildSync } = require('esbuild');
 exports.load = entry => {
   const mod = {};
-  const source = buildSync({ stdin: { contents: entry.map(e => `export * from './src/main/${e}';`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' }, bundle: true, platform: 'node', external: ['koffi'], write: false }).outputFiles[0].text;
+  const source = buildSync({ stdin: { contents: entry.map(e => `export * from './src/main/${e}';`).join('\n'), resolveDir: path.join(__dirname, '..'), loader: 'ts' }, bundle: true, platform: 'node', external: ['koffi', 'electron'], write: false }).outputFiles[0].text;
   new Function('module', 'exports', 'require', source)(mod, {}, require);
   return mod.exports;
 };

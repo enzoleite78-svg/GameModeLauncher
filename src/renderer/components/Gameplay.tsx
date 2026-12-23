@@ -1,12 +1,13 @@
 // Preparo em volta do jogo (v1.8): HDR, uma ou duas telas, Modo Jogo e botões extras do controle.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ExtraButton, ExtraPad, ExtrasState, HdrChoice, ModeOption, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem } from '../../shared/gameplay';
-import { onAction } from '../lib/input';
+import type { ExtraButton, ExtraPad, ExtrasState, HdrChoice, ModeOption, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenItem, ScreenKind } from '../../shared/gameplay';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { useSettings } from '../lib/settings';
 import { sfx } from '../lib/sound';
+import { ChooseScreens } from './ConsoleScreens';
 import { Modal, nav } from './Modal';
+import { targetText, useNextButton } from './padCapture';
 import { Toggle } from './SettingRows';
 import './gameplay.css';
 
@@ -25,6 +26,8 @@ export function BeforeGameSettings({ toast }: { toast: Toast }) {
   const { autoHdr, twoScreens } = useSettings();
   const [list, setList] = useState<ScreenItem[]>([]);
   useEffect(() => { void window.api.screenList().then(setList).catch(() => {}); }, []);
+  const [walls, setWalls] = useState<Record<ScreenKind, string>>();
+  useEffect(() => { void window.api.screenWalls().then(setWalls).catch(() => {}); }, []);
   const others = list.filter(s => !s.primary), at = others.findIndex(s => s.chosen);
   return <>
     <Toggle k="autoHdr" label="Ligar o HDR ao abrir um jogo" hint="Desliga de novo quando o jogo fecha. Cada jogo pode ter a própria escolha." toast={toast} />
@@ -33,6 +36,18 @@ export function BeforeGameSettings({ toast }: { toast: Toast }) {
     {twoScreens && <ModeOnNote what="a Segunda Tela" />}
     {twoScreens && others.length > 0 && <button {...nav('set-second-screen')} className="setup-line cycle" onClick={() => void window.api.chooseSecond(others[(at + 1) % others.length].id).then(setList).catch(err => toast(failed(err), 'warn'))}>
       <div className="row-text">Monitor da segunda tela{at >= 0 && !others[at].active && <small>Está desligado agora.</small>}</div> <span>‹ {others[at]?.name ?? 'Escolher'} ›</span></button>}
+    {twoScreens && !window.api.safeMode && (['wiiu', '3ds'] as const).map(kind => <Wall key={kind} kind={kind} url={walls?.[kind]} change={setWalls} toast={toast} />)}
+  </>;
+}
+
+/** Imagem de fundo da escolha de telas e do Menu HOME. */
+function Wall({ kind, url, change, toast }: { kind: ScreenKind; url?: string; change: (w: Record<ScreenKind, string>) => void; toast: Toast }) {
+  const name = kind === 'wiiu' ? 'Wii U' : '3DS';
+  const run = (work: Promise<Record<ScreenKind, string>>) => void work.then(change).catch(err => toast(failed(err), 'warn'));
+  return <>
+    <button {...nav('set-wall-' + kind)} className="setup-line cycle" onClick={() => run(window.api.chooseWall(kind))}>
+      <div className="row-text">Fundo das telas do {name}<small>Aparece na escolha de telas e no Menu HOME.</small></div> <span>{url ? 'Sua imagem' : 'Padrão'} ›</span></button>
+    {url && <button {...nav('set-wall-clear-' + kind)} className="setup-line" onClick={() => run(window.api.clearWall(kind))}>Voltar ao fundo padrão do {name}</button>}
   </>;
 }
 
@@ -60,18 +75,6 @@ export function PlayOptionsPanel({ id }: { id: string }) {
 }
 
 // ---------- Uma ou duas telas ----------
-const TV = 'M3 5h18v11H3zM8 20h8';
-const drawings: Record<string, string> = {
-  'wiiu-one': 'M7 9h10a4 4 0 0 1 3.900 4.900l-.5 2.200a1.900 1.900 0 0 1-3.300.8L15.500 15h-7l-1.600 1.900a1.900 1.900 0 0 1-3.300-.8l-.5-2.200A4 4 0 0 1 7 9ZM8 11v3M6.500 12.500h3M16 12.500h.01',
-  'wiiu-two': 'M2.500 7.500h19v9h-19zM7 9.500h10v5H7zM4.700 12h.01M19.300 12h.01',
-  '3ds-one': 'M3 4h18v14H3zM7 6.500h10v4.500H7zM8.500 12.500h7V16h-7z',
-  '3ds-two': 'M4 3h16v7H4zM6 12h12v8H6zM9 14h6v4H9z',
-};
-const texts = {
-  wiiu: { title: 'Como quer jogar no Wii U?', one: ['Pro Controller', 'Só a TV'], two: ['GamePad', 'A tela do GamePad vai para outro monitor'] },
-  '3ds': { title: 'Como quer ver as telas do 3DS?', one: ['Uma tela', 'As duas telas do 3DS juntas na TV'], two: ['Duas telas', 'A de cima na TV, a de baixo em outro monitor'] },
-} as const;
-
 /** Aparece antes de o emulador abrir. A resposta volta para o processo principal, que estava esperando por ela. */
 export function ScreensGuard({ toast }: { toast: Toast }) {
   const [ask, setAsk] = useState<ScreenAsk | null>(null);
@@ -79,38 +82,8 @@ export function ScreensGuard({ toast }: { toast: Toast }) {
   useEffect(() => window.api.onGameplayNotice(text => toast(text, 'warn')), [toast]);
   useEffect(() => window.api.onScreenAsk(a => { focus.current ??= document.activeElement as HTMLElement | null; setAsk(a); }), []);
   const close = () => { setAsk(null); const back = focus.current; focus.current = null; requestAnimationFrame(() => back?.isConnected && back.focus({ preventScroll: true })); };
-  return ask && <ScreensModal key={ask.token} ask={ask} close={close} />;
+  return ask && <ChooseScreens key={ask.token} ask={ask} close={close} />;
 }
-function ScreensModal({ ask, close }: { ask: ScreenAsk; close: () => void }) {
-  const [screens, setScreens] = useState(ask.screens);
-  const [remember, setRemember] = useState(false);
-  const [error, setError] = useState(ask.notice);
-  const others = screens.filter(s => !s.primary), at = others.findIndex(s => s.chosen), second = others[at], text = texts[ask.kind];
-  useEffect(() => { const timer = setInterval(() => void window.api.screenList().then(setScreens).catch(() => {}), 2000); return () => clearInterval(timer); }, []);
-  const answer = async (choice: ScreenChoice | null) => {
-    try { await window.api.answerScreens(ask.token, choice && { choice, remember }); if (choice) sfx.accept(); close(); }
-    catch (err) { sfx.error(); setError(failed(err)); }
-  };
-  const flip = () => { sfx.move(); setRemember(r => !r); };
-  // Y marca "lembrar" sem sair dos cartões. Registrado depois do diálogo, para vir antes dele.
-  useEffect(() => onAction(a => { if (a !== 'y') return false; flip(); return true; }), []);
-  const card = (choice: ScreenChoice) => <button {...nav('screens-' + choice)} className="screens-card" disabled={choice === 'two' && !second?.active} onClick={() => void answer(choice)}>
-    <span className="screens-art"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={TV} /></svg><svg viewBox="0 0 24 24" aria-hidden="true"><path d={drawings[ask.kind + '-' + choice]} /></svg></span>
-    <strong>{text[choice][0]}</strong><small>{text[choice][1]}</small>{choice === 'two' && <em>{second ? second.active ? second.name : second.name + ' está desligado' : 'Nenhum outro monitor'}</em>}</button>;
-  return <Modal initial={ask.notice ? 'screens-one' : 'screens-two'} close={() => void answer(null)}>
-    <h2 id="folder-title">{text.title}</h2>
-    <p>{ask.game}</p>
-    <div className="screens-cards">{card('one')}{card('two')}</div>
-    <div className="screens-rows">
-      <button {...nav('screens-remember')} className="setup-line" role="switch" aria-checked={remember} onClick={flip}>Lembrar para este jogo (Y) <i /></button>
-      {others.length > 1 && <button {...nav('screens-second')} className="setup-line cycle" onClick={() => void window.api.chooseSecond(others[(at + 1) % others.length].id).then(setScreens).catch(err => setError(failed(err)))}>
-        Segunda tela <span>‹ {second?.name} ›</span></button>}
-    </div>
-    {error && <p role="alert">{error}</p>}
-    <footer><button {...nav('screens-cancel')} onClick={() => void answer(null)}>Cancelar</button></footer>
-  </Modal>;
-}
-
 // ---------- Modo Jogo ----------
 function useMode(brief: boolean) {
   const [state, setState] = useState<PlayModeState>();
@@ -170,9 +143,6 @@ export function PlayModeSettings({ toast }: { toast: Toast }) {
 }
 
 // ---------- Botões extras ----------
-const targetText: Record<PadTarget, string> = { '': 'Sem função', '?': 'Feito no programa do controle', A: 'A', B: 'B', X: 'X', Y: 'Y', LB: 'LB', RB: 'RB', LT: 'LT', RT: 'RT', L3: 'Apertar o analógico esquerdo', R3: 'Apertar o analógico direito',
-  Back: 'Selecionar', Start: 'Iniciar', Up: 'Direcional para cima', Down: 'Direcional para baixo', Left: 'Direcional para a esquerda', Right: 'Direcional para a direita' };
-const byIndex: PadTarget[] = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'Back', 'Start', 'L3', 'R3', 'Up', 'Down', 'Left', 'Right'];
 const place = (pad: ExtraPad, b: ExtraButton) => `${b.back ? 'De trás' : 'Pequeno de cima'}, ${pad.buttons.indexOf(b) % 2 ? 'direita' : 'esquerda'} (${b.id})`;
 
 export function ExtraButtonsPanel({ game }: { game: string | null }) {
@@ -223,26 +193,7 @@ function ExtraModal({ name, from, close, choose, game }: { name: string; from: E
       <footer><button {...nav('extra-cancel')} onClick={close}>Cancelar</button></footer></>}
   </Modal>;
 }
-/** Espera soltar tudo e pega o próximo botão. Nenhum aperto chega à navegação enquanto isso, nem o B. */
 function Listen({ done }: { done: (t: PadTarget | null) => void }) {
-  const [left, setLeft] = useState(8);
-  const finish = useRef(done);
-  finish.current = done;
-  useEffect(() => {
-    let ready = false, hit: PadTarget | null = null, frame = 0;
-    const start = performance.now(), off = onAction(() => true);
-    const read = () => {
-      const held = [...navigator.getGamepads()].flatMap(p => p ? p.buttons.flatMap((b, i) => i < byIndex.length && (b.pressed || b.value > .5) ? [i] : []) : []);
-      if (!ready) ready = !held.length;
-      else if (hit === null && held.length) hit = byIndex[held[0]];
-      else if (hit !== null && !held.length) { finish.current(hit); return; }
-      const wait = 8 - (performance.now() - start) / 1000;
-      setLeft(Math.max(0, Math.ceil(wait)));
-      if (wait <= 0 && hit === null) { finish.current(null); return; }
-      frame = requestAnimationFrame(read);
-    };
-    frame = requestAnimationFrame(read);
-    return () => { cancelAnimationFrame(frame); off(); };
-  }, []);
+  const left = useNextButton(done);
   return <p className="extra-listen" role="status">Aperte no controle o botão que ele deve imitar… <b>{left}</b></p>;
 }
