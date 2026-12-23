@@ -21,6 +21,7 @@ export function SecondScreenSettings({ toast }: { toast: Toast }) {
   if (window.api.safeMode) return <p className="setting-note">A segunda tela fica desligada no modo seguro.</p>;
   const run = (work: Promise<SecondScreenState>) => void work.then(s => { setState(s); sfx.accept(); }).catch(err => { sfx.error(); toast(failed(err), 'warn'); });
   const others = state?.screens.filter(s => !s.primary) ?? [], chosen = others.find(s => s.chosen), stream = state?.stream;
+  const link = (id: 'sunshine' | 'moonlight' | 'panel' | 'virtual') => void window.api.secondLink(id).catch(err => toast(failed(err), 'warn'));
   const wrong = !!chosen && !!stream?.open && !!stream.screen && stream.screen !== chosen.name;
   return <>
     <section className="set-group">
@@ -33,25 +34,38 @@ export function SecondScreenSettings({ toast }: { toast: Toast }) {
         <p className="setting-note">A TV ou monitor principal mostra o jogo. A que você escolher aqui mostra o GamePad do Wii U ou a tela de baixo do 3DS e do DS, já em tela cheia.</p>
         {others.map((s, i) => <button key={s.id} {...nav('second-' + i)} className="setup-line" role="radio" aria-checked={s.chosen} onClick={() => run(window.api.chooseSecond(s.id))}>
           <div className="row-text">{s.name}<small>{s.virtual ? 'Tela virtual, para usar com o Moonlight' : s.active ? 'Ligada agora' : 'Apagada agora'}</small></div> <span>{s.chosen ? '✓' : ''}</span></button>)}
-        {state && !others.length && <p className="play-note">Só achei a sua tela principal. Ligue outro monitor no PC ou crie uma tela virtual, logo abaixo.</p>}
+        {state && !others.length && <p className="play-note">Só achei a sua tela principal. Ligue outro monitor no PC ou crie uma tela virtual, no fim desta página.</p>}
         {state && others.length > 0 && !chosen && <p className="play-note">Nenhuma escolhida ainda. Sem isso, o jogo não abre em duas telas.</p>}
         {state && <button {...nav('second-light')} className="setup-line" role="switch" aria-checked={state.light} onClick={() => run(window.api.lightSecond(!state.light))}>
           <div className="row-text">Acender só durante o jogo<small>Se ela estiver apagada no Windows, o launcher acende ao abrir o jogo e apaga ao fechar.</small></div> <i /></button>}
       </section>
-      <section className="set-group" aria-label="Celular, tablet ou Switch como segunda tela">
-        <h3>Celular, tablet ou Switch como segunda tela</h3>
-        <p className="setting-note">O Sunshine, no PC, manda a imagem da segunda tela para o aplicativo Moonlight no outro aparelho.</p>
+      <section className="set-group" aria-label="Usar outro aparelho como segunda tela">
+        <h3>Usar outro aparelho como segunda tela</h3>
+        <p className="setting-note">Celular, tablet, Switch ou PC portátil (como o Steam Deck) podem mostrar a segunda tela. Para isso você precisa de dois programas gratuitos: o Sunshine no PC e o Moonlight no aparelho.</p>
+        <ol className="second-steps">
+          <li>Escolha a segunda tela na lista acima. Não tem outro monitor? Crie uma tela virtual, mais abaixo.</li>
+          <li>Instale o Sunshine neste PC e coloque ele para transmitir a segunda tela, e não a principal.</li>
+          <li>Instale o Moonlight no aparelho, na mesma rede do PC. No Switch, ele só funciona em console desbloqueado.</li>
+          <li>No Moonlight, escolha este PC. Ele mostra um PIN: digite esse PIN nas configurações do Sunshine.</li>
+          <li>Conecte pelo Moonlight, deixe a imagem aberta no aparelho e abra o jogo aqui em duas telas.</li>
+        </ol>
         {stream && <p className="setting-note second-stream" role="status">{!stream.program ? 'O Sunshine não está instalado.' : !stream.open ? `O ${stream.program} está fechado.`
           : `O ${stream.program} está aberto${stream.screen ? ' e transmite ' + stream.screen : ''}. ${stream.connected ? 'Há um aparelho conectado.' : 'Nenhum aparelho conectado agora.'}`}</p>}
         {wrong && <p className="play-note">Ele está transmitindo outra tela, e não {chosen.name}. {stream.code ? 'Copie o código abaixo, abra as configurações dele e cole em Audio/Video → Display Device Id.' : 'Troque em Audio/Video, nas configurações dele.'}</p>}
-        {stream && !stream.program && <button {...nav('second-get-sunshine')} className="setup-line" onClick={() => void window.api.secondLink('sunshine').catch(err => toast(failed(err), 'warn'))}>
+        {stream && !stream.program && <button {...nav('second-get-sunshine')} className="setup-line" onClick={() => link('sunshine')}>
           <div className="row-text">Baixar o Sunshine<small>Abre a página oficial. Você instala e cria a senha dele.</small></div> <span>›</span></button>}
+        <button {...nav('second-moonlight')} className="setup-line" onClick={() => link('moonlight')}>
+          <div className="row-text">Baixar o Moonlight<small>Abre a página oficial, com as versões de cada aparelho.</small></div> <span>›</span></button>
         {stream?.code && chosen && <button {...nav('second-code')} className="setup-line" onClick={() => void window.api.copySecondCode().then(() => { sfx.accept(); toast('Código copiado.', 'ok'); }).catch(err => toast(failed(err), 'warn'))}>
           <div className="row-text">Copiar o código de {chosen.name}<small>É o que o {stream.program} usa para saber qual tela transmitir.</small></div> <span>›</span></button>}
-        {stream?.open && <button {...nav('second-open-sunshine')} className="setup-line" onClick={() => void window.api.secondLink('panel').catch(err => toast(failed(err), 'warn'))}>
+        {stream?.open && <button {...nav('second-open-sunshine')} className="setup-line" onClick={() => link('panel')}>
           <div className="row-text">Abrir as configurações do {stream.program}<small>Abre no navegador e pede a senha dele.</small></div> <span>›</span></button>}
-        {state && !others.some(s => s.virtual) && <button {...nav('second-virtual')} className="setup-line" onClick={() => void window.api.secondLink('virtual').catch(err => toast(failed(err), 'warn'))}>
-          <div className="row-text">Criar uma tela virtual<small>Para quem não tem outro monitor. Abre a página do Virtual Display Driver, um programa gratuito que você instala. Depois, a tela aparece na lista acima.</small></div> <span>›</span></button>}
+      </section>
+      <section className="set-group" aria-label="Não tem outro monitor">
+        <h3>Não tem outro monitor?</h3>
+        <p className="setting-note">{others.some(s => s.virtual) ? 'Você já tem uma tela virtual. Escolha ela na lista lá de cima.' : 'Crie uma tela virtual: o Windows passa a achar que existe mais um monitor, e o Sunshine manda essa tela para o outro aparelho. Depois de instalar, ela aparece na lista lá de cima.'}</p>
+        <button {...nav('second-virtual')} className="setup-line" onClick={() => link('virtual')}>
+          <div className="row-text">Baixar o Virtual Display Driver<small>Programa gratuito que cria a tela virtual. Abre a página oficial, e você instala.</small></div> <span>›</span></button>
       </section>
       <Walls toast={toast} />
     </>}

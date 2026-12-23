@@ -162,7 +162,7 @@ export interface LauncherApi {
   chooseSecond(id: string): Promise<SecondScreenState>;
   lightSecond(on: boolean): Promise<SecondScreenState>;
   copySecondCode(): Promise<void>;
-  secondLink(id: 'sunshine' | 'panel' | 'virtual'): Promise<void>;
+  secondLink(id: 'sunshine' | 'moonlight' | 'panel' | 'virtual'): Promise<void>;
   /** Fundo das telas do Wii U e do 3DS. */
   screenWalls(): Promise<Record<ScreenKind, string>>;
   chooseWall(kind: ScreenKind): Promise<Record<ScreenKind, string>>;

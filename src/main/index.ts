@@ -1772,7 +1772,7 @@ async function start() {
   const secondState = async (): Promise<SecondScreenState> => { const name = secondScreen()?.name ?? null;
     return { screens: screenItems(), light: gameOptions.secondLight, stream: pretend ? { program: 'Sunshine', open: true, screen: 'TV da sala', code: name ? '{tela-de-teste}' : '', connected: false } : await streamState(name) }; };
   // Endereços fixos: a interface manda só o nome.
-  const secondLinks: Record<string, string> = { sunshine: 'https://github.com/LizardByte/Sunshine/releases/latest', panel: 'https://localhost:47990/config', virtual: 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest' };
+  const secondLinks: Record<string, string> = { sunshine: 'https://github.com/LizardByte/Sunshine/releases/latest', moonlight: 'https://moonlight-stream.org', panel: 'https://localhost:47990/config', virtual: 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest' };
   handle('screens:list', () => screenItems());
   handle('screens:state', () => secondState());
   handle('screens:light', (_, on) => { gameOptions.setSecondLight(on === true); return secondState(); });
