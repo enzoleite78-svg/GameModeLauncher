@@ -972,14 +972,15 @@ async function start() {
   void logs.write(safeMode ? 'Launcher iniciado em modo seguro.' : 'Launcher iniciado.');
   catalog = new CatalogStore(app.getPath('userData'));
   await catalog.load();
-  // GameModeHub (v1.1): escolhas da instalação, aplicadas só num perfil que ainda não passou pelo onboarding.
+  // GameModeHub (v1.1): escolhas da instalação ou de "Mudar as escolhas", aplicadas uma vez ao perfil principal.
   let hubStartup: boolean | undefined;
   if (!captureDir && !portableSmoke && profiles.activeId === MAIN_PROFILE && !catalog.snapshot().readOnly) {
     try {
-      const hub = await consumeHubSetup(profiles.base, !catalog.snapshot().onboardingDone);
+      const hub = await consumeHubSetup(profiles.base);
       if (hub) {
         await catalog.saveSettings(hub.settings);
         await catalog.saveHubSuggestions({ romFolder: hub.romFolder, importBackup: hub.importBackup });
+        if (hub.todo) await catalog.saveHubTodo(hub.todo);
         hubStartup = hub.startup;
         void logs.write('Escolhas do GameModeHub aplicadas.');
       }
@@ -2419,6 +2420,7 @@ async function start() {
     await profiles.select(id);
     relaunch();
   });
+  handle('hub:done', () => catalog.saveHubTodo(undefined));
   handle('catalog:completeOnboarding', (_, avatar) => catalog.completeOnboarding(avatar));
   handle('grid:keySuffix', () => steamKeySuffix(catalog, 'grid'));
   handle('grid:saveKey', (_, key) => saveSteamKey(catalog, key, 'grid'));

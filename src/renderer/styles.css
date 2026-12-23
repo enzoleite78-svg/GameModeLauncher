@@ -2207,3 +2207,9 @@ html[data-motion=reduced] :is(.studio-case, .studio-inside) { transition: none; 
 .folder-dialog .avatar-options { gap: .9rem 1.6rem; max-height: 74vh; }
 .folder-dialog .avatar-chips button { height: 2.5rem; min-height: 0; padding: 0 .9rem; font-size: 1rem; }
 .folder-dialog .avatar-creator h3 { margin: 0 0 .5rem; }
+
+/* v1.8: contas pedidas no GameModeHub. */
+.setup-count { margin-top: -1.6rem !important; }
+.setup-body .panel { text-align: left; padding: 1.8rem; border-radius: 1.4rem; }
+.setup-body .panel h2 { margin: 0; }
+.setup button.cloud-primary:not(.primary) { background: var(--accent); }

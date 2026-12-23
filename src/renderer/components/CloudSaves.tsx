@@ -295,6 +295,18 @@ export function CloudGuard({ toast }: { toast: Toast }) {
   return slot && <ChooseModal slot={slot} toast={toast} close={close} skip={() => void window.api.cloudSkip(slot.key).then(() => { toast('Certo. Aperte Jogar de novo para abrir com o save deste PC.', 'info'); close(); }).catch(() => close())} />;
 }
 
+/** Só o login do Google, para as contas pedidas no GameModeHub. */
+export function CloudLogin({ toast }: { toast: Toast }) {
+  const [view, setView] = useState<CloudOverview | null>(null);
+  const load = useCallback(() => { void window.api.cloudOverview().then(setView).catch(() => {}); }, []);
+  useEffect(() => { load(); return window.api.onCloudChanged(load); }, [load]);
+  if (!view) return null;
+  const { account } = view;
+  return <section className="key-box glass cloud-panel"><div className="key-head"><div><strong>Google Drive</strong><small>Seus saves na nuvem, para continuar em outro aparelho.</small></div>
+    <span className="key-state" data-ok={account.state === 'connected'}>{account.state === 'connected' ? 'Conectado' : 'Opcional'}</span></div>
+    {account.state === 'connected' ? <p role="status">Conectado{account.name ? ` como ${account.name}` : ''}.</p> : <AccountButtons account={account} toast={toast} />}</section>;
+}
+
 export function CloudSettings({ toast }: { toast: Toast }) {
   const [view, setView] = useState<CloudOverview | null>(null);
   const { busy, key, leave, act } = useAccount(toast);

@@ -24,7 +24,7 @@ import { catalogReadOnly, loadCatalog, useUserData } from './lib/store';
 import { GamePage } from './screens/GamePage';
 import { Home } from './screens/Home';
 import { Library } from './screens/Library';
-import { Setup, type Panel } from './screens/Setup';
+import { Setup, setupBack, type Panel } from './screens/Setup';
 import { SettingsScreen, settingsAction, settingsCategory } from './screens/Settings';
 import { useMusic } from './lib/music';
 import { useDiscordState } from './lib/discord';
@@ -60,6 +60,8 @@ const api = window.api;
 export function App() {
   const [lib, setLib] = useState<LibraryPayload | null>(null);
   const [panel, setPanel] = useState<Panel | null>(null);
+  // Contas pedidas no GameModeHub, mostradas uma vez.
+  const [hub, setHub] = useState<{ todo?: import('../shared/hub').HubTodo[]; once: boolean }>({ once: false });
   const [maintenancePage, setMaintenancePage] = useState(false);
   const restoreMaintenanceFocus = useRef(false);
   function closeMaintenance() {
@@ -82,6 +84,7 @@ export function App() {
   const [retroNotice, setRetroNotice] = useState<{ ids: string[]; label: string }>();
   const [recentRetro, setRecentRetro] = useState<string[]>();
   const [retroView, setRetroView] = useState<'shelf' | 'setup'>('shelf');
+  const openRetroSetup = () => { setPanel(null); setMode('retro'); setRetroView('setup'); };
   const [stack, setStack] = useState<Route[]>([{ name: 'home' }]);
   const [game, setGame] = useState<GameState | null>(null);
   const [launching, setLaunching] = useState<Game | null>(null);
@@ -286,7 +289,13 @@ export function App() {
       setAvatar(saved.avatar);
       setSections(saved.homeSections);
       setMotion(saved.homeMotion ?? true);
-      if (!saved.consoleStartup && !saved.onboardingDone && !saved.readOnly) setPanel('avatar');
+      if (!saved.consoleStartup && !saved.readOnly) {
+        setHub({ todo: saved.hubTodo, once: saved.onboardingDone });
+        if (!saved.onboardingDone) setPanel('avatar');
+        else if (saved.hubTodo?.some(t => t !== 'retro')) setPanel('accounts');
+        else if (saved.hubTodo?.length) { void api.hubDone().catch(() => {}); openRetroSetup(); }
+        else if (saved.hubTodo) void api.hubDone().catch(() => {});
+      }
       if (saved.library) showLibrary({ ...saved.library, runningAppId: 0, steamFound: true });
       showLibrary(await api.refreshLibrary());
     }).catch(() => {
@@ -449,7 +458,7 @@ export function App() {
             if(controlTab){closeControls();return true;}
             if (panel === 'settings' && settingsAction(a)) return true;
             sfx.back();
-            setPanel(panel === 'settings' ? null : panel === 'play' ? 'accounts' : 'avatar');
+            if (panel === 'settings') setPanel(null); else setupBack();
             return true;
           }
           if (panel === 'settings' && !maintenancePage && !storagePage && !wirelessPage && !systemPage && !controlTab && settingsAction(a)) return true;
@@ -682,7 +691,7 @@ export function App() {
         <header><h1>Sistema</h1><button className="system-row" data-nav data-nav-key="system-back" onClick={closeSystem}
           ref={button=>{if(button&&!document.activeElement?.closest('.system-page'))button.focus({preventScroll:true});}}>Voltar</button></header>
         <SystemControls groups={['console','display','power','audio']}/>
-      </main> : controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : panel !== 'settings' ? <Setup key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar} library={lib} toast={toast}/>
+      </main> : controlTab ? <ControllerScreen tab={controlTab} changeTab={setControlTab} back={closeControls} demo={controlDemo}/> : panel !== 'settings' ? <Setup key={panel} panel={panel} go={setPanel} avatar={avatar} choose={setAvatar} library={lib} toast={toast} todo={hub.todo} once={hub.once} retroSetup={openRetroSetup}/>
         : <SettingsScreen motion={motion} changeMotion={setMotion} sections={sections} changeSections={setSections} avatar={avatar} choose={setAvatar}
         library={lib} update={setLib} toast={toast} close={()=>setPanel(null)}
         openStorage={()=>setStoragePage('storage-main')}
@@ -694,7 +703,7 @@ export function App() {
             [restoreWireless,'set-wireless'],[restoreMaintenanceFocus,'set-maintenance']] as const) if (mark.current) { mark.current=false; key=id; }
           return key;
         }}
-        retroSetup={() => { setPanel(null); setMode('retro'); setRetroView('setup'); }} />}
+        retroSetup={openRetroSetup} />}
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       <Toasts items={toasts}/>

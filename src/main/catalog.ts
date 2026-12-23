@@ -1,3 +1,4 @@
+import { hubTodoList, type HubTodo } from '../shared/hub';
 import { validAvatar } from '../shared/avatars';
 import { emptyBacklog, gameId, guideURL, validBacklogs, validJournal, validSession,
   type Backlog, type Journal, type PlaySession } from '../shared/backlog';
@@ -42,6 +43,8 @@ export interface Catalog {
   capturesDir?: string;
   modApps?: Partial<Record<ModApp,string>>;
   /** v1.1: pastas sugeridas pelo GameModeHub. Só mudam onde os diálogos abrem. */
+  /** Contas que a pessoa pediu no GameModeHub e ainda não viu. Lista vazia = não pediu nenhuma. */
+  hubTodo?: HubTodo[];
   hubSuggestions?: { romFolder?: string; importBackup?: string };
   /** v1.2: desvio do giroscópio parado, por controle HID ("dualsense:<série>"). Vínculo deste PC. */
   motionCalibration?: Record<string, [number, number, number]>;
@@ -186,6 +189,8 @@ export class CatalogStore {
     return this.update(current=>({...current,hubSuggestions:{...current.hubSuggestions,...clean}}));
   }
 
+  saveHubTodo(todo:HubTodo[]|undefined) { return this.update(current=>({...current,hubTodo:todo})); }
+
   saveModApp(id:ModApp, file?:string) {
     if(!validModApp(id)||file!==undefined&&!validMods({[id]:file}))throw new Error('Aplicativo inválido.');
     return this.update(current=>{
@@ -203,7 +208,7 @@ export class CatalogStore {
       const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
         // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
         games:local.games,ignored:local.ignored,profiles:local.profiles,consoleSounds:local.consoleSounds,manuals:{...local.manuals,...manuals}} : current.retro;
-      return validateCatalog({...newData,retro,music:current.music,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,motionCalibration:current.motionCalibration,
+      return validateCatalog({...newData,retro,music:current.music,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,hubTodo:current.hubTodo,motionCalibration:current.motionCalibration,
         encryptedSteamKey:current.encryptedSteamKey,encryptedGridKey:current.encryptedGridKey,
         encryptedScreenCredentials:current.encryptedScreenCredentials,encryptedRaCredentials:current.encryptedRaCredentials,
         migrated:true,prefsMigrated:true});
@@ -224,6 +229,7 @@ export class CatalogStore {
       homeMotion: this.data.homeMotion,
       homeSections: validSections(this.data.homeSections) ? this.data.homeSections : defaultSections,
       onboardingDone: onboardingDone === true,
+      hubTodo: hubTodoList(this.data.hubTodo),
       avatar: validAvatar(avatar) && (avatar !== 'custom' || this.data.customAvatar) ? avatar : 'steam',
       controllers: this.controllers,
       settings: this.settings,
@@ -506,7 +512,7 @@ export class CatalogStore {
 
   completeOnboarding(avatar: Avatar) {
     if (!validAvatar(avatar) || (avatar === 'custom' && !this.data.customAvatar)) throw new Error('Avatar inválido');
-    return this.update((current) => ({ ...current, avatar, onboardingDone: true }));
+    return this.update((current) => ({ ...current, avatar, onboardingDone: true, hubTodo: undefined }));
   }
 
   // O catálogo guarda a dupla do RetroAchievements já cifrada pelo processo principal.

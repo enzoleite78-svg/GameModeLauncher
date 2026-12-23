@@ -308,6 +308,7 @@ const api: LauncherApi = {
   openInSteam: (appId) => ipcRenderer.invoke('steam:open', appId),
   openSteamSettings: () => ipcRenderer.invoke('steam:openSettings'),
   quit: () => ipcRenderer.invoke('app:quit'),
+  hubDone: () => ipcRenderer.invoke('hub:done'),
   completeOnboarding: (avatar) => ipcRenderer.invoke('catalog:completeOnboarding', avatar),
   gridKeySuffix: () => ipcRenderer.invoke('grid:keySuffix'),
   saveGridKey: key => ipcRenderer.invoke('grid:saveKey', key),

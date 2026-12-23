@@ -82,6 +82,7 @@ export interface CatalogSnapshot {
   homeSections: HomeSection[];
   homeMotion?: boolean;
   onboardingDone: boolean;
+  hubTodo?: import('./hub').HubTodo[];
   consoleStartup?:boolean;
   avatar: Avatar;
   library: SavedLibrary | null;
@@ -449,6 +450,8 @@ export interface LauncherApi {
   storageRelease(): Promise<void>;
   storageConfirm(token:string): Promise<void>;
   completeOnboarding(avatar: Avatar): Promise<void>;
+  /** As contas pedidas no GameModeHub já foram mostradas. */
+  hubDone(): Promise<void>;
   steamKeySuffix(): Promise<string | null>;
   saveSteamKey(key: string): Promise<string>;
   onGameState(cb: (s: GameState) => void): () => void;

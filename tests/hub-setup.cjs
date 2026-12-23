@@ -28,25 +28,30 @@ test('escolhas do GameModeHub: campos válidos aplicados, inválidos ignorados u
   assert.equal(choices.importBackup,undefined);
   assert.ok(!JSON.stringify(choices).includes('nunca-aceita'));
   assert.equal(parseHubSetup({version:2}),undefined);
+  assert.equal(parseHubSetup({version:1,app:'GameModeOn'}),undefined,'arquivo de outro programa');
+  const now=parseHubSetup({version:1,app:'GameModeLauncher',play:{hdr:true,freeze:'x',achievements:false},look:{layout:'vitrine',theme:'roxo',music:false},accounts:['retro','steam','steam','senha',{}]});
+  assert.deepEqual(now.settings,{pcLayout:'vitrine',retroLayout:'vitrine',music:false,autoHdr:true,achievementPopup:false});
+  assert.deepEqual(now.todo,['steam','retro']);assert.equal(parseHubSetup({version:1}).todo,undefined);assert.deepEqual(parseHubSetup({version:1,accounts:[]}).todo,[]);
   // Pacote do usuário ainda não existe num perfil novo.
   assert.deepEqual(parseHubSetup({version:1,look:{soundPack:'user-abcd1234'}}).settings,{});
 });
 
-test('arquivo é lido uma vez e arquivado; perfil existente nunca é sobrescrito',async t=>{
+test('arquivo é lido uma vez e arquivado; quebrado vira ignored',async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'hub-setup-'));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
   const file=path.join(dir,'hub-setup.json');
   await fs.writeFile(file,JSON.stringify({version:1,integrations:{discord:true}}));
-  assert.deepEqual((await consumeHubSetup(dir,true)).settings,{discordPresence:true});
-  assert.equal(await consumeHubSetup(dir,true),undefined);
+  assert.deepEqual((await consumeHubSetup(dir)).settings,{discordPresence:true});
+  assert.equal(await consumeHubSetup(dir),undefined);
   assert.ok(await fs.stat(path.join(dir,'hub-setup.applied.json')));
   await fs.writeFile(file,JSON.stringify({version:1,integrations:{discord:false}}));
-  assert.equal(await consumeHubSetup(dir,false),undefined);
-  assert.ok(await fs.stat(path.join(dir,'hub-setup.ignored.json')));
+  // Quem já usa também recebe: foi a própria pessoa que mudou no Hub.
+  assert.deepEqual((await consumeHubSetup(dir)).settings,{discordPresence:false});
   await assert.rejects(fs.stat(file));
   // JSON quebrado também é arquivado, para não ser relido a cada abertura.
   await fs.writeFile(file,'{quebrado');
-  assert.equal(await consumeHubSetup(dir,true),undefined);
+  assert.equal(await consumeHubSetup(dir),undefined);
+  assert.ok(await fs.stat(path.join(dir,'hub-setup.ignored.json')));
   await assert.rejects(fs.stat(file));
 });
 
