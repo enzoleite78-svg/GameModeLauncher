@@ -1,7 +1,7 @@
 // HDR automático, duas telas, Modo Jogo e botões extras, com telas, programas e controle de mentira.
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path');
 const { load, world } = require('./cloud-kit.cjs');
-const { AutoHdr, DualScreens, isSecond, screenKind, PlayMode, modeToken, GameOptions, ExtraButtons, fakePads, hidChannel, ultimate2, g7pro, mayClose, sameProgram, SecondScreen, parseStream, isVirtual } =
+const { AutoHdr, DualScreens, isSecond, screenKind, PlayMode, modeToken, GameOptions, ExtraButtons, fakePads, hidChannel, ultimate2, g7pro, mayClose, sameProgram, SecondScreen, parseStream, deviceCode, isVirtual } =
   load(['secondScreen', 'native/screens', 'autoHdr', 'dualScreens', 'playMode', 'gameOptions', 'extraButtons', 'extraPads', 'programs']);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
@@ -131,8 +131,16 @@ test('Segunda tela: acende só durante o jogo, sobrevive a uma queda e respeita 
 test('Sunshine: qual tela transmite, o código da escolhida e quem está conectado', () => {
   const item = (id, name) => '"device_id": "' + id + '",\n "display_name": "",\n "edid": { "serial_number": 1 },\n "friendly_name": "' + name + '",\n';
   const log = item('{A-1}', 'TV') + item('{B-2}', 'VG27') + 'CLIENT CONNECTED\nCLIENT DISCONNECTED\nCLIENT CONNECTED';
-  assert.deepEqual(parseStream('x = 1\noutput_name = {b-2}\n', log, 'TV'), { screen: 'VG27', code: '{A-1}', connected: true });
-  assert.deepEqual(parseStream('', log + item('{C-3}', 'TV') + 'CLIENT DISCONNECTED', 'TV'), { screen: '', code: '', connected: false }, 'dois com o mesmo nome: sem código');
+  assert.deepEqual(parseStream('x = 1\noutput_name = {b-2}\n', log, 'TV'), { screen: 'VG27', code: '{a-1}', right: false, connected: true });
+  assert.equal(parseStream('output_name = {A-1}', log, 'TV').right, true);
+  const twins = log + item('{C-3}', 'TV');
+  assert.equal(parseStream('', twins, 'TV', '{c-3}').code, '{c-3}', 'iguais: vale o nosso cálculo'); assert.equal(parseStream('', log, 'Apagada', '{d-4}').code, '{d-4}', 'tela que ele ainda não viu');
+  assert.equal(parseStream('', log, 'TV', '{z-9}').code, '{a-1}', 'o que ele anotou vale mais');
+  // Conferido com um Sunshine real; aqui, dados inventados e o resultado fixado.
+  const at = '\\\\?\\DISPLAY#ABC1234#5&1a2b3c&0&UID4352#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}', edid = Buffer.from('00ffffffffffff00', 'hex');
+  assert.match(deviceCode(at, edid), /^\{[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\}$/);
+  assert.equal(deviceCode(at, edid), deviceCode(at.replace('&0&', '&7&'), edid), 'a parte que muda ao reinstalar o driver não conta'); assert.notEqual(deviceCode(at, edid), deviceCode(at.replace('4352', '4353'), edid)); assert.notEqual(deviceCode(at, edid), deviceCode(at, null));
+  assert.deepEqual(parseStream('', log + item('{C-3}', 'TV') + 'CLIENT DISCONNECTED', 'TV'), { screen: '', code: '', right: false, connected: false }, 'dois com o mesmo nome: sem código');
   assert.ok(isVirtual(17, 'x', '')); assert.ok(isVirtual(5, 'VDD by MTT', '')); assert.ok(!isVirtual(5, 'VG27AQ5A', '\\\\?\\display#aus2718#1'));
 });
 

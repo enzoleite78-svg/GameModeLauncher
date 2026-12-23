@@ -1,6 +1,7 @@
 // Segunda tela do Retrô (v1.8): acende o monitor escolhido só durante o jogo e mostra a situação do Sunshine.
 // Do Sunshine (e do Apollo, feito a partir dele) só o conf e o log são lidos, sem senha. Nada é gravado neles.
 import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { StreamState } from '../shared/gameplay';
@@ -73,20 +74,47 @@ async function readLog(file: string) {
     return size <= PART * 2 ? await take(0, size) : await take(0, PART) + '\n' + await take(size - PART, PART);
   } finally { await f.close(); }
 }
-/** O que o conf e o log dizem. `chosen` = nome da segunda tela escolhida no launcher. */
-export function parseStream(conf: string, log: string, chosen: string | null) {
-  const output = /^\s*output_name\s*=\s*(\S+)/m.exec(conf)?.[1].toLowerCase() ?? '', found = new Map<string, string>();
-  for (const m of log.matchAll(/"device_id":\s*"([^"]+)"(?:(?!"device_id")[\s\S]){0,900}?"friendly_name":\s*"((?:[^"\\]|\\.)*)"/g)) found.set(m[1], m[2].replace(/\\(.)/g, '$1'));
-  const screen = [...found].find(([id]) => id.toLowerCase() === output)?.[1] ?? '', same = [...found].filter(([, name]) => !!chosen && name === chosen);
-  // Dois monitores com o mesmo nome: melhor não sugerir nenhum código do que o errado.
-  return { screen, code: same.length === 1 ? same[0][0] : '', connected: log.lastIndexOf('CLIENT CONNECTED') > log.lastIndexOf('CLIENT DISCONNECTED') };
+/**
+ * O código que o Sunshine dá a cada tela, calculado do mesmo jeito que ele (getDeviceId, da libdisplaydevice, LizardByte, GPL-3.0):
+ * UUID v5 dos dados do monitor (EDID) com a parte estável do nome dele no Windows. Sem EDID, vale o caminho inteiro.
+ */
+export function deviceCode(device: string, edid: Buffer | null) {
+  const parts = instanceOf(device).split('&');
+  const data = edid?.length && parts.length > 3 ? Buffer.concat([edid, Buffer.from(parts.slice(0, 2).join('&') + '&' + parts.slice(3).join('&') + '\0', 'utf16le')]) : Buffer.from(device, 'utf16le');
+  const h = createHash('sha1').update(Buffer.alloc(16)).update(data).digest();
+  h[6] = h[6] & 15 | 0x50; h[8] = h[8] & 63 | 0x80;
+  return '{' + h.toString('hex', 0, 16).replace(/^(.{8})(.{4})(.{4})(.{4})/, '$1-$2-$3-$4-') + '}';
 }
-export async function streamState(chosen: string | null, programs = PROGRAMS, open = isOpen): Promise<StreamState> {
+/** \\?\DISPLAY#AUS2718#5&99&0&UID1#{...} → DISPLAY\AUS2718\5&99&0&UID1 */
+const instanceOf = (device: string) => device.replace(/^\\\\\?\\/, '').split('#').slice(0, 3).join('\\').toUpperCase();
+const codes = new Map<string, string>();
+/** Vazio quando o Windows não deixou ler: melhor nenhum código do que um errado. */
+async function codeOf(device: string) {
+  const known = codes.get(device), name = instanceOf(device);
+  if (known || !/^DISPLAY\\[\w-]+\\[\w&.-]+$/.test(name)) return known ?? '';
+  const out = await new Promise<string | null>(done => execFile(path.join(system32, 'reg.exe'), ['query', 'HKLM\\SYSTEM\\CurrentControlSet\\Enum\\' + name + '\\Device Parameters'], { windowsHide: true, timeout: 5000 }, (err, text) => done(err ? null : text)));
+  if (out === null) return '';
+  const code = deviceCode(device, Buffer.from(/\sEDID\s+REG_BINARY\s+([0-9A-F]+)/i.exec(out)?.[1] ?? '', 'hex'));
+  codes.set(device, code);
+  return code;
+}
+
+/** O que o conf e o log dizem. `chosen` = nome da segunda tela escolhida no launcher; `own` = o código que calculamos para ela. */
+export function parseStream(conf: string, log: string, chosen: string | null, own = '') {
+  const output = /^\s*output_name\s*=\s*(\S+)/m.exec(conf)?.[1].toLowerCase() ?? '', found = new Map<string, string>();
+  for (const m of log.matchAll(/"device_id":\s*"([^"]+)"(?:(?!"device_id")[\s\S]){0,900}?"friendly_name":\s*"((?:[^"\\]|\\.)*)"/g)) found.set(m[1].toLowerCase(), m[2].replace(/\\(.)/g, '$1'));
+  const same = [...found].filter(([, name]) => !!chosen && name === chosen);
+  // O que o próprio Sunshine anotou vale mais. Dois monitores com o mesmo nome: só o nosso cálculo sabe qual é qual.
+  const code = !found.has(own) && same.length === 1 ? same[0][0] : own;
+  return { screen: found.get(output) ?? '', code, right: !!code && output === code, connected: log.lastIndexOf('CLIENT CONNECTED') > log.lastIndexOf('CLIENT DISCONNECTED') };
+}
+export async function streamState(chosen: Pick<Screen, 'name' | 'device'> | null, programs = PROGRAMS, open = isOpen): Promise<StreamState> {
+  const own = chosen?.device ? await codeOf(chosen.device) : '';
   for (const { name, dir } of programs) {
     const conf = await fs.readFile(path.join(dir, 'sunshine.conf'), 'utf8').catch(() => null);
     if (conf === null) continue;
-    const running = await open(), seen = parseStream(conf, await readLog(path.join(dir, 'sunshine.log')).catch(() => ''), chosen);
+    const running = await open(), seen = parseStream(conf, await readLog(path.join(dir, 'sunshine.log')).catch(() => ''), chosen?.name ?? null, own);
     return { program: name, open: running, ...seen, connected: running && seen.connected };
   }
-  return { program: '', open: false, screen: '', code: '', connected: false };
+  return { program: '', open: false, screen: '', code: own, right: false, connected: false };
 }

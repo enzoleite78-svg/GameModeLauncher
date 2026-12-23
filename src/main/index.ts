@@ -1769,14 +1769,14 @@ async function start() {
   });
   // Os dois programas fariam a mesma coisa ao mesmo tempo. O launcher só avisa: nunca lê a configuração dele nem o fecha.
   handle('gameplay:modeOn', () => pretend ? false : processFiles(f => path.basename(f).toLowerCase() === 'gamemodeon.exe').length > 0);
-  const secondState = async (): Promise<SecondScreenState> => { const name = secondScreen()?.name ?? null;
-    return { screens: screenItems(), light: gameOptions.secondLight, stream: pretend ? { program: 'Sunshine', open: true, screen: 'TV da sala', code: name ? '{tela-de-teste}' : '', connected: false } : await streamState(name) }; };
+  const secondState = async (): Promise<SecondScreenState> => { const second = secondScreen() ?? null;
+    return { screens: screenItems(), light: gameOptions.secondLight, stream: pretend ? { program: 'Sunshine', open: true, screen: 'TV da sala', code: second ? '{0f1e2d3c-4b5a-5678-9abc-def012345678}' : '', right: false, connected: false } : await streamState(second) }; };
   // Endereços fixos: a interface manda só o nome.
   const secondLinks: Record<string, string> = { sunshine: 'https://github.com/LizardByte/Sunshine/releases/latest', moonlight: 'https://moonlight-stream.org', panel: 'https://localhost:47990/config', virtual: 'https://github.com/VirtualDrivers/Virtual-Display-Driver/releases/latest' };
   handle('screens:list', () => screenItems());
   handle('screens:state', () => secondState());
   handle('screens:light', (_, on) => { gameOptions.setSecondLight(on === true); return secondState(); });
-  handle('screens:code', async () => { const { code } = (await secondState()).stream; if (!code) throw new Error('O Sunshine ainda não conhece esta tela. Abra o Sunshine de novo com ela ligada.'); if (!pretend) clipboard.writeText(code); });
+  handle('screens:code', async () => { const { code } = (await secondState()).stream; if (!code) throw new Error('Não consegui achar o código desta tela.'); if (!pretend) clipboard.writeText(code); });
   handle('screens:link', async (_, id) => { const url = typeof id === 'string' && Object.hasOwn(secondLinks, id) ? secondLinks[id] : null; if (!url) throw new Error('Endereço inválido.'); if (!pretend) await shell.openExternal(url); });
   handle('screens:second', (_, id) => {
     const found = screensNow().find(s => !s.primary && modeToken(s.path) === id);

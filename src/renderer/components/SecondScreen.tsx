@@ -22,7 +22,8 @@ export function SecondScreenSettings({ toast }: { toast: Toast }) {
   const run = (work: Promise<SecondScreenState>) => void work.then(s => { setState(s); sfx.accept(); }).catch(err => { sfx.error(); toast(failed(err), 'warn'); });
   const others = state?.screens.filter(s => !s.primary) ?? [], chosen = others.find(s => s.chosen), stream = state?.stream;
   const link = (id: 'sunshine' | 'moonlight' | 'panel' | 'virtual') => void window.api.secondLink(id).catch(err => toast(failed(err), 'warn'));
-  const wrong = !!chosen && !!stream?.open && !!stream.screen && stream.screen !== chosen.name;
+  const wrong = !!chosen && !!stream?.open && !!stream.code && !stream.right, program = stream?.program || 'Sunshine';
+  const copy = () => void window.api.copySecondCode().then(() => { sfx.accept(); toast('Código copiado. Agora cole no ' + program + '.', 'ok'); }).catch(err => toast(failed(err), 'warn'));
   return <>
     <section className="set-group">
       <Toggle k="twoScreens" label="Jogar com duas telas no Wii U, 3DS e DS" hint="Antes do jogo, pergunta se você quer uma ou duas telas. Funciona com Cemu, Azahar, Lime3DS, Citra e melonDS (1.0 ou mais novo)." toast={toast} />
@@ -44,20 +45,23 @@ export function SecondScreenSettings({ toast }: { toast: Toast }) {
         <p className="setting-note">Celular, tablet, Switch ou PC portátil (como o Steam Deck) podem mostrar a segunda tela. Para isso você precisa de dois programas gratuitos: o Sunshine no PC e o Moonlight no aparelho.</p>
         <ol className="second-steps">
           <li>Escolha a segunda tela na lista acima. Não tem outro monitor? Crie uma tela virtual, mais abaixo.</li>
-          <li>Instale o Sunshine neste PC e coloque ele para transmitir a segunda tela, e não a principal.</li>
+          <li>Instale o Sunshine neste PC. Copie o código da segunda tela, logo abaixo, e cole nas configurações dele.</li>
           <li>Instale o Moonlight no aparelho, na mesma rede do PC. No Switch, ele só funciona em console desbloqueado.</li>
           <li>No Moonlight, escolha este PC. Ele mostra um PIN: digite esse PIN nas configurações do Sunshine.</li>
           <li>Conecte pelo Moonlight, deixe a imagem aberta no aparelho e abra o jogo aqui em duas telas.</li>
         </ol>
         {stream && <p className="setting-note second-stream" role="status">{!stream.program ? 'O Sunshine não está instalado.' : !stream.open ? `O ${stream.program} está fechado.`
           : `O ${stream.program} está aberto${stream.screen ? ' e transmite ' + stream.screen : ''}. ${stream.connected ? 'Há um aparelho conectado.' : 'Nenhum aparelho conectado agora.'}`}</p>}
-        {wrong && <p className="play-note">Ele está transmitindo outra tela, e não {chosen.name}. {stream.code ? 'Copie o código abaixo, abra as configurações dele e cole em Audio/Video → Display Device Id.' : 'Troque em Audio/Video, nas configurações dele.'}</p>}
+        {wrong && <p className="play-note">Ele ainda não transmite {chosen.name}. Copie o código abaixo e cole nas configurações dele.</p>}
+        {stream?.right && chosen && <p className="setting-note">Tudo certo: ele já está configurado para transmitir {chosen.name}.</p>}
+        {stream?.code && chosen && <button {...nav('second-code')} className="setup-line" onClick={copy}>
+          <div className="row-text">Copiar o código de {chosen.name}<small className="second-code">{stream.code}</small><small>No {program}, cole em Audio/Video → Display Device Id. Depois clique em Save e em Apply.</small></div> <span>Copiar</span></button>}
+        {state && !chosen && <p className="setting-note">Escolha a segunda tela na lista acima, e o código dela para o {program} aparece aqui.</p>}
+        {chosen && stream && !stream.code && <p className="setting-note">Não consegui achar o código de {chosen.name}. Ele também aparece nas configurações do {program}, em Audio/Video.</p>}
         {stream && !stream.program && <button {...nav('second-get-sunshine')} className="setup-line" onClick={() => link('sunshine')}>
           <div className="row-text">Baixar o Sunshine<small>Abre a página oficial. Você instala e cria a senha dele.</small></div> <span>›</span></button>}
         <button {...nav('second-moonlight')} className="setup-line" onClick={() => link('moonlight')}>
           <div className="row-text">Baixar o Moonlight<small>Abre a página oficial, com as versões de cada aparelho.</small></div> <span>›</span></button>
-        {stream?.code && chosen && <button {...nav('second-code')} className="setup-line" onClick={() => void window.api.copySecondCode().then(() => { sfx.accept(); toast('Código copiado.', 'ok'); }).catch(err => toast(failed(err), 'warn'))}>
-          <div className="row-text">Copiar o código de {chosen.name}<small>É o que o {stream.program} usa para saber qual tela transmitir.</small></div> <span>›</span></button>}
         {stream?.open && <button {...nav('second-open-sunshine')} className="setup-line" onClick={() => link('panel')}>
           <div className="row-text">Abrir as configurações do {stream.program}<small>Abre no navegador e pede a senha dele.</small></div> <span>›</span></button>}
       </section>

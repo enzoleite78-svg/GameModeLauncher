@@ -12,7 +12,7 @@ const getInfo = user?.('DisplayConfigGetDeviceInfo', 'int32', 'void *');
 const setInfo = user?.('DisplayConfigSetDeviceInfo', 'int32', 'void *');
 
 export interface Rect { x: number; y: number; width: number; height: number }
-export interface Screen { path: string; name: string; active: boolean; primary: boolean; /** null = a tela não tem HDR ou está apagada. */ hdr: boolean | null; rect: Rect | null; /** Criada por um programa (Virtual Display Driver, Apollo). */ virtual?: boolean }
+export interface Screen { path: string; name: string; active: boolean; primary: boolean; /** null = a tela não tem HDR ou está apagada. */ hdr: boolean | null; rect: Rect | null; /** Criada por um programa (Virtual Display Driver, Apollo). */ virtual?: boolean; /** O caminho com as letras do Windows, para o código do Sunshine. */ device?: string }
 /** Retrato exato das telas, para voltar depois. */
 export interface ScreenShot { paths: string; modes: string; targets: string[]; active: string[]; primary: string }
 
@@ -47,7 +47,7 @@ function nameOf(p: Buffer) {
   const b = header(2, 420, p.subarray(20, 32));
   if (getInfo?.(b) !== 0) return null;
   const at = string(b, 164, 256);
-  return at ? { path: at.toLowerCase(), name: string(b, 36, 128) || 'Tela ' + p.readUInt32LE(28), virtual: isVirtual(b.readUInt32LE(24), string(b, 36, 128), at) } : null;
+  return at ? { path: at.toLowerCase(), device: at, name: string(b, 36, 128) || 'Tela ' + p.readUInt32LE(28), virtual: isVirtual(b.readUInt32LE(24), string(b, 36, 128), at) } : null;
 }
 /** 17 = INDIRECT_VIRTUAL. Alguns drivers dizem ser HDMI: esses são reconhecidos pelo nome. */
 export const isVirtual = (technology: number, name: string, at: string) => technology === 17 || /\b(?:vdd|idd|virtual|sudomaker|sudovda|parsec)/i.test(name) || /display#(?:mtt1337|smkd1ce|psccdd0)/i.test(at);

@@ -69,3 +69,4 @@
 .second-steps{margin:.2rem 0 1rem;padding-left:1.6rem;font-size:1.05rem;line-height:1.5;color:#c5d0dc}
 .second-steps li{margin:.35rem 0;padding-left:.3rem}
 .second-steps li::marker{color:var(--accent);font-weight:700}
+.setup-line .row-text .second-code{font-family:Consolas,monospace;color:var(--accent);user-select:text}
