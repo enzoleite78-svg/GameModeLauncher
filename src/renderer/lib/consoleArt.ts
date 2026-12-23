@@ -6,7 +6,7 @@ let used = new Set<string>();
 
 /** #AARRGGBB do WPF para o SVG. */
 const css = (h: string) => h.length === 9 ? `rgba(${[3, 5, 7].map(i => parseInt(h.slice(i, i + 2), 16)).join()},${(parseInt(h.slice(1, 3), 16) / 255).toFixed(3)})` : h;
-function paint(key: string, body: string) {
+export function paint(key: string, body: string) {
   let hash = 7;
   for (const c of key) hash = hash * 31 + c.charCodeAt(0) >>> 0;
   const id = 'ca' + hash.toString(36);
@@ -16,28 +16,28 @@ function paint(key: string, body: string) {
 }
 const stops = (list: Stop[]) => list.map(([c, at]) => `<stop offset="${at}" stop-color="${css(c)}"/>`).join('');
 /** Degradê de cima para baixo. */
-const V = (...list: (string | Stop)[]) => {
+export const V = (...list: (string | Stop)[]) => {
   const s = list.map((x, i): Stop => typeof x === 'string' ? [x, i / (list.length - 1)] : x);
   return paint('v' + s.join(), `<linearGradient id="@" x1="0" y1="0" x2="0" y2="1">${stops(s)}</linearGradient>`);
 };
-const R = (center: string, edge: string, y = .35) =>
+export const R = (center: string, edge: string, y = .35) =>
   paint('r' + center + edge + y, `<radialGradient id="@" cx=".5" cy=".5" r=".62" fx=".5" fy="${y}">${stops([[center, 0], [edge, 1]])}</radialGradient>`);
 const look = (fill: string | null, pen?: [string, number] | null, more = '') =>
   `fill="${fill ? css(fill) : 'none'}"${pen ? ` stroke="${css(pen[0])}" stroke-width="${pen[1]}" stroke-linejoin="round" stroke-linecap="round"` : ''} ${more}`;
-const oval = (x: number, y: number, rx: number, ry: number, ...s: Parameters<typeof look>) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" ${look(...s)}/>`;
-const dot = (x: number, y: number, r: number, ...s: Parameters<typeof look>) => oval(x, y, r, r, ...s);
-const box = (x: number, y: number, w: number, h: number, r: number, ...s: Parameters<typeof look>) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" ${look(...s)}/>`;
-const path = (d: string, ...s: Parameters<typeof look>) => `<path d="${d}" ${look(...s)}/>`;
-const line = (x: number, y: number, x2: number, y2: number, pen: [string, number]) => path(`M${x} ${y}L${x2} ${y2}`, null, pen);
+export const oval = (x: number, y: number, rx: number, ry: number, ...s: Parameters<typeof look>) => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" ${look(...s)}/>`;
+export const dot = (x: number, y: number, r: number, ...s: Parameters<typeof look>) => oval(x, y, r, r, ...s);
+export const box = (x: number, y: number, w: number, h: number, r: number, ...s: Parameters<typeof look>) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" ${look(...s)}/>`;
+export const path = (d: string, ...s: Parameters<typeof look>) => `<path d="${d}" ${look(...s)}/>`;
+export const line = (x: number, y: number, x2: number, y2: number, pen: [string, number]) => path(`M${x} ${y}L${x2} ${y2}`, null, pen);
 const text = (t: string, x: number, y: number, size: number, weight: number) =>
   `<text x="${x}" y="${y}" font-size="${size}" font-weight="${weight}" font-family="'Segoe UI',sans-serif" fill="#D9DBDE" text-anchor="middle" dominant-baseline="central">${t}</text>`;
-const clip = (shape: string, inside: string) => {
+export const clip = (shape: string, inside: string) => {
   const id = paint('c' + shape, `<clipPath id="@">${shape}</clipPath>`);
   return `<g clip-path="${id}">${inside}</g>`;
 };
-const move = (x: number, y: number, inside: string) => `<g transform="translate(${x} ${y})">${inside}</g>`;
+export const move = (x: number, y: number, inside: string) => `<g transform="translate(${x} ${y})">${inside}</g>`;
 
-function picture(w: number, h: number, draw: () => string) {
+export function picture(w: number, h: number, draw: () => string) {
   used = new Set();
   const inside = draw();
   return `<svg viewBox="0 0 ${w} ${h}" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>${[...used].map(id => defs.get(id)).join('')}</defs>${inside}</svg>`;
@@ -169,5 +169,5 @@ const once = (key: string, make: () => string) => made.get(key) ?? (made.set(key
 export const consoleArt = {
   gamepad: () => once('gamepad', gamepad), procontroller: () => once('pro', procontroller), handheld: () => once('3ds', handheld), tv: () => once('tv', tv),
   resume: (red: boolean) => once('resume' + red, () => resume(red)), quit: () => once('quit', quit), wall: (red: boolean) => once('wall' + red, () => wall(red)),
-  extras: (focus: number, kind: 'wiiu' | '3ds') => once('extras' + focus + kind, () => extrasPad(focus, tones[kind])),
+  extras: (focus: number, kind: string, tone: Tone = tones[kind as 'wiiu' | '3ds']) => once('extras' + focus + kind, () => extrasPad(focus, tone)),
 };

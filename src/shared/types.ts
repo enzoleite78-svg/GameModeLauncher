@@ -167,8 +167,8 @@ export interface LauncherApi {
   playMode(brief?: boolean): Promise<PlayModeState>;
   togglePlayMode(): Promise<PlayModeState>;
   changePlayMode(change: PlayModeChange): Promise<PlayModeState>;
-  extraButtons(game: string | null): Promise<ExtrasState>;
-  setExtraButton(pad: string, game: string | null, button: string, target: PadTarget | null): Promise<ExtrasState>;
+  extraButtons(): Promise<ExtrasState>;
+  setExtraButton(pad: string, button: string, target: PadTarget | null): Promise<ExtrasState>;
   prepareExtraPad(pad: string): Promise<string>;
   readonly safeMode: boolean;
   diagnosticSummary(): Promise<import('./maintenance').DiagnosticSummary>;

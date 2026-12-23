@@ -58,7 +58,9 @@ export function Pause() {
   async function command(action: PauseCommand) {
     if (busy.current) return;
     busy.current = true;
-    if (!prompt && action !== 'state') origin.current = 'pause-' + action;
+    // O painel não tem cartão no Menu HOME: ao fechar, volta para onde a pessoa estava.
+    if (!prompt && action === 'panel' && game?.home) origin.current = (document.activeElement as HTMLElement | null)?.dataset.navKey ?? 'pause-resume';
+    else if (!prompt && action !== 'state') origin.current = 'pause-' + action;
     try {
       const reply = await window.api.pause(action, prompt?.token);
       if(reply.mode){setQuick(false);setSpecial(reply);}
@@ -123,7 +125,8 @@ export function Pause() {
     <Keyboard theme={special.theme} external={key=>void window.api.pause('type',key).then(r=>setMessage(r.error??''))} value="" change={()=>{}} cancel={()=>void command('resume')}/>{message}</section>;
   // Sem o estado ainda não se sabe qual menu é o deste jogo.
   if (!ready && !quick) return null;
-  if (game?.home && !quick) return <HomeMenu game={game as HomeGame} prompt={prompt} message={message} command={command} keys={extras} />;
+  if (game?.home && !(quick && standalone.current)) return <><HomeMenu game={game as HomeGame} prompt={prompt} message={message} command={command} keys={extras} />
+    {quick && <QuickPanel external close={closeQuick} deviceMode={command} />}</>;
   return <><main className="pause" hidden={quick && standalone.current}>
     <section className="pause-card">
       <Session game={game} />

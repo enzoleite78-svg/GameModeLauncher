@@ -1,9 +1,11 @@
-// Telas do Wii U (azul) e do 3DS (vermelho), iguais às do GameModeOn (v1.8): "Como você quer jogar?" e o Menu HOME.
+// "Como você quer jogar?" do Wii U e do 3DS, igual ao GameModeOn, e o Menu HOME de todos os jogos do Retrô (v1.8).
+// O visual de cada console está em lib/pauseSkins.ts.
 // Tudo é medido num palco de 1920 × 1080 (`--u`); as faixas e o fundo ocupam a tela inteira em qualquer formato.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import type { ExtraPad, ExtrasState, PadTarget, ScreenAsk, ScreenItem, ScreenKind, ScreenReply } from '../../shared/gameplay';
-import type { PauseCommand, PauseInfo, PauseReply } from '../../shared/pause';
-import { consoleArt, extraSpots, tones } from '../lib/consoleArt';
+import type { ExtraPad, ExtrasState, PadTarget, ScreenAsk, ScreenItem, ScreenReply } from '../../shared/gameplay';
+import type { PauseCommand, PauseInfo, PauseReply, PauseSkin } from '../../shared/pause';
+import { consoleArt, extraSpots } from '../lib/consoleArt';
+import { skinArt, skinOf } from '../lib/pauseSkins';
 import { onAction, startWithPad, type Action } from '../lib/input';
 import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
@@ -17,15 +19,19 @@ const Art = ({ svg, className = 'cs-art' }: { svg: string; className?: string })
 /** O botão do controle desenhado: bolinha escura com a letra branca. */
 const Key = ({ label, off }: { label: string; off?: boolean }) => <b className="cs-key" data-wide={label.length > 1 ? '' : undefined} data-off={off ? '' : undefined}>{label}</b>;
 
+const paint = (kind: PauseSkin) => ({ '--tone': skinOf(kind).strong, '--tone-light': skinOf(kind).light, ...skinOf(kind).vars }) as CSSProperties;
+
 interface Command { action?: Action; symbol?: string; text: string; run: () => void }
-function Stage({ kind, background, title, sub, corner, commands, children }: {
-  kind: ScreenKind; background: string; title: string; sub: ReactNode; corner?: ReactNode; commands: Command[]; children: ReactNode;
+function Stage({ kind, background, title, sub, corner, commands, children, named }: {
+  kind: PauseSkin; /** Mostra o nome do console. */ named?: boolean; background: string; title: string; sub: ReactNode; corner?: ReactNode; commands: Command[]; children: ReactNode;
 }) {
   useDevice();
   const [broken, setBroken] = useState(false);
-  return <div className="cs-stage" data-kind={kind} style={{ '--tone': tones[kind].strong, '--tone-light': tones[kind].light } as CSSProperties}>
-    {background && !broken ? <img className="cs-wall" src={background} alt="" onError={() => setBroken(true)} /> : <Art className="cs-wall" svg={consoleArt.wall(kind === '3ds')} />}
-    <header className="cs-top"><h2 id="folder-title">{title}</h2><p role="status">{sub}</p>{corner}</header>
+  const skin = skinOf(kind);
+  return <div className="cs-stage" data-kind={kind} data-dark={skin.dark ? '' : undefined} data-logo={named ? skin.place : 'none'} style={paint(kind)}>
+    {background && !broken ? <img className="cs-wall" src={background} alt="" onError={() => setBroken(true)} /> : <Art className="cs-wall" svg={skinArt(kind, 'wall')} />}
+    {(['top', 'bottom'] as const).map(edge => skin[edge] && <Art key={edge} className={'cs-frame ' + edge} svg={skinArt(kind, edge)} />)}
+    <header className="cs-top">{named && skin.logo && <Art className="cs-logo" svg={skinArt(kind, 'logo')} />}<div><h2 id="folder-title">{title}</h2><p role="status">{sub}</p></div>{corner}</header>
     <div className="cs-body">{children}</div>
     <footer className="cs-bottom">{commands.map(c => <button key={c.text} tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={c.run}><Key label={c.symbol ?? glyphText(c.action!)} />{c.text}</button>)}</footer>
   </div>;
@@ -87,11 +93,11 @@ export function HomeMenu({ game, prompt, message, command, keys }: {
   /** Enquanto os botões extras estão abertos, o controle é deles. */
   keys: RefObject<((a: Action) => void) | null>;
 }) {
-  const { kind, id, background, paused } = game.home, red = kind === '3ds';
+  const { kind, background, paused } = game.home;
   const [state, setState] = useState<ExtrasState>();
   const [error, setError] = useState('');
   const [extras, setExtras] = useState(false);
-  const load = useCallback(() => window.api.extraButtons(id).then(s => { setState(s); setError(''); }).catch(err => setError(failed(err))), [id]);
+  const load = useCallback(() => window.api.extraButtons().then(s => { setState(s); setError(''); }).catch(err => setError(failed(err))), []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { if (extras) return; const timer = setInterval(() => void load(), 30_000); return () => clearInterval(timer); }, [load, extras]);
   const back = useCallback(() => setExtras(false), []);
@@ -103,19 +109,19 @@ export function HomeMenu({ game, prompt, message, command, keys }: {
   }, [extras]);
   const corner = <div className="cs-battery">{state?.pads.filter(p => p.battery !== null).slice(0, 3).map(p => <span key={p.id}>{p.name}<b>{p.charging && '⚡ '}{p.battery}%</b>
     <i data-low={p.battery! <= 20 ? '' : undefined} data-mid={p.battery! <= 40 ? '' : undefined}><u style={{ width: p.battery + '%' }} /></i></span>)}</div>;
-  if (extras) return <Extras kind={kind} id={id} background={background} corner={corner} state={state} setState={setState} error={error} load={load} back={back} keys={keys} />;
+  if (extras) return <Extras kind={kind} background={background} corner={corner} state={state} setState={setState} error={error} load={load} back={back} keys={keys} />;
   return <main className="cs-home"><div inert={!!prompt}>
-    <Stage kind={kind} background={background} title="Menu HOME" sub={message || game.title + (paused ? '  ·  pausado' : '')} corner={corner} commands={[
+    <Stage kind={kind} named background={background} title="Menu HOME" sub={message || game.title + (paused ? '  ·  pausado' : '')} corner={corner} commands={[
       { symbol: '◀ ▶', text: 'Mudar', run: () => next('.cs-home .cs-card') },
       { action: 'accept', text: 'Escolher', run: () => (document.activeElement as HTMLElement | null)?.click() },
       { action: 'back', text: 'Voltar ao jogo', run: () => void command('resume') }]}>
       <div className="cs-cards">
-        <Card id="pause-resume" art={consoleArt.resume(red)} name="Continuar" sub="Voltar ao jogo" run={() => void command('resume')} />
-        <Card id="pause-close" art={consoleArt.quit()} name="Fechar o jogo" sub="Salve dentro do jogo antes" run={() => void command('close')} />
-        <Card id="pause-extras" art={consoleArt.extras(-1, kind)} name="Botões extras" sub="Programar os botões de trás" run={() => setExtras(true)} />
+        <Card id="pause-resume" art={skinArt(kind, 'resume')} name="Continuar" sub="Voltar ao jogo" run={() => void command('resume')} />
+        <Card id="pause-close" art={skinArt(kind, 'quit')} name="Fechar o jogo" sub="Salve dentro do jogo antes" run={() => void command('close')} />
+        <Card id="pause-extras" art={skinArt(kind, 'pad')} name="Botões extras" sub="Programar os botões de trás" run={() => setExtras(true)} />
       </div>
     </Stage></div>
-    {prompt && <div className="cs-veil" data-nav-layer key={prompt.token} style={{ '--tone': tones[kind].strong, '--tone-light': tones[kind].light } as CSSProperties}>
+    {prompt && <div className="cs-veil" data-nav-layer key={prompt.token} style={paint(kind)}>
       <section role="alertdialog" aria-modal="true" aria-labelledby="pause-title"><h2 id="pause-title">{prompt.title}</h2><p>{prompt.detail}</p>
         <div><button {...nav('pause-cancel')} onClick={() => void command('cancel')}>Cancelar</button><button {...nav('pause-confirm')} onClick={() => void command('confirm')}>{prompt.accept}</button></div></section></div>}
   </main>;
@@ -124,13 +130,12 @@ export function HomeMenu({ game, prompt, message, command, keys }: {
 const sides = ['em cima, à esquerda', 'em cima, à direita', 'atrás, à esquerda', 'atrás, à direita'];
 const short: Partial<Record<PadTarget, string>> = { '': '–', '?': '…', Back: '−', Start: '+', Up: '▲', Down: '▼', Left: '◀', Right: '▶' };
 const spots = [[64, 226], [1456, 226], [64, 600], [1456, 600]];
-function Extras({ kind, id, background, corner, state, setState, error, load, back, keys }: {
-  kind: ScreenKind; id: string; background: string; corner: ReactNode; state?: ExtrasState; setState: (s: ExtrasState) => void; error: string; load: () => Promise<unknown>; back: () => void;
+function Extras({ kind, background, corner, state, setState, error, load, back, keys }: {
+  kind: PauseSkin; background: string; corner: ReactNode; state?: ExtrasState; setState: (s: ExtrasState) => void; error: string; load: () => Promise<unknown>; back: () => void;
   keys: RefObject<((a: Action) => void) | null>;
 }) {
   const [which, setWhich] = useState(0);
   const [focus, setFocus] = useState(0);
-  const [only, setOnly] = useState(false);
   const [busy, setBusy] = useState('');
   const [note, setNote] = useState('');
   const [listening, setListening] = useState(false);
@@ -143,9 +148,9 @@ function Extras({ kind, id, background, corner, state, setState, error, load, ba
     try { setNote(await run() || ''); } catch (err) { setNote(failed(err)); } finally { setBusy(''); }
   }
   const search = () => void work('Procurando o controle…', async () => { await load(); });
-  const change = (target: PadTarget | null, game: string | null) => void work('Guardando…', async () => {
-    await window.api.setExtraButton(pad!.id, game, button!.id, target);
-    setState(await window.api.extraButtons(id));
+  const change = (target: PadTarget | null) => void work('Guardando…', async () => {
+    await window.api.setExtraButton(pad!.id, button!.id, target);
+    setState(await window.api.extraButtons());
   });
   const act = (a: Action) => {
     if (listening || busy) return;
@@ -159,9 +164,8 @@ function Extras({ kind, id, background, corner, state, setState, error, load, ba
     if (a === 'left') setFocus(f => f & ~1); else if (a === 'right') setFocus(f => f | 1);
     else if (a === 'up') setFocus(f => f & ~2); else if (a === 'down') setFocus(f => f | 2);
     else if (a === 'accept' || a === 'start') setListening(true);
-    else if (a === 'y') setOnly(o => !o);
-    // Tira a mudança que está valendo: volta a da outra opção ou a do programa do controle.
-    else if (a === 'x' && button!.from !== 'pad') change(null, button!.from === 'game' ? id : null);
+    // Tira a mudança: volta o que o programa do controle tinha.
+    else if (a === 'x' && button!.own) change(null);
   };
   const latest = useRef(act);
   latest.current = act;
@@ -177,22 +181,22 @@ function Extras({ kind, id, background, corner, state, setState, error, load, ba
   return <main className="cs-home cs-extras">
     <Stage kind={kind} background={background} title="Botões extras" sub={error || pad?.name || ''} corner={corner} commands={commands}>
       {ready ? <>
-        <Art className="cs-pad" svg={consoleArt.extras(focus, kind)} />
+        <Art className="cs-pad" svg={consoleArt.extras(focus, kind, skinOf(kind))} />
         <svg className="cs-lines" viewBox="0 0 1920 1080" aria-hidden="true">{pad.buttons.map((b, i) => {
           const left = i % 2 === 0, x = 960 - 424 + extraSpots[i][0] * .8, y = 290 + extraSpots[i][1] * .8, from = [spots[i][0] + (left ? 400 : 0), spots[i][1] + (b.back ? 100 : 36)], on = i === focus;
-          return <g key={b.id} stroke={on ? tones[kind].strong : '#8fa3ae'}><path d={`M${from[0]} ${from[1]}L${b.back ? from[0] + (left ? 50 : -50) : x} ${from[1]}L${x} ${y}`} fill="none" strokeWidth={on ? 6 : 3} strokeLinejoin="round" />
-            <circle cx={x} cy={y} r={on ? 11 : 7} fill={on ? tones[kind].strong : '#8fa3ae'} stroke="#fff" strokeWidth="3" /></g>;
+          return <g key={b.id} stroke={on ? 'var(--mark)' : 'var(--line)'}><path d={`M${from[0]} ${from[1]}L${b.back ? from[0] + (left ? 50 : -50) : x} ${from[1]}L${x} ${y}`} fill="none" strokeWidth={on ? 6 : 3} strokeLinejoin="round" />
+            <circle cx={x} cy={y} r={on ? 11 : 7} fill={on ? 'var(--mark)' : 'var(--line)'} stroke="#fff" strokeWidth="3" /></g>;
         })}</svg>
         {pad.buttons.map((b, i) => <button key={b.id} className="cs-slot" tabIndex={-1} data-nav-key={'extra-slot-' + b.id} aria-pressed={i === focus} style={{ '--x': spots[i][0], '--y': spots[i][1] } as CSSProperties}
           onMouseDown={e => e.preventDefault()} onClick={() => { if (busy || note) return; setFocus(i); setListening(true); }}>
           <span><b>{b.id}</b> {sides[i]}</span><Key label={short[b.target] ?? b.target} off={!b.target} />
-          <strong>{b.target && b.target !== '?' && !short[b.target] && !/3$/.test(b.target) ? 'Botão ' + b.target : targetText[b.target]}{(b.from !== 'pad' || b.target && b.target !== '?') && <small data-own={b.from !== 'pad' ? '' : undefined}>{b.from === 'pad' ? 'do programa do controle' : b.from === 'all' ? 'nos jogos do Retrô' : 'só neste jogo'}</small>}</strong>
+          <strong>{b.target && b.target !== '?' && !short[b.target] && !/3$/.test(b.target) ? 'Botão ' + b.target : targetText[b.target]}{(b.own || b.target && b.target !== '?') && <small data-own={b.own ? '' : undefined}>{b.own ? 'em todos os consoles' : 'do programa do controle'}</small>}</strong>
         </button>)}
-        <button className="cs-pill" tabIndex={-1} aria-pressed onMouseDown={e => e.preventDefault()} onClick={() => act('y')}><Key label={glyphText('y')} />{only ? 'Mudar: só neste jogo' : 'Mudar: em todos os jogos do Retrô'}</button>
+        <p className="cs-pill">Vale igual em todos os consoles</p>
       </> : <section className="cs-note"><h2>{title}</h2><p>{detail}</p></section>}
     </Stage>
-    {(listening || busy || note) && <div className="cs-veil" style={{ '--tone': tones[kind].strong } as CSSProperties}><section role="status">
-      {listening ? <Listen name={button!.id} done={t => { setListening(false); if (t) change(t, only ? id : null); }} /> : <h2>{busy || note}</h2>}
+    {(listening || busy || note) && <div className="cs-veil" style={paint(kind)}><section role="status">
+      {listening ? <Listen name={button!.id} done={t => { setListening(false); if (t) change(t); }} /> : <h2>{busy || note}</h2>}
       {!listening && !busy && <div><button tabIndex={-1} onClick={() => act('accept')}><Key label={glyphText('accept')} /> Entendi</button></div>}
     </section></div>}
   </main>;

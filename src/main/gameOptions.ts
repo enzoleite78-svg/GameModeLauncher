@@ -36,13 +36,14 @@ export class GameOptions {
   get second() { return this.data.second; }
   setSecond(v: string | null) { this.save(d => { d.second = v; }); }
   get hasExtras() { return Object.keys(this.data.extras).length > 0; }
-  extra(pad: string, game: string, button: string): PadTarget | undefined { return this.data.extras[pad + '|' + game]?.[button]; }
+  /** Botões extras: uma configuração só por controle, igual em todos os consoles. */
+  extra(pad: string, button: string): PadTarget | undefined { return this.data.extras[pad]?.[button]; }
   /** null = volta a valer o que está no controle. */
-  setExtra(pad: string, game: string, button: string, v: PadTarget | null) {
+  setExtra(pad: string, button: string, v: PadTarget | null) {
     this.save(d => {
-      const key = pad + '|' + game, map = { ...d.extras[key] };
+      const map = { ...d.extras[pad] };
       if (v === null) delete map[button]; else map[button] = v;
-      if (Object.keys(map).length) d.extras[key] = map; else delete d.extras[key];
+      if (Object.keys(map).length) d.extras[pad] = map; else delete d.extras[pad];
     });
   }
 }

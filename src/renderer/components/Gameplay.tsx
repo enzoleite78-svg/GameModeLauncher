@@ -145,42 +145,41 @@ export function PlayModeSettings({ toast }: { toast: Toast }) {
 // ---------- Botões extras ----------
 const place = (pad: ExtraPad, b: ExtraButton) => `${b.back ? 'De trás' : 'Pequeno de cima'}, ${pad.buttons.indexOf(b) % 2 ? 'direita' : 'esquerda'} (${b.id})`;
 
-export function ExtraButtonsPanel({ game }: { game: string | null }) {
+export function ExtraButtonsPanel() {
   const { extraButtons } = useSettings();
   const [state, setState] = useState<ExtrasState>();
   const [editing, setEditing] = useState<{ pad: ExtraPad; button: ExtraButton }>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const alive = useRef(true);
-  const load = useCallback(async () => { setBusy(true); try { const s = await window.api.extraButtons(game); if (alive.current) { setState(s); setError(''); } } catch (err) { if (alive.current) setError(failed(err)); } finally { if (alive.current) setBusy(false); } }, [game]);
+  const load = useCallback(async () => { setBusy(true); try { const s = await window.api.extraButtons(); if (alive.current) { setState(s); setError(''); } } catch (err) { if (alive.current) setError(failed(err)); } finally { if (alive.current) setBusy(false); } }, []);
   useEffect(() => { alive.current = true; void load(); return () => { alive.current = false; }; }, [load, extraButtons]);
   const done = () => { const key = editing && `extra-${editing.pad.id}-${editing.button.id}`; setEditing(undefined); if (key) requestAnimationFrame(() => focusByKey(key, false)); };
   async function choose(target: PadTarget | null) {
     if (!editing) return;
-    try { setState(await window.api.setExtraButton(editing.pad.id, game, editing.button.id, target)); setError(''); sfx.accept(); } catch (err) { sfx.error(); setError(failed(err)); }
+    try { setState(await window.api.setExtraButton(editing.pad.id, editing.button.id, target)); setError(''); sfx.accept(); } catch (err) { sfx.error(); setError(failed(err)); }
     done();
   }
   async function prepare(pad: string) { setBusy(true); try { setError(await window.api.prepareExtraPad(pad)); } catch (err) { setError(failed(err)); } finally { setBusy(false); } }
   return <section className="panel glass extra-buttons">
-    <h2>{game ? 'Botões extras neste jogo' : 'Botões extras do controle'}</h2>
-    <p>{game ? 'O que for escolhido aqui vale só neste jogo, no lugar da escolha geral.' : 'Escolha o botão de trás ou o pequeno de cima e aperte o botão que ele deve imitar. Vale nos jogos do Retrô e só enquanto um deles está aberto: ao fechar, o controle volta ao que era.'}</p>
+    <h2>Botões extras do controle</h2>
+    <p>Escolha o botão de trás ou o pequeno de cima e aperte o botão que ele deve imitar. Vale igual em todos os consoles do Retrô, e também dá para mudar no Menu HOME, durante o jogo. Ao fechar o jogo, o controle volta ao que era.</p>
     {!extraButtons && <p className="play-note">Os botões extras estão desligados em Controles → Botões extras.</p>}
     {state?.pads.map(pad => <div key={pad.id} className="rg-options">
       <h3>{pad.name}{pad.battery !== null && <small> · {pad.battery}%{pad.charging ? ', carregando' : ''}</small>}</h3>
       {!pad.readable && <p>O controle só informou a bateria. Ligue pelo receptor ou pelo cabo, no modo X/PC.</p>}
       {pad.locked && <><p>O controle está no perfil de fábrica, que não aceita mudanças.</p><button {...nav('extra-prepare-' + pad.id)} disabled={busy} onClick={() => void prepare(pad.id)}>Preparar um perfil</button></>}
       {pad.readable && !pad.locked && pad.buttons.map(b => <button key={b.id} {...nav(`extra-${pad.id}-${b.id}`)} onClick={() => setEditing({ pad, button: b })}>
-        <span>{place(pad, b)}</span><strong>{targetText[b.target]}{b.from === 'pad' ? ' · do controle' : game && b.from === 'all' ? ' · escolha geral' : ''} ›</strong></button>)}
+        <span>{place(pad, b)}</span><strong>{targetText[b.target]}{b.own ? '' : ' · do controle'} ›</strong></button>)}
     </div>)}
     {state && !state.pads.length && <p>Nenhum controle com suporte respondeu. Funciona com GameSir G7 Pro e 8BitDo Ultimate 2. O 8BitDo Ultimate de primeira geração não aceita.</p>}
     <button {...nav('extra-refresh')} disabled={busy} onClick={() => void load()}>{busy ? 'Procurando…' : 'Procurar de novo'}</button>
     {error && <p role="alert">{error}</p>}
-    {editing && <ExtraModal name={place(editing.pad, editing.button)} from={editing.button.from} close={done} choose={choose} game={!!game} />}
+    {editing && <ExtraModal name={place(editing.pad, editing.button)} own={editing.button.own} close={done} choose={choose} />}
   </section>;
 }
-function ExtraModal({ name, from, close, choose, game }: { name: string; from: ExtraButton['from']; close: () => void; choose: (t: PadTarget | null) => Promise<void>; game: boolean }) {
+function ExtraModal({ name, own, close, choose }: { name: string; own: boolean; close: () => void; choose: (t: PadTarget | null) => Promise<void> }) {
   const [listening, setListening] = useState(false);
-  const own = from === (game ? 'game' : 'all');
   return <Modal initial="extra-press" close={() => { if (!listening) close(); }}>
     <h2 id="folder-title">{name}</h2>
     {listening ? <Listen done={t => { setListening(false); if (t) void choose(t); else requestAnimationFrame(() => focusByKey('extra-press', false)); }} /> : <>
@@ -188,7 +187,7 @@ function ExtraModal({ name, from, close, choose, game }: { name: string; from: E
       <div className="rg-options">
         <button {...nav('extra-press')} onClick={() => setListening(true)}>Imitar outro botão</button>
         <button {...nav('extra-none')} onClick={() => void choose('')}>Sem função</button>
-        <button {...nav('extra-reset')} disabled={!own} onClick={() => void choose(null)}>{game ? 'Seguir a escolha geral' : 'Voltar ao que está no controle'}</button>
+        <button {...nav('extra-reset')} disabled={!own} onClick={() => void choose(null)}>Voltar ao que está no controle</button>
       </div>
       <footer><button {...nav('extra-cancel')} onClick={close}>Cancelar</button></footer></>}
   </Modal>;

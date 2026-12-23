@@ -33,6 +33,6 @@ export type PlayModeChange = { kind: 'program' | 'screen'; id: string } | { kind
 export const padTargets = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'L3', 'R3', 'Back', 'Start', 'Up', 'Down', 'Left', 'Right'] as const;
 /** '' = sem função. '?' = algo feito no programa do fabricante, que o launcher não refaz. */
 export type PadTarget = (typeof padTargets)[number] | '' | '?';
-export interface ExtraButton { id: string; back: boolean; target: PadTarget; /** De onde vem a função que vale neste jogo. */ from: 'game' | 'all' | 'pad' }
+export interface ExtraButton { id: string; back: boolean; target: PadTarget; /** Escolhido no launcher; falso = o que já estava no controle. */ own: boolean }
 export interface ExtraPad { id: string; name: string; battery: number | null; charging: boolean; buttons: ExtraButton[]; /** O controle está num perfil de fábrica, que não aceita mudanças. */ locked: boolean; readable: boolean }
 export interface ExtrasState { enabled: boolean; playing: boolean; pads: ExtraPad[] }

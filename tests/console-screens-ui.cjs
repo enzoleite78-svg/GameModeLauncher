@@ -40,7 +40,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, press, wa
     await m.run("window.pads = [{ buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === 5, value: i === 5 ? 1 : 0 })) }]; 0"); await m.act('back'); await wait(200); await m.run('window.pads = []; 0');
     await m.ok("/L4[\\s\\S]*Botão RB/.test(document.body.innerText)", 'Guardado'); await m.ok("!document.querySelector('.cs-veil')", 'Livre'); assert.equal(fs.readFileSync(padFile)[179], 6, 'gravado durante o jogo');
     await m.act('x'); await m.ok("/L4[^L]*Sem função/.test(document.body.innerText.replace(/\\n/g, ' ')) && !document.querySelector('.cs-veil')", 'Voltou'); assert.equal(fs.readFileSync(padFile)[179], 17);
-    await m.act('y'); assert.match(await m.text(), /só neste jogo/);
+    // O que se muda em um console vale no outro.
+    if (system === games[0][0]) { await m.run("window.api.setExtraButton('g7pro', 'R4', 'LT').then(() => 0)"); assert.equal(fs.readFileSync(padFile)[178 + 169 + 1], 19); }
+    else { assert.match((await m.text()).replace(/\n/g, ' '), /R4[^L]*LT/, 'veio do outro console'); assert.equal(fs.readFileSync(padFile)[178 + 169 + 1], 19, 'gravado ao abrir o jogo do outro console'); }
+    assert.match(await m.text(), /Vale igual em todos os consoles/); await m.shot('extras-iguais-' + name);
     await m.act('back'); await wait(200); assert.equal(await m.at(), 'pause-extras'); assert.ok(!m.win.isDestroyed(), 'B volta ao menu, não ao jogo');
     await m.act('back'); await wait(300); assert.ok(m.win.isDestroyed());
     await end();

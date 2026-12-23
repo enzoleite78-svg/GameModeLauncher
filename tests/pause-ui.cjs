@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { EventEmitter } = require('node:events');
+const ID = 'local:3f0c1c52-6f0e-4d0e-9a51-0d6b7a2c9e11';
 let toggle;
 let game;
 const registered = new Set();
@@ -40,27 +40,18 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   // v1.1: fora de uma partida, Ctrl+Shift+Home não fica registrado no Windows.
   assert.ok(!registered.has('Control+Shift+Home'));
   assert.ok(!registered.has('Control+Shift+End'));
-  // O scanner lê uma ROM fictícia. O spawn abaixo é interceptado antes de iniciar o aplicativo.
-  let id;
-  for (let i = 0; i < 50 && !id; i++) {
-    id = await js('window.api.retroState().then(s => s.data.games[0]?.id)');
-    if (!id) await wait(100);
-  }
-  assert.ok(id);
-  await js('window.api.retroLaunch(' + JSON.stringify(id) + ')');
-  for (let i = 0; i < 50 && !registered.has('Control+Shift+Home'); i++) await wait(100);
+  // Um jogo de PC adicionado à mão: os do Retrô têm o Menu HOME (pause-skins-ui.cjs). Quem fica aberto é uma cópia do ping do Windows, sem janela.
+  await js('window.api.launch(' + JSON.stringify(ID) + ')');
+  for (let i = 0; i < 100 && !registered.has('Control+Shift+Home'); i++) await wait(100);
   assert.ok(registered.has('Control+Shift+Home') && registered.has('Control+Shift+End'));
   const inside = await open();
   assert.match(await inside.run('document.querySelector("h1").textContent'), /Aurora/);
   await inside.action('right');
   assert.equal(await inside.key(), 'pause-capture');
-  // O clique mantém a janela aberta enquanto aguarda a confirmação.
-  await inside.run('document.querySelector("[data-nav-key=pause-close]").click()');
-  await wait(200);
-  assert.equal(await inside.key(), 'pause-cancel');
-  await inside.action('right');
-  assert.equal(await inside.key(), 'pause-confirm');
-  await inside.action('back');
+  // Um jogo de fora da Steam se fecha pela janela dele: o menu avisa e continua aberto.
+  await inside.click('close');
+  for (let i = 0; i < 30 && !/pela janela dele/.test(await inside.run('document.body.innerText')); i++) await wait(100);
+  assert.match(await inside.run('document.querySelector("footer[role=status]").innerText'), /pela janela dele/);
   assert.equal(await inside.key(), 'pause-close');
   // O teclado só volta a valer depois da trava que evita o mesmo aperto chegar por duas fontes.
   await wait(750);
@@ -77,10 +68,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   for (let i = 0; i < 30 && await js('!!document.querySelector(".settings-screen")'); i++) await wait(100);
   assert.ok(home.win.isDestroyed());
   assert.ok(await js('!document.querySelector(".settings-screen")'));
-  // Ao fechar o emulador, os atalhos são devolvidos ao Windows.
-  game.exitCode = 0;
-  game.emit('exit', 0);
-  for (let i = 0; i < 50 && registered.has('Control+Shift+Home'); i++) await wait(100);
+  // Ao fechar o jogo, os atalhos são devolvidos ao Windows.
+  game.kill();
+  for (let i = 0; i < 150 && registered.has('Control+Shift+Home'); i++) await wait(100);
   assert.ok(!registered.has('Control+Shift+Home') && !registered.has('Control+Shift+End'));
   // O mesmo callback é o que o Guide usa fora da partida.
   // O documento do launcher não tem acesso ao canal privilegiado do pause.
@@ -108,25 +98,17 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
     return true;
   };
   globalShortcut.unregister = key => { registered.delete(key); };
-  const roms = path.join(dir, 'roms');
-  fs.mkdirSync(roms);
-  fs.writeFileSync(path.join(roms, 'Aurora.sfc'), 'Teste');
-  const emulator = { id: 'emu-retroarc', preset: 'retroarch', name: 'RetroArch', exe: path.join(dir, 'retroarch.exe'),
-    args: ['{rom}'], workdir: null, systems: ['snes'] };
-  fs.writeFileSync(emulator.exe, '');
-  fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({
-    version: 1, library: null, onboardingDone: true, migrated: true, userData: { favorites: [], progress: {} },
-    retro: { emulators: [emulator], games: [], play: {}, systems: { snes: {
-      dirs: [roms], recursive: false, emulator: emulator.id, alt: null,
-    } } },
-  }));
+  const folder = path.join(fs.realpathSync(dir), 'Aurora'), exe = path.join(folder, 'aurora.exe');
+  fs.mkdirSync(folder);
+  fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', 'PING.EXE'), exe);
+  fs.writeFileSync(path.join(dir, 'local-games.json'), JSON.stringify({ version: 1, games: [{ id: ID, name: 'Aurora', exe, args: [], cwd: folder }] }));
   const cp = require('node:child_process');
   const spawn = cp.spawn;
-  cp.spawn = (exe, ...args) => {
-    assert.doesNotMatch(exe, /(?:taskkill|shutdown)\.exe$/i);
-    if (exe !== emulator.exe) return spawn(exe, ...args);
-    const child = game = Object.assign(new EventEmitter(), { pid: 99999999, exitCode: null });
-    setImmediate(() => child.emit('spawn'));
-    return child;
+  cp.spawn = (file, ...args) => {
+    assert.doesNotMatch(file, /(?:taskkill|shutdown)\.exe$/i);
+    if (file.toLowerCase() !== exe.toLowerCase()) return spawn(file, ...args);
+    // Fecha sozinho em 90 s se o teste for interrompido.
+    return game = spawn(exe, ['-n', '90', '127.0.0.1'], { windowsHide: true, stdio: 'ignore' });
   };
+  process.on('exit', () => game?.kill());
 });

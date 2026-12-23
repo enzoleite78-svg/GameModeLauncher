@@ -2,9 +2,13 @@
 // Caminhos, PIDs e a escolha de como encerrar ficam no processo principal.
 export type PauseCommand = 'panel' | 'keyboard' | 'mouse' | 'type' | 'state' | 'resume' | 'home' | 'settings' | 'capture' |
   'lower' | 'raise' | 'mute' | 'close' | 'suspend' | 'shutdown' | 'confirm' | 'cancel';
+/** Visual do Menu HOME (v1.8): um por console com desenho próprio; os outros usam o universal. */
+export type PauseSkin = import('./gameplay').ScreenKind | 'nes' | 'snes' | 'n64' | 'gc' | 'gba' | 'ps1' | 'ps2' | 'ps3' | 'ps4' | 'psp' | 'vita' | 'xbox' | 'x360' | 'universal';
+const own: readonly string[] = ['wiiu', 'nes', 'snes', 'n64', 'gc', 'gba', 'ps1', 'ps2', 'ps3', 'ps4', 'psp', 'vita', 'xbox', 'x360'];
+export const pauseSkin = (system: string): PauseSkin => system === 'n3ds' ? '3ds' : own.includes(system) ? system as PauseSkin : 'universal';
 export interface PauseInfo { title: string; cover: string; start: number; source: string;
-  /** Wii U e 3DS têm o próprio Menu HOME (v1.8). */
-  home?: { kind: import('./gameplay').ScreenKind; id: string; background: string; paused: boolean; /** Há um controle ligado: o rodapé já começa com os botões dele. */ pad?: boolean } }
+  /** Os jogos do Retrô têm o Menu HOME, com o visual do console (v1.8). */
+  home?: { kind: PauseSkin; background: string; paused: boolean; /** Há um controle ligado: o rodapé já começa com os botões dele. */ pad?: boolean } }
 export interface PauseReply {
   panel?: boolean;
   mode?: "keyboard" | "mouse"; title?: string; theme?: string;

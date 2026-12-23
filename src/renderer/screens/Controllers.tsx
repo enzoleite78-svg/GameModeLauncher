@@ -163,7 +163,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
     </Modal>}
     {error&&<p role="alert" className="control-error">{error}</p>}
     {tab==='extras'?window.api.safeMode?<p className="setting-note">Indisponível no modo seguro.</p>:<><div className="extras-switch"><Toggle k="extraButtons" label="Usar os botões extras nos jogos do Retrô" hint="A função é gravada no controle só durante o jogo. Antes da primeira vez, a configuração inteira dele é copiada." toast={setError}/></div>
-      <ExtraButtonsPanel game={null}/></>:tab==='tester'?<><section className="control-card control-tester">
+      <ExtraButtonsPanel/></>:tab==='tester'?<><section className="control-card control-tester">
       <h2>Testador · P{selected+1}</h2>
       <div className="control-sticks">
         <Stick title="Esquerdo" x={raw?.axes[0]??0} y={raw?.axes[1]??0} zone={tester.stick}/>

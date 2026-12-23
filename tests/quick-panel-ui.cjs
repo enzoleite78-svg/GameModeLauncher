@@ -74,12 +74,14 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   let overlay;
   await until(()=>{overlay=BrowserWindow.getAllWindows().find(w=>w.webContents.getURL().endsWith('#overlay'));return !!overlay&&!overlay.webContents.isLoading();},'Overlay do pause',60000);
   const run=code=>overlay.webContents.executeJavaScript(code);
-  await until(()=>run("document.querySelector('[data-nav-key=pause-panel]')?.disabled===false"),'Botão do pause');
-  await run("document.querySelector('[data-nav-key=pause-panel]').click()");
+  // Jogo do Retrô: o painel abre pelo atalho, por cima do Menu HOME, e fechar volta para ele.
+  await until(()=>run("document.activeElement?.dataset.navKey==='pause-resume'&&!!document.querySelector('.cs-home')"),'Menu HOME');
+  quickShortcut();
   await until(()=>run("document.querySelector('.quick-drawer[open]')!==null"),'Painel no overlay');
+  assert.ok(await run("!!document.querySelector('.cs-home')&&!document.querySelector('.pause')"),'O Menu HOME continua atrás do painel');
   overlay.webContents.send('pause:action','back');
   await until(()=>run("!document.querySelector('.quick-drawer')"),'Voltar no overlay');
-  assert.equal(await run('document.activeElement.dataset.navKey'),'pause-panel');
+  await until(()=>run("document.activeElement?.dataset.navKey==='pause-resume'"),'Foco de volta no Menu HOME');
 },dir=>{
   const {globalShortcut}=require('electron');
   const roms=path.join(dir,'roms');

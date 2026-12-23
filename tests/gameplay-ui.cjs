@@ -23,7 +23,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   assert.ok(child, 'emulador aberto'); assert.match(fs.readFileSync(ini, 'utf8'), /layout_option=4/); assert.match(child.ini, /layout_option=4/, 'mudou antes de abrir'); assert.match(child.hdr, /tela-tv/, 'HDR ligado antes de abrir');
   assert.equal(await has('screens-two'), false);
   // O botão extra só entra no controle com o jogo aberto.
-  await js("window.api.setExtraButton('g7pro', null, 'L4', 'RB')"); assert.equal(fs.readFileSync(padFile)[179], 6);
+  await js("window.api.setExtraButton('g7pro', 'L4', 'RB')"); assert.equal(fs.readFileSync(padFile)[179], 6);
   child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0);
   await until(() => fs.readFileSync(ini, 'utf8') === original, 'Configuração devolvida'); await until(() => fs.readFileSync(padFile)[179] === 17, 'Botão devolvido');
   // Lembrado: abre direto.
@@ -36,12 +36,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   await js("[...document.querySelectorAll('.retro-game-page [data-nav-key^=rg-tab]')].find(b => /Opções/.test(b.innerText)).click()"); await until(() => has('play-hdr'), 'Tela neste jogo');
   assert.match(await text('.play-options'), /Seguir a opção geral \(ligado\)[\s\S]*Duas telas/);
   await click('play-hdr'); assert.match(await text('.play-options'), /Sempre/); await click('play-hdr'); assert.match(await text('.play-options'), /Nunca/); await click('play-screens'); assert.match(await text('.play-options'), /Perguntar ao abrir/);
-  await until(() => has('extra-g7pro-L5'), 'Botões extras do jogo'); assert.match(await text('.extra-buttons'), /RB · escolha geral/);
-  await js("document.querySelector('.extra-buttons').scrollIntoView()"); await wait(300); await capture('jogo-opcoes');
-  // Aperta o B: ele é a resposta, e não "voltar".
-  await click('extra-g7pro-L5'); await until(() => has('extra-press'), 'Janela do botão'); await click('extra-press'); await until("!!document.querySelector('.extra-listen')", 'Esperando'); await wait(200); await capture('botao-extra');
-  await pad(1); await until(async () => /Pequeno de cima, esquerda \(L5\)\s*B/.test(await text('.extra-buttons')), 'B escolhido'); assert.equal(await has('extra-press'), false);
-  await until(async () => await key() === 'extra-g7pro-L5', 'Foco volta'); assert.equal(fs.readFileSync(padFile)[178 + 338 + 1], 31, 'sem jogo aberto não grava');
+  // Os botões extras são iguais em todos os consoles: ficam nos Controles, não na página do jogo.
+  assert.equal(await has('extra-g7pro-L5'), false); await capture('jogo-opcoes');
 
   // Modo Jogo.
   await js("window.__debug.go('settings')"); await wait(400); await click('cat-modojogo'); await until(() => has('mode-toggle'), 'Modo Jogo'); await wait(300);
@@ -60,6 +56,12 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   assert.equal((await catalog()).settings.twoScreens, true);
   await click('quick-back'); await wait(400); await click('cat-controles'); await until(() => has('set-second-screen'), 'Monitor da segunda tela'); await js("document.querySelector('[data-nav-key=set-autoHdr]').scrollIntoView({ block: 'center' })"); await wait(200); await capture('config-controles');
   await js('navigator.getGamepads = () => []; 0'); await click('set-controllers'); await until(() => has('control-tab-extras'), 'Controles'); await click('control-tab-extras'); await until(() => has('extra-g7pro-L4'), 'Botões extras gerais'); await wait(200); await capture('controles-extras');
+  await until(() => has('extra-g7pro-L5'), 'Botões extras'); assert.match(await text('.extra-buttons'), /\(L4\)\s*RB/);
+  // Aperta o B: ele é a resposta, e não "voltar".
+  await click('extra-g7pro-L5'); await until(() => has('extra-press'), 'Janela do botão'); await click('extra-press'); await until("!!document.querySelector('.extra-listen')", 'Esperando'); await wait(200); await capture('botao-extra');
+  const hold = b => js(`navigator.getGamepads = () => [{ index: 0, id: 'Xbox', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === ${b}, touched: false, value: i === ${b} ? 1 : 0 })) }]; 0`);
+  await hold(1); await wait(200); await hold(-1); await until(async () => /Pequeno de cima, esquerda \(L5\)\s*B/.test(await text('.extra-buttons')), 'B escolhido'); assert.equal(await has('extra-press'), false);
+  await until(async () => await key() === 'extra-g7pro-L5', 'Foco volta'); assert.equal(fs.readFileSync(padFile)[178 + 338 + 1], 31, 'sem jogo aberto não grava');
 }, dir => {
   const roms = path.join(dir, 'roms'), exe = path.join(dir, 'azahar.exe'), ini = path.join(dir, 'user/config/qt-config.ini');
   fs.mkdirSync(roms); fs.writeFileSync(path.join(roms, 'Aurora.3ds'), 'Teste'); fs.writeFileSync(exe, ''); fs.mkdirSync(path.dirname(ini), { recursive: true });

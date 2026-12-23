@@ -11,6 +11,7 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeI
 import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessionControls, type Family, type Haptic } from '../shared/controllers';
 import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
+import { pauseSkin } from '../shared/pause';
 import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply } from '../shared/gameplay';
 import { AutoHdr } from './autoHdr';
 import { DualScreens, isSecond, screenKind } from './dualScreens';
@@ -1727,9 +1728,8 @@ async function start() {
     pretend ? fakePads(path.join(app.getPath('userData'), 'controle-de-teste.bin')) : { list: () => safeMode ? [] : listHid(), open: (info, model) => hidChannel(openHid(info.path), model.pages) },
     () => catalog.settings.extraButtons);
   const optionId = (id: unknown) => { if (typeof id !== 'string' || !id || id.length > 200) throw new Error('Jogo inválido.'); return id; };
-  const gameScope = (id: unknown) => id === null || id === undefined ? null : optionId(id);
-  handle('extras:state', (_, game) => extraButtons.state(gameScope(game)));
-  handle('extras:set', async (_, pad, game, button, target) => { modeReady(); await extraButtons.set(pad, gameScope(game), button, target); return extraButtons.state(gameScope(game)); });
+  handle('extras:state', () => extraButtons.state());
+  handle('extras:set', async (_, pad, button, target) => { modeReady(); await extraButtons.set(pad, button, target); return extraButtons.state(); });
   handle('extras:prepare', (_, pad) => { modeReady(); return extraButtons.prepare(pad); });
   const playOptions = (id: string): PlayOptions => {
     const game = id.startsWith('retro:') ? catalog.retro.games.find(g => g.id === id.slice(6)) : undefined;
@@ -1771,7 +1771,7 @@ async function start() {
       armCapture('retro:' + game.id, game.title);
       // O emulador abre sem diálogos: só falta garantir que a janela dele venha para a frente.
       if (!safeMode) { gameFront.begin(retroPids, false); gameFront.confirmed(); }
-      if (!safeMode) extraButtons.playing('retro:' + game.id);
+      if (!safeMode) extraButtons.playing(true);
       placeSecond();
     },
     beforeGame: game => { hdrBefore?.('retro:' + game.id); return saves.begin(game); },
@@ -1779,7 +1779,7 @@ async function start() {
     saveError: () => win?.webContents.send('retro:saveError'),
     stopped: () => {
       endGameWindow();
-      extraButtons.playing(null);
+      extraButtons.playing(false);
       settleScreens();
       closeHud?.();
       overlay?.dismiss('quit');
@@ -2637,9 +2637,9 @@ async function start() {
     if (captureDir) return { title: 'Stardew Valley', start: demoStart, source: 'Steam', target: 413150,
       cover: 'gameimg://steam/413150/capsule' };
     const retro = retroLauncher.pauseSession;
-    const kind = retro && ({ wiiu: 'wiiu', n3ds: '3ds' } as const)[retro.game.system as 'wiiu' | 'n3ds'];
+    const kind = retro && pauseSkin(retro.game.system);
     if (retro) return { title: displayTitle(catalog.retro, retro.game), source: 'Retrô', start: retro.start, pid: retro.pid,
-      ...kind && { home: { kind, id: 'retro:' + retro.game.id, background: screenArt.url(kind), paused: catalog.settings.pauseFreeze } },
+      ...kind && { home: { kind, background: kind === 'wiiu' || kind === '3ds' ? screenArt.url(kind) : '', paused: catalog.settings.pauseFreeze } },
       cover: retroArtUrl(catalog.retro, retro.game.id, 'front') ??
         (retro.game.cover && !catalog.retro.artHidden?.[retro.game.id]?.includes('front') ? 'gameimg://retro/' + retro.game.id + '/cover' : ''),
       target: { retro: retro.game.title } };

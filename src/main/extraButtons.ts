@@ -12,7 +12,6 @@ import type { HidDevice, HidInfo } from './native/hid';
 export interface ExtraIO { list(): HidInfo[]; open(info: HidInfo, model: PadModel): Channel | null }
 type Pending = Record<string, Record<string, string>>;
 interface Found { model: PadModel; info: HidInfo; reading: PadReading }
-const ALL = '*';
 const wait = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** Canal de mensagens de 64 bytes sobre o HID compartilhado: o jogo e o programa do fabricante continuam usando o controle. */
@@ -40,7 +39,7 @@ export function hidChannel(device: HidDevice | null, pages: number[]): Channel |
 }
 
 export class ExtraButtons {
-  private game: string | null = null;
+  private game = false;
   private lock: Promise<unknown> = Promise.resolve();
   private timer?: ReturnType<typeof setInterval>;
   private seen = '';
@@ -74,8 +73,8 @@ export class ExtraButtons {
     }
     return found;
   }
-  /** O launcher passa a usar os botões daquele jogo, ou devolve tudo com null. */
-  playing(game: string | null) {
+  /** Com um jogo do Retrô aberto, os botões escolhidos valem; sem jogo, tudo volta. */
+  playing(game: boolean) {
     this.game = game;
     if (!game && !Object.keys(this.pending()).length) { this.stop(); return; }
     if (game && !this.options.hasExtras && !Object.keys(this.pending()).length) return;
@@ -93,7 +92,7 @@ export class ExtraButtons {
     if (now && (changed || Date.now() - this.retry > 30_000)) { this.retry = Date.now(); void this.sync().catch(() => {}); }
   }
   private wanted(model: PadModel, extra: string): PadTarget | undefined {
-    return this.game && this.enabled() ? this.options.extra(model.id, this.game, extra) ?? this.options.extra(model.id, ALL, extra) : undefined;
+    return this.game && this.enabled() ? this.options.extra(model.id, extra) : undefined;
   }
 
   /** Deixa cada controle como deve estar agora e grava só o que está diferente. Devolve os que responderam. */
@@ -145,25 +144,25 @@ export class ExtraButtons {
     fs.writeFileSync(file, bytes, { flag: 'wx' });
   }
 
-  async state(game: string | null): Promise<ExtrasState> {
+  async state(): Promise<ExtrasState> {
     const list = await this.alone(() => this.find()), pending = this.pending();
     const pads: ExtraPad[] = list.map(({ model, reading }) => ({ id: model.id, name: model.name, battery: reading.battery, charging: reading.charging, locked: reading.locked, readable: reading.readable,
       buttons: model.extras.map(({ id, back }) => {
-        const own = game ? this.options.extra(model.id, game, id) : undefined, all = this.options.extra(model.id, ALL, id), old = pending[model.id + '|' + reading.profile]?.[id];
-        return { id, back, target: own ?? all ?? model.target(id, old ? Buffer.from(old, 'hex') : reading.raw[id]), from: own !== undefined ? 'game' as const : all !== undefined ? 'all' as const : 'pad' as const };
+        const own = this.options.extra(model.id, id), old = pending[model.id + '|' + reading.profile]?.[id];
+        return { id, back, target: own ?? model.target(id, old ? Buffer.from(old, 'hex') : reading.raw[id]), own: own !== undefined };
       }) }));
-    return { enabled: this.enabled(), playing: !!this.game, pads };
+    return { enabled: this.enabled(), playing: this.game, pads };
   }
   /** Só grava no controle agora se houver um jogo aberto. Se falhar, a escolha volta ao que era. */
-  async set(pad: unknown, game: string | null, extra: unknown, target: unknown) {
-    const model = padModels.find(m => m.id === pad), button = model?.extras.find(e => e.id === extra)?.id, scope = game ?? ALL;
+  async set(pad: unknown, extra: unknown, target: unknown) {
+    const model = padModels.find(m => m.id === pad), button = model?.extras.find(e => e.id === extra)?.id;
     if (!model || !button || !(target === null || target === '' || (padTargets as readonly unknown[]).includes(target))) throw new Error('Botão inválido.');
-    const old = this.options.extra(model.id, scope, button);
-    this.options.setExtra(model.id, scope, button, target as PadTarget | null);
+    const old = this.options.extra(model.id, button);
+    this.options.setExtra(model.id, button, target as PadTarget | null);
     if (!this.game) return;
     this.watch();
     try { if (!(await this.sync()).includes(model.id)) throw new Error('O controle não respondeu.'); }
-    catch (err) { this.options.setExtra(model.id, scope, button, old ?? null); throw err; }
+    catch (err) { this.options.setExtra(model.id, button, old ?? null); throw err; }
   }
   prepare(pad: unknown) {
     return this.alone(async () => {

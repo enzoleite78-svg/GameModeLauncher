@@ -155,22 +155,22 @@ test('G7 Pro: grava só durante o jogo, com cópia antes, e devolve ao fechar ou
     Buffer.from([1, 9, 0, 0, 0, 0]).copy(bytes, 178); Buffer.from([1, 9, 10, 0, 0, 0]).copy(bytes, 178 + 169); fs.writeFileSync(pad, bytes);
     const read = () => fs.readFileSync(pad), options = new GameOptions(w.at('op.json')); let on = true;
     const make = () => new ExtraButtons(w.at('controles'), options, fakePads(pad), () => on);
-    const e = make(), get = async game => Object.fromEntries((await e.state(game)).pads[0].buttons.map(b => [b.id, b.target + ':' + b.from]));
-    assert.deepEqual(await get(null), { L5: ':pad', R5: ':pad', L4: 'A:pad', R4: '?:pad' }); assert.equal((await e.state(null)).pads[0].battery, 72);
-    await e.set('g7pro', null, 'L4', 'LB'); await e.set('g7pro', 'retro:x', 'R4', 'Y');
+    const e = make(), get = async () => Object.fromEntries((await e.state()).pads[0].buttons.map(b => [b.id, b.target + ':' + b.own]));
+    assert.deepEqual(await get(), { L5: ':false', R5: ':false', L4: 'A:false', R4: '?:false' }); assert.equal((await e.state()).pads[0].battery, 72);
+    await e.set('g7pro', 'L4', 'LB'); await e.set('g7pro', 'R4', 'Y');
     assert.ok(read().equals(bytes), 'sem jogo aberto nada é gravado');
-    e.playing('retro:x'); await e.sync();
+    e.playing(true); await e.sync();
     assert.equal(read()[179], 5); assert.equal(read()[179 + 169], 12);
     const same = read(); for (const at of [178, 178 + 169]) bytes.copy(same, at, at, at + 6); assert.ok(same.equals(bytes), 'só os bytes desses botões mudam');
     assert.ok(fs.readFileSync(w.at('controles/g7pro-perfil1-original.bin')).equals(bytes));
-    await e.set('g7pro', null, 'L4', ''); assert.equal(read()[179], 17); await e.set('g7pro', 'retro:x', 'R4', null); assert.equal(read()[180 + 169], 10, 'a combinação da pessoa voltou');
-    assert.equal((await get('retro:x')).L4, ':all'); e.stop();
-    const after = make(); after.playing(null); await after.sync(); after.stop();
+    await e.set('g7pro', 'L4', ''); assert.equal(read()[179], 17); await e.set('g7pro', 'R4', null); assert.equal(read()[180 + 169], 10, 'a combinação da pessoa voltou');
+    assert.equal((await get()).L4, ':true'); e.stop();
+    const after = make(); after.playing(false); await after.sync(); after.stop();
     assert.ok(read().equals(bytes)); assert.ok(!w.has('controles/antes.json'));
-    on = false; e.playing('retro:x'); await e.sync(); assert.ok(read().equals(bytes), 'desligado não grava'); e.playing(null); e.stop();
-    await assert.rejects(e.set('g7pro', null, 'L4', 'F13'), /inválido/); await assert.rejects(e.set('outro', null, 'L4', 'A'), /inválido/);
-    fs.rmSync(pad); on = true; e.playing('retro:x'); await assert.rejects(e.set('g7pro', null, 'L5', 'A'), /não respondeu/); e.stop();
-    assert.equal(options.extra('g7pro', '*', 'L5'), undefined);
+    on = false; e.playing(true); await e.sync(); assert.ok(read().equals(bytes), 'desligado não grava'); e.playing(false); e.stop();
+    await assert.rejects(e.set('g7pro', 'L4', 'F13'), /inválido/); await assert.rejects(e.set('outro', 'L4', 'A'), /inválido/);
+    fs.rmSync(pad); on = true; e.playing(true); await assert.rejects(e.set('g7pro', 'L5', 'A'), /não respondeu/); e.stop();
+    assert.equal(options.extra('g7pro', 'L5'), undefined);
   } finally { w.end(); }
 });
 test('Canal HID: só abre a página de configuração, com 64 bytes', async () => {
