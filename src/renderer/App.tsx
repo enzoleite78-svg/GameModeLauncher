@@ -608,7 +608,7 @@ export function App() {
           setLib(prev => prev && { ...prev, games: prev.games.map(g =>
             g.id === recent.id ? { ...g, playtimeMin: g.playtimeMin + 1 } : g) });
         }
-        if(step==='backup-main'||step==='backup-review'||step.startsWith('updates-')){setQuick(false);setPanel('settings');}
+        if(step.startsWith('updates-'))settingsCategory('sistema');if(step==='backup-main'||step==='backup-review'||step.startsWith('updates-')){setQuick(false);setPanel('settings');}
         if(step==='mods-quick'){setPanel(null);setTab('home');setQuick(true);}
         if(step==='mods-game'){setPanel(null);setQuick(false);}
         if ((step === 'game'||step==='mods-game') && recent) {

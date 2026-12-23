@@ -13,7 +13,7 @@ const common = {
   platform: 'node',
   target: 'node22',
   format: 'cjs',
-  external: ['electron', 'koffi', 'electron-updater'],
+  external: ['electron', 'koffi'],
   sourcemap: true,
   logLevel: 'warning',
 };

@@ -784,7 +784,7 @@ function runCapture(dir: string) {
         let found = false;
         for (let attempt = 0; attempt < 20; attempt++) {
           found = await win!.webContents.executeJavaScript(`(() => {
-            const button = document.querySelector('[data-nav-key="update-install"]');
+            const button = document.querySelector('[data-nav-key="update-hub"]');
             if (!button) return false;
             button.focus({preventScroll:true}); button.scrollIntoView({block:'center',behavior:'instant'});
             if (${step === 'updates-confirm'}) button.click();
@@ -1460,12 +1460,12 @@ async function start() {
   const outsideTarget = (id: string, x: Installation): CloudTarget => ({ id, name: x.name, dir: x.only ? undefined : x.dir });
   const steamGames = () => (catalog.snapshot().library?.games ?? []).filter(g => g.source === 'steam');
   const syncOpen = () => processFiles(file => /^GameModeSync\b.*\.exe$/i.test(path.basename(file)))[0]?.file;
-  /** O GameModeSync deste PC: aberto agora, escolhido no launcher ou no início do Windows. */
+  /** O GameModeSync deste PC: aberto agora, escolhido no launcher, no início do Windows ou instalado pelo GameModeHub. */
   const syncFile = async () => {
     const open = syncOpen();
     if (open) return open;
     const start = await regQuery('HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', 'GameModeSync').catch(() => null);
-    for (const file of [catalog.modApps.sync, /^"([^"]+)"/.exec(start ?? '')?.[1]]) if (file && await fs.access(file).then(() => true, () => false)) return file;
+    for (const file of [catalog.modApps.sync, /^"([^"]+)"/.exec(start ?? '')?.[1], path.join(machine.local, 'Programs', 'GameModeSync', 'GameModeSync.exe')]) if (file && await fs.access(file).then(() => true, () => false)) return file;
     return undefined;
   };
   cloud = captureDir ? undefined : new CloudService({
@@ -2067,7 +2067,7 @@ async function start() {
   });
   // Consulta só depois da inicialização. Ações da interface nunca trazem URL ou caminho.
   const updateFixture = !!captureDir && process.env.CAPTURE_STEPS?.includes('updates-');
-  handle('updates:state', () => updateFixture ? { phase: 'ready', version: '1.0.1', previous: '0.9.9' } : releases.state());
+  handle('updates:state', () => updateFixture ? { phase: 'available', version: '1.0.1', previous: '0.9.9' } : releases.state());
   handle('updates:command', (_, action) => releases.command(action));
   if (!captureDir) void createUpdateSource(async () => {
     await catalog.flush();
@@ -2075,8 +2075,8 @@ async function start() {
     if (await getRunningAppId()) return true;
     const targets = installations.size ? await gameTargets(file => !!processGame(installations, file)) : [];
     return targets.length > 0 || !!session || !!externalPending || !!externalRunning || !!runningRetro?.busy || saves.writing || backup.writing || movingSaves();
-  }).then(source => {
-    releases = new Releases(source);
+  }, saveHomeMachine.local).then(source => {
+    releases = new Releases(source, version => notice(`O GameModeLauncher ${version} saiu. Para atualizar, abra Configurações → Sistema.`));
     // v1.1: com a atualização automática desligada, nada é consultado ao abrir.
     if (catalog.settings.autoUpdate) void releases.start();
   }).catch(() => {});

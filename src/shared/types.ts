@@ -392,7 +392,8 @@ export interface LauncherApi {
   openSteamNews(id:string): Promise<void>;
   backupExport(captures:boolean): Promise<import('./backup').BackupSummary|null>;
   updateState(): Promise<import('./updates').UpdateState>;
-  updateCommand(action: import('./updates').UpdateAction): Promise<void>;
+  /** Falso = o GameModeHub não está neste PC e a página dele foi aberta. */
+  updateCommand(action: import('./updates').UpdateAction): Promise<boolean>;
   backupReview(fromHub?: boolean): Promise<import('./backup').BackupReview|null>;
   backupHubSuggested(): Promise<boolean>;
   backupConfirm(token:string): Promise<void>;

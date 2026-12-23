@@ -19,20 +19,25 @@ export interface UpdateSource {
   installed: string;
   lastCheck(): Promise<number>;
   saveCheck(time: number): Promise<void>;
+  /** A última versão vista no GitHub. */
   offered(): Promise<string | undefined>;
   check(): Promise<string | undefined>;
-  download(version: string): Promise<void>;
+  /** Verdadeiro só na primeira vez que esta versão aparece. */
+  firstTime(version: string): Promise<boolean>;
   previous(): Promise<string | undefined>;
   busy(): Promise<boolean>;
-  apply(version: string): void | Promise<void>;
+  /** Falso quando o GameModeHub não está neste PC: a página dele foi aberta e o launcher continua. */
+  openHub(): Promise<boolean>;
+  rollback(version: string): Promise<void>;
 }
 
+// O launcher só avisa. Quem baixa e instala é o GameModeHub (decisão do dono, v1.8).
 export class Releases {
   private current: UpdateState = { phase: 'idle' };
   private task?: Promise<void>;
   applying = false;
 
-  constructor(private readonly source?: UpdateSource, private readonly now = Date.now) {}
+  constructor(private readonly source?: UpdateSource, private readonly tell: (version: string) => void = () => {}, private readonly now = Date.now) {}
   state(): UpdateState {
     return this.source ? { ...this.current } : { phase: 'unavailable' };
   }
@@ -42,50 +47,47 @@ export class Releases {
   start(force = false) {
     const source = this.source;
     if (!source || this.task) return this.task;
-    let cached: UpdateState | undefined;
+    let known: UpdateState | undefined;
     this.task = (async () => {
       const previous = await source.previous();
       const now = this.now(), checked = await source.lastCheck();
       const offered = await source.offered();
-      if (newer(offered, source.installed)) cached = { phase: 'ready', version: offered, previous };
+      if (newer(offered, source.installed)) known = { phase: 'available', version: offered, previous };
       this.current = { phase: 'idle', previous };
       if (!force && checked > 0 && checked <= now && now - checked < sixHours) {
-        if (cached) this.current = cached;
+        if (known) this.current = known;
         return;
       }
       await source.saveCheck(now);
       this.current = { phase: 'checking', previous };
       const version = await source.check();
-      if (!newer(version, source.installed)) {
-        this.current = { phase: 'current', previous };
-      } else {
-        this.current = { phase: 'downloading', version, previous };
-        await source.download(version);
-        this.current = { phase: 'ready', version, previous };
-      }
-    })().catch(() => { this.current = cached ?? { phase: 'error', previous: this.current.previous }; })
+      if (!newer(version, source.installed)) { this.current = { phase: 'current', previous }; return; }
+      this.current = known = { phase: 'available', version, previous };
+      if (!force && await source.firstTime(version)) this.tell(version);
+    })().catch(() => { this.current = known ?? { phase: 'error', previous: this.current.previous }; })
       .finally(() => { this.task = undefined; });
     return this.task;
   }
 
-  async command(action: unknown) {
+  /** Falso = o GameModeHub não está neste PC. */
+  async command(action: unknown): Promise<boolean> {
     const source = this.source;
     if (!source || this.applying) throw new Error('Atualização indisponível.');
     if (action === 'check') {
       // Consulta manual, inclusive com a atualização automática desligada.
-      if (!['checking', 'downloading', 'ready'].includes(this.current.phase)) await this.start(true);
-      return;
+      if (this.current.phase !== 'checking') await this.start(true);
+      return true;
     }
-    const version = action === 'install' && this.current.phase === 'ready' ? this.current.version :
+    const version = action === 'hub' && this.current.phase === 'available' ? this.current.version :
       action === 'rollback' ? this.current.previous : undefined;
     if (!version) throw new Error('Atualização indisponível.');
     this.applying = true;
+    let leaving = false;
     try {
       if (await source.busy()) throw new Error('Feche o jogo antes de atualizar.');
-      await source.apply(version);
-    } catch (error) {
-      this.applying = false;
-      throw error;
-    }
+      if (action === 'hub') leaving = await source.openHub();
+      else { await source.rollback(version); leaving = true; }
+      return leaving;
+    } finally { this.applying = leaving; }
   }
 }

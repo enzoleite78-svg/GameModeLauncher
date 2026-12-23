@@ -8,7 +8,7 @@ Launcher para Windows x64, com interface para controle, teclado e mouse. O modo 
 
 O launcher é instalado pelo [GameModeHub](https://github.com/enzoleite78-svg/GameModeHub/releases/latest). Baixe o `GameModeHub.exe`, abra e clique em **BAIXAR** no cartão do GameModeLauncher.
 
-- O Hub instala na sua conta do Windows, com as opções que você marcar. Depois disso, o próprio launcher baixa novas versões em segundo plano e pede confirmação para aplicar.
+- O Hub instala na sua conta do Windows, com as opções que você marcar. Quando sai uma versão nova, o launcher avisa e abre o Hub, que baixa e instala.
 - Os executáveis desta versão são distribuídos sem assinatura de código. O Windows pode mostrar um aviso do SmartScreen. Confira a origem do arquivo antes de decidir se quer continuar. [Documentação do Windows](https://support.microsoft.com/en-us/windows/security/information-about-the-attachment-manager-in-microsoft-windows)
 
 Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Configurações → Diagnóstico e restauração**, você pode exportar um relatório com logs redigidos ou restaurar os padrões por área com cópia anterior.
