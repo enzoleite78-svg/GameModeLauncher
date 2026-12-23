@@ -11,7 +11,6 @@ const messages: Record<UpdateState['phase'], string> = {
   current: 'O launcher está atualizado.',
   downloading: 'Baixando a nova versão em segundo plano…',
   ready: 'Atualização pronta para instalar.',
-  release: 'Há uma nova versão portátil.',
   error: 'Não foi possível consultar ou baixar a atualização. Tente abrir o launcher mais tarde.',
 };
 
@@ -44,7 +43,6 @@ export function UpdateControls() {
     catch (failure) {
       const text = failure instanceof Error ? failure.message : '';
       setError(text.includes('Feche o jogo antes de atualizar.') ? 'Feche o jogo antes de atualizar.' :
-        action === 'release' ? 'Não foi possível abrir a página da versão.' :
         action === 'check' ? 'Não foi possível procurar atualizações agora.' : 'Não foi possível abrir o instalador.');
     } finally { setBusy(false); }
   }
@@ -59,8 +57,6 @@ export function UpdateControls() {
         onClick={() => { setError(''); setConfirm('rollback'); }}>Voltar para a versão anterior</button>}
       {['idle', 'current', 'error'].includes(state.phase) && <button className="system-row" {...nav('update-check')} disabled={busy}
         onClick={() => void run('check')}>Procurar atualização agora</button>}
-      {state.phase === 'release' && <button className="system-row" {...nav('update-release')} disabled={busy}
-        onClick={() => void run('release')}>Abrir página da versão</button>}
     </div>
     {error && !confirm && <p role="alert">{error}</p>}
     {confirm && <Modal close={close} initial="update-cancel">

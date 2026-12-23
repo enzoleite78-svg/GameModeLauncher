@@ -27,7 +27,7 @@ npm run dev:full   # tela cheia
 npm run build      # dist/
 npx tsc -p .       # typecheck
 npm run capture    # screenshots offscreen em .captures/ (CAPTURE_STEPS=home,library,game,retro,move-down-right; CAPTURE_PORTRAIT=1 = 1080×1920)
-npm run dist       # NSIS por usuário e portátil em release/
+npm run dist       # instalador NSIS por usuário em release/ (LAUNCHER_SAIDA muda a pasta)
 ```
 
 ## Estrutura
@@ -95,7 +95,7 @@ npm run dist       # NSIS por usuário e portátil em release/
 - `src/renderer/screens/RetroPicker.tsx` — tela inicial do Retrô (v1.3). A estante 3D abre pelo botão Museu (passo de teste `museum`).
 - `src/renderer/screens/Settings.tsx`, `components/SettingBlocks.tsx` e `ApiKey.tsx` — Configurações em categorias; `Setup.tsx` ficou só com o onboarding.
 - `details.ts` (`parseSets`) — conjuntos de conquistas da Steam (jogo base e DLCs), consulta pública sem chave.
-- `scripts/distribution.mjs`, `src/main/portableProfile.ts`, `releases.ts`, `updateRuntime.ts` e `build/updates.nsh` — distribuição, perfil `dados`, consulta a GitHub Releases, aplicação explícita e cópia do instalador por versão.
+- `scripts/distribution.mjs`, `src/main/releases.ts`, `updateRuntime.ts` e `build/updates.nsh` — distribuição, consulta a GitHub Releases, aplicação explícita e cópia do instalador por versão. Decisão do dono (v1.8): só se instala pelo GameModeHub, sem portátil. O instalador, o `.blockmap` e o `latest.yml` vão para a release do depósito `GameModeLauncher-Arquivos`, de onde o Hub e o botão Atualizar baixam; a página `GameModeLauncher` mostra só o Hub.
 - `src/main/safeBoot.ts`, `native/startupButtons.ts`, `diagnosticLog.ts`, `maintenance.ts` e `src/renderer/screens/Maintenance.tsx` — modo seguro, logs rotativos redigidos, diagnóstico local e cópias das preferências por área antes de restaurar padrões.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 

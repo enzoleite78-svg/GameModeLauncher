@@ -15,8 +15,7 @@ function load(entry) {
   new Function('module', 'require', source)(mod, name => name === 'electron' ? {} : require(name));
   return mod.exports;
 }
-const { configurePortableProfile } = load('portableProfile');
-const { InstallerCache, githubRepository } = load('updateRuntime');
+const { InstallerCache } = load('updateRuntime');
 const { Releases, newer } = load('releases');
 
 async function temporary(t) {
@@ -25,37 +24,19 @@ async function temporary(t) {
   return dir;
 }
 
-test('O perfil portátil usa o diretório do exe externo antes do ready', async t => {
-  const dir = await temporary(t);
-  const env = { PORTABLE_EXECUTABLE_DIR: dir, PORTABLE_EXECUTABLE_FILE: path.join(dir, 'Launcher.exe') };
-  const changes = [];
-  const app = { isPackaged: true, setPath: (...args) => changes.push(args) };
-  assert.equal(configurePortableProfile(app, true, env, 'win32'), false);
-  assert.equal(configurePortableProfile(app, false, {...env, PORTABLE_EXECUTABLE_FILE: path.join(dir, 'outro', 'launcher.exe')}, 'win32'), false);
-  assert.equal(configurePortableProfile({...app, isPackaged: false}, false, env, 'win32'), false);
-  assert.equal(configurePortableProfile(app, false, env, 'win32'), true);
-  assert.deepEqual(changes, [['userData', path.join(dir, 'dados')], ['sessionData', path.join(dir, 'dados')]]);
-  assert.equal((await fs.stat(path.join(dir, 'dados'))).isDirectory(), true);
-});
-
-test('Só aceita releases estáveis e repositório HTTPS no GitHub', () => {
+test('Só aceita releases estáveis', () => {
   assert.equal(newer('1.10.0', '1.2.0'), true);
   for (const version of ['1.2.0', '1.0.9', '2.0.0-rc.1', '2.0.0/../../../tmp']) assert.equal(newer(version, '1.2.0'), false);
-  assert.equal(githubRepository('git+https://github.com/dono/repositorio.git'), 'dono/repositorio');
-  assert.equal(githubRepository({url: 'https://github.com/dono/repositorio/'}), 'dono/repositorio');
-  for (const url of ['https://github.com.evil.com/dono/repo', 'https://github.com/dono/..',
-    'https://github.com/dono/repo?token=1', 'https://github.com/dono/repo/releases']) assert.equal(githubRepository(url), undefined);
 });
 
 function fixture(patch = {}) {
   let checked = 0;
   const calls = [];
-  const source = { portable: false, installed: '1.2.0', lastCheck: async () => checked,
+  const source = { installed: '1.2.0', lastCheck: async () => checked,
     saveCheck: async time => { checked = time; calls.push('save'); }, offered: async () => '1.10.0',
     check: async () => { calls.push('check'); return '1.10.0'; },
     download: async version => { calls.push(`download:${version}`); }, previous: async () => '1.1.0',
-    busy: async () => false, apply: async version => { calls.push(`apply:${version}`); },
-    viewRelease: async version => { calls.push(`release:${version}`); }, ...patch };
+    busy: async () => false, apply: async version => { calls.push(`apply:${version}`); }, ...patch };
   return {source, calls};
 }
 
@@ -103,17 +84,6 @@ test('Instalar e reverter exigem ação válida e nenhum jogo em execução', as
   assert.deepEqual(calls.filter(value => value.startsWith('apply:')), ['apply:1.1.0']);
 });
 
-test('Portátil só oferece a página da release e nunca baixa nem aplica instalação', async () => {
-  const {source, calls} = fixture({portable: true});
-  const releases = new Releases(source, () => 100000000);
-  await releases.start();
-  assert.deepEqual(releases.state(), {phase: 'release', version: '1.10.0'});
-  await assert.rejects(releases.command('install'), /indisponível/);
-  await assert.rejects(releases.command('rollback'), /indisponível/);
-  await releases.command('release');
-  assert.deepEqual(calls, ['save', 'check', 'release:1.10.0']);
-});
-
 test('Cache escolhe a versão anterior e recusa arquivo danificado ou ligado fora dele', async t => {
   const dir = await temporary(t);
   const cache = new InstallerCache(path.join(dir, 'updates'));
@@ -136,22 +106,25 @@ test('Cache escolhe a versão anterior e recusa arquivo danificado ou ligado for
   await assert.rejects(new InstallerCache(junction).available('1.2.0'), /inválida/);
 });
 
-test('O executável portátil empacotado grava catalog.json ao lado do exe',
+test('O instalador aponta para o depósito dos arquivos e o app empacotado abre e grava o catálogo',
   {skip: process.platform !== 'win32' || process.env.TEST_DISTRIBUTION !== '1', timeout: 180000}, async t => {
     const dir = await temporary(t);
     const pkg = require('../package.json');
     const base = `${pkg.build.productName}-${pkg.version}`;
-    const exe = path.join(dir, `${base}-Portatil.exe`);
+    const out = process.env.LAUNCHER_SAIDA || 'release', exe = path.join(out, 'win-unpacked', `${pkg.build.productName}.exe`);
+    // Só o instalador é publicado, e a atualização vem do mesmo depósito que o GameModeHub usa.
+    assert.deepEqual((await fs.readdir(out)).filter(f => f.endsWith('.exe') && f.includes(pkg.version)), [`${base}-Instalador.exe`]);
+    assert.match(await fs.readFile(path.join(out, 'win-unpacked', 'resources', 'app-update.yml'), 'utf8'), /^repo: GameModeLauncher-Arquivos$/m);
     const installer = `${base}-Instalador.exe`;
-    const metadata = await fs.readFile(path.join('release', 'latest.yml'), 'utf8');
+    const metadata = await fs.readFile(path.join(out, 'latest.yml'), 'utf8');
     // A versão do manifesto e a do app precisam coincidir, inclusive após trocar de versão.
     assert.ok(metadata.split(/\r?\n/).includes(`version: ${pkg.version}`));
     assert.ok(metadata.split(/\r?\n/).includes(`path: ${installer}`));
     assert.ok(metadata.split(/\r?\n/).includes(`  - url: ${installer}`));
-    const installerBytes = await fs.readFile(path.join('release', installer));
+    const installerBytes = await fs.readFile(path.join(out, installer));
     assert.ok(metadata.includes(`sha512: ${createHash('sha512').update(installerBytes).digest('base64')}`));
-    await fs.access(path.join('release', `${installer}.blockmap`));
-    const resources = path.join('release', 'win-unpacked', 'resources');
+    await fs.access(path.join(out, `${installer}.blockmap`));
+    const resources = path.join(out, 'win-unpacked', 'resources');
     const asar = path.join(resources, 'app.asar');
     const {listPackage, extractFile} = await import('@electron/asar');
     const packaged = JSON.parse(extractFile(asar, 'package.json'));
@@ -167,10 +140,9 @@ test('O executável portátil empacotado grava catalog.json ao lado do exe',
       assert.deepEqual(await fs.readFile(path.join(resources, file)), await fs.readFile(file));
     }
     assert.match(await fs.readFile(path.join(resources, 'README.md'), 'utf8'), /\bBoxShelf\b/i);
-    await fs.copyFile(path.join('release', path.basename(exe)), exe);
-    // Usa o stub NSIS real numa pasta nova, sem abrir janela nem ler o perfil do usuário.
-    await promisify(execFile)(exe, ['--portable-smoke'], {windowsHide: true, timeout: 150000});
-    const catalog = JSON.parse(await fs.readFile(path.join(dir, 'dados', 'catalog.json'), 'utf8'));
+    // Numa pasta nova, sem abrir janela nem ler o perfil do usuário.
+    await promisify(execFile)(exe, ['--smoke', '--user-data-dir=' + dir], {windowsHide: true, timeout: 150000});
+    const catalog = JSON.parse(await fs.readFile(path.join(dir, 'catalog.json'), 'utf8'));
     assert.equal(catalog.version, 1);
   });
 

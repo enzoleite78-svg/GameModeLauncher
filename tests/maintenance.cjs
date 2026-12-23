@@ -30,7 +30,7 @@ test('Modo seguro explícito e captura não consultam o leiaute físico', () => 
   assert.equal(chooseSafeMode(['--safe'], held), true);
   assert.equal(chooseSafeMode(['--capture=.captures'], held), false);
   assert.equal(chooseSafeMode(['--capture=.captures', '--safe'], held), true);
-  assert.equal(chooseSafeMode(['--portable-smoke'], held), false);
+  assert.equal(chooseSafeMode(['--smoke'], held), false);
   assert.equal(attempts, 0);
   assert.equal(chooseSafeMode([], held), true);
   assert.equal(chooseSafeMode([], () => false), false);

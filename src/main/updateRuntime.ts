@@ -3,16 +3,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import path from 'node:path';
-import { app, shell } from 'electron';
+import { app } from 'electron';
 import { newer, stableVersion, type UpdateSource } from './releases';
 
-// O renderer não fornece repositório, URL, versão ou caminho de executável.
-export function githubRepository(value: unknown) {
-  const url = typeof value === 'string' ? value : (value as { url?: unknown } | null)?.url;
-  const match = typeof url === 'string' && /^(?:git\+)?https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(url);
-  return match && !/^\.{1,2}$/.test(match[2]) ? `${match[1]}/${match[2]}` : undefined;
-}
-
+// O renderer não fornece URL, versão ou caminho de executável.
 async function regular(file: string) {
   const stat = await fs.lstat(file).catch(() => undefined);
   return !!stat?.isFile() && !stat.isSymbolicLink() && stat.nlink === 1;
@@ -71,25 +65,23 @@ export class InstallerCache {
   }
 }
 
-export async function createUpdateSource(portable: boolean, busy: () => Promise<boolean>): Promise<UpdateSource | undefined> {
+export async function createUpdateSource(busy: () => Promise<boolean>): Promise<UpdateSource | undefined> {
   if (!app.isPackaged || process.platform !== 'win32') return;
   const pkg = JSON.parse(await fs.readFile(path.join(app.getAppPath(), 'package.json'), 'utf8'));
-  const repository = githubRepository(pkg.repository);
   const product = pkg.productName;
   const installed = app.getVersion();
-  if (!repository || typeof product !== 'string' || !/^[A-Za-z0-9]+$/.test(product) || !stableVersion(installed)) return;
+  if (typeof product !== 'string' || !/^[A-Za-z0-9]+$/.test(product) || !stableVersion(installed)) return;
   const cache = new InstallerCache(path.join(app.getPath('userData'), 'updates'));
   const meta = path.join(cache.folder, 'status.json');
-  const { autoUpdater } = portable ? { autoUpdater: undefined } : await import('electron-updater');
-  if (autoUpdater) {
-    // O instalador só é iniciado pelo comando explícito, inclusive ao sair do app.
-    autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = false;
-    autoUpdater.allowDowngrade = false;
-    autoUpdater.allowPrerelease = false;
-    autoUpdater.logger = null;
-    autoUpdater.on('error', () => { /* A rejeição é tratada pelo serviço de releases. */ });
-  }
+  // O depósito dos arquivos vem do app-update.yml, gerado por scripts/distribution.mjs.
+  const { autoUpdater } = await import('electron-updater');
+  // O instalador só é iniciado pelo comando explícito, inclusive ao sair do app.
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.allowDowngrade = false;
+  autoUpdater.allowPrerelease = false;
+  autoUpdater.logger = null;
+  autoUpdater.on('error', () => { /* A rejeição é tratada pelo serviço de releases. */ });
   async function readStatus() {
     await cache.prepare();
     if (!await regular(meta) || (await fs.stat(meta)).size > 4096) return {};
@@ -111,36 +103,23 @@ export async function createUpdateSource(portable: boolean, busy: () => Promise<
   }
   let hash: string | undefined;
   return {
-    portable, installed, busy,
+    installed, busy,
     lastCheck: async () => (await readStatus()).checked ?? 0,
     saveCheck: checked => writeStatus({ checked }),
     offered: async () => {
       const version = (await readStatus()).tag?.replace(/^v/, '');
-      if (newer(version, installed) && (portable || await cache.available(version))) return version;
+      if (newer(version, installed) && await cache.available(version)) return version;
     },
     check: async () => {
-      if (autoUpdater) {
-        const result = await autoUpdater.checkForUpdates();
-        const update = result?.updateInfo;
-        const file = update?.files.find(item => item.url.split('/').at(-1) === `${product}-${update.version}-Instalador.exe`);
-        hash = file?.sha512;
-        if (newer(update?.version, installed) && !hash) throw new Error('Release sem instalador compatível.');
-        return update?.version;
-      }
-      const result = await fetch(`https://api.github.com/repos/${repository}/releases/latest`, {
-        redirect: 'error', signal: AbortSignal.timeout(12000), headers: { Accept: 'application/vnd.github+json' },
-      });
-      if (!result.ok) throw new Error('Não foi possível consultar a release.');
-      const tag: unknown = (await result.json()).tag_name;
-      const version = typeof tag === 'string' ? tag.replace(/^v/, '') : undefined;
-      if (typeof tag === 'string' && newer(version, installed)) {
-        await writeStatus({ tag });
-        return version;
-      }
-      await writeStatus({ tag: '' });
+      const result = await autoUpdater.checkForUpdates();
+      const update = result?.updateInfo;
+      const file = update?.files.find(item => item.url.split('/').at(-1) === `${product}-${update.version}-Instalador.exe`);
+      hash = file?.sha512;
+      if (newer(update?.version, installed) && !hash) throw new Error('Release sem instalador compatível.');
+      return update?.version;
     },
     download: async version => {
-      if (!autoUpdater || !hash) throw new Error('Instalador indisponível.');
+      if (!hash) throw new Error('Instalador indisponível.');
       // O updater já confere o SHA-512 publicado. Conferimos novamente ao guardar a cópia persistente.
       const saved = await cache.available(version);
       if (!saved || await digest(saved) !== Buffer.from(hash, 'base64').toString('hex')) {
@@ -161,11 +140,6 @@ export async function createUpdateSource(portable: boolean, busy: () => Promise<
         child.once('spawn', () => { child.unref(); resolve(); });
       });
       app.quit();
-    },
-    viewRelease: async version => {
-      const tag = (await readStatus()).tag;
-      if (tag?.replace(/^v/, '') !== version) throw new Error('Release indisponível.');
-      await shell.openExternal(`https://github.com/${repository}/releases/tag/${tag}`);
     },
   };
 }

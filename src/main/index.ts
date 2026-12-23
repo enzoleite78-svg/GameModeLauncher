@@ -104,7 +104,6 @@ import { signalEvent } from './native/signal';
 import { SteamCloud } from './steamCloud';
 import type { Emulator, RetroGame } from '../shared/retro';
 import { protect, unprotect } from './steamKey';
-import { configurePortableProfile } from './portableProfile';
 import { Profiles } from './profiles';
 import { MAIN_PROFILE, type ProfileInput, type ProfilesState } from '../shared/profiles';
 import { Music } from './music';
@@ -122,9 +121,8 @@ const args = process.argv.slice(1);
 const consoleStartup = args.includes('--console');
 const windowed = args.includes('--windowed');
 const captureDir = args.find((a) => a.startsWith('--capture='))?.slice('--capture='.length);
-const portableMode = configurePortableProfile(app, !!captureDir);
-// O teste do artefato usa um perfil descartável e abre sem janela, como a captura.
-const portableSmoke = portableMode && args.includes('--portable-smoke');
+// O teste do instalador abre o app empacotado com um perfil descartável (--user-data-dir) e sem janela.
+const smoke = app.isPackaged && args.includes('--smoke');
 const pcFixture = captureDir ? capturePcCount(process.env.CAPTURE_PC_COUNT) : undefined;
 const retroFixture = !!pcFixture && process.env.CAPTURE_RETRO_COUNT === '5000';
 const benchmark = !!pcFixture && process.env.CAPTURE_BENCHMARK === '1';
@@ -136,7 +134,7 @@ if (captureDir && (simulated || process.env.CAPTURE_REAL !== '1')) {
 }
 // v1.3: perfis de pessoas. A pasta de dados do perfil é definida antes de qualquer leitura e da instância única.
 const profiles = new Profiles(app.getPath('userData'));
-if (!captureDir && !portableSmoke && profiles.activeId !== MAIN_PROFILE) {
+if (!captureDir && !smoke && profiles.activeId !== MAIN_PROFILE) {
   app.setPath('userData', profiles.dir());
   app.setPath('sessionData', profiles.dir());
 }
@@ -181,9 +179,8 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
   });
 }
 
-// No portátil, process.execPath é a cópia temporária que some ao fechar. Reabrir sempre pelo .exe do usuário.
 function relaunch() {
-  app.relaunch(portableMode ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE } : undefined);
+  app.relaunch();
   setImmediate(() => app.quit());
 }
 
@@ -974,7 +971,7 @@ async function start() {
   await catalog.load();
   // GameModeHub (v1.1): escolhas da instalação ou de "Mudar as escolhas", aplicadas uma vez ao perfil principal.
   let hubStartup: boolean | undefined;
-  if (!captureDir && !portableSmoke && profiles.activeId === MAIN_PROFILE && !catalog.snapshot().readOnly) {
+  if (!captureDir && !smoke && profiles.activeId === MAIN_PROFILE && !catalog.snapshot().readOnly) {
     try {
       const hub = await consumeHubSetup(profiles.base);
       if (hub) {
@@ -986,7 +983,7 @@ async function start() {
       }
     } catch { void logs.write('Escolhas do GameModeHub ignoradas.'); }
   }
-  if (portableSmoke) {
+  if (smoke) {
     if (await fs.lstat(path.join(app.getPath('userData'), 'catalog.json')).catch(() => undefined)) { app.exit(1); return; }
     await catalog.saveSettings({});
     app.quit();
@@ -2038,7 +2035,7 @@ async function start() {
   const updateFixture = !!captureDir && process.env.CAPTURE_STEPS?.includes('updates-');
   handle('updates:state', () => updateFixture ? { phase: 'ready', version: '1.0.1', previous: '0.9.9' } : releases.state());
   handle('updates:command', (_, action) => releases.command(action));
-  if (!captureDir) void createUpdateSource(portableMode, async () => {
+  if (!captureDir) void createUpdateSource(async () => {
     await catalog.flush();
     if (session || externalPending || externalRunning || runningRetro?.busy || saves.writing || backup.writing || movingSaves()) return true;
     if (await getRunningAppId()) return true;

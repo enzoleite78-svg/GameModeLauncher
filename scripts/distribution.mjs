@@ -9,17 +9,18 @@ if (!embedded && !process.argv.includes('--sem-chave')) throw new Error('Este bu
 // funciona antes de existir uma página de releases.
 const repository = typeof pkg.repository === 'string' ? pkg.repository : pkg.repository?.url ?? '';
 const match = /^(?:git\+)?https:\/\/github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/.exec(repository);
-const publish = match ? { provider: 'github', owner: match[1], repo: match[2], releaseType: 'release' } : null;
+// Só o GameModeHub e o botão Atualizar baixam o instalador. Ele fica num depósito à parte, e a página do launcher mostra só o Hub.
+const publish = match ? { provider: 'github', owner: match[1], repo: match[2] + '-Arquivos', releaseType: 'release' } : null;
 
 await build({
-  targets: Platform.WINDOWS.createTarget(['nsis', 'portable']),
+  targets: Platform.WINDOWS.createTarget(['nsis']),
   publish: 'never',
   config: {
     appId: 'com.gamemodelauncher.launcher',
     productName: pkg.build.productName,
     // O nome de distribuição fica no pacote. O perfil do Electron em dev mantém o nome original.
     extraMetadata: { productName: pkg.build.productName },
-    directories: { output: 'release' },
+    directories: { output: process.env.LAUNCHER_SAIDA || 'release' },
     files: ['dist/**/*', '!**/*.glb', '!**/retro3d/**', '!**/*.map'],
     extraResources: ['LICENSE', 'README.md'],
     asarUnpack: ['**/node_modules/koffi/**', '**/*.node'],
@@ -38,10 +39,6 @@ await build({
       packElevateHelper: false,
       include: 'build/updates.nsh',
       artifactName: '${productName}-${version}-Instalador.${ext}',
-    },
-    portable: {
-      requestExecutionLevel: 'user',
-      artifactName: '${productName}-${version}-Portatil.${ext}',
     },
   },
 });

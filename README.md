@@ -6,10 +6,9 @@ Launcher para Windows x64, com interface para controle, teclado e mouse. O modo 
 
 ## Instalação no Windows
 
-Quando a versão estiver publicada, os arquivos estarão em [GitHub Releases](https://github.com/enzoleite78-svg/GameModeLauncher/releases).
+O launcher é instalado pelo [GameModeHub](https://github.com/enzoleite78-svg/GameModeHub/releases/latest). Baixe o `GameModeHub.exe`, abra e clique em **BAIXAR** no cartão do GameModeLauncher.
 
-- Abra o **Instalador** para instalar na sua conta do Windows. A edição instalada baixa novas versões em segundo plano e pede confirmação para aplicar.
-- Abra o **Portátil** em uma pasta gravável. Mantenha `dados` junto do executável quando mover a edição portátil. Essa edição oferece o link da nova versão para baixar manualmente.
+- O Hub instala na sua conta do Windows, com as opções que você marcar. Depois disso, o próprio launcher baixa novas versões em segundo plano e pede confirmação para aplicar.
 - Os executáveis desta versão são distribuídos sem assinatura de código. O Windows pode mostrar um aviso do SmartScreen. Confira a origem do arquivo antes de decidir se quer continuar. [Documentação do Windows](https://support.microsoft.com/en-us/windows/security/information-about-the-attachment-manager-in-microsoft-windows)
 
 Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Configurações → Diagnóstico e restauração**, você pode exportar um relatório com logs redigidos ou restaurar os padrões por área com cópia anterior.
@@ -146,7 +145,7 @@ node --test tests/performance.cjs
 
 ## English summary
 
-GameModeLauncher is a controller-friendly Windows launcher for Steam, optional local Epic and GOG libraries, and retro games with your own emulators. It offers an installer, a portable edition, safe mode and local diagnostic export. ROMs, BIOS files and emulators are supplied by the user.
+GameModeLauncher is a controller-friendly Windows launcher for Steam, optional local Epic and GOG libraries, and retro games with your own emulators. It is installed through GameModeHub and offers safe mode and local diagnostic export. ROMs, BIOS files and emulators are supplied by the user.
 
 ## Créditos e licença
 

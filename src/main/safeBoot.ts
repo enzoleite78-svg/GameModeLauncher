@@ -4,7 +4,7 @@ import { disableNative } from './native/dll';
 
 export function chooseSafeMode(args: readonly string[], probe: () => boolean) {
   if (args.includes('--safe')) return true;
-  if (args.includes('--portable-smoke') || args.some(arg => arg.startsWith('--capture='))) return false;
+  if (args.includes('--smoke') || args.some(arg => arg.startsWith('--capture='))) return false;
   return probe();
 }
 
