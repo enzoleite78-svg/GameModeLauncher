@@ -136,7 +136,11 @@ npm run dist       # instalador NSIS por usuário em release/ (LAUNCHER_SAIDA mu
 - Fechar o jogo pelo menu Home (v1.8): vale o jogo ter saído, não a resposta de cada processo; aí `leave()` fecha o menu e volta ao launcher.
 - `components/BoxStudio.tsx` — "Montar a caixa": frente, verso, lombada, mídia, livrinho, logo e fundo de um jogo retrô.
 
-## Estado atual (v1.7 — publicada, validação física pendente)
+## Estado atual (v1.8 — publicada, validação física pendente)
+
+Primeira versão distribuída só pelo GameModeHub. Duas telas, Menu HOME por console, botões extras, HDR por jogo, Wii U em pasta, robôs de fundos e de saves e teste de integridade da nuvem. Os testes físicos pendentes estão listados na parte da v1.8 acima.
+
+## Estado anterior (v1.7 — publicada, validação física pendente)
 
 Nuvem de saves e dados do launcher no Google Drive e situação da Steam Cloud em cada jogo. Testada com um Drive simulado e, nos dois sentidos, com o motor original do GameModeSync. Login no Google e dados do launcher conferidos no Drive real. Falta testar de verdade: a pasta antiga mudar para `GameModeHub/Saves`, saves pelo Drive real, partida real e ida e volta com o Steam Deck.
 

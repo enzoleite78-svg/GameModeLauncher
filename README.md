@@ -72,6 +72,21 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.8.0
+
+- Instalação e atualização agora são feitas pelo GameModeHub.
+- Wii U, 3DS e DS com uma ou duas telas: o launcher pergunta antes de abrir o jogo e pode acender a segunda tela só durante a partida. Também funciona com tela virtual e Moonlight.
+- Menu HOME nos jogos do Retrô, com o visual de cada console, e botões extras do controle (GameSir G7 Pro e 8BitDo Ultimate 2).
+- HDR automático por jogo, e troca da saída de som no acesso rápido.
+- Wii U lê jogos em pasta. Atualizações e DLCs que faltam aparecem na capa e podem ser instaladas no Cemu.
+- Saves na nuvem na página de cada console. O launcher procura as pastas, e a que faltar pode ser escolhida à mão.
+- "Testar integridade na nuvem" confere os saves de um jogo sem mudar nada.
+- Fundos melhores para os jogos de PC, busca de capas por nomes parecidos e informações dos jogos do Retrô preenchidas sozinhas.
+- Caixas do Retrô em três tamanhos.
+- Fechar um jogo pelo menu do botão Home fecha o menu junto e também funciona com jogos da Epic, da GOG e adicionados à mão.
+- Corrigido: o HDR aparecia ligado em telas que só usam o ajuste automático de cor do Windows 11.
+- Corrigido: alguns jogos com Steam Cloud apareciam sem nuvem.
+
 ### 1.7.0
 
 - Nuvem de saves: guarde os saves de jogos de PC e emuladores no seu Google Drive. O launcher traz o save mais novo antes de abrir o jogo, envia ao fechar e pergunta quando dois aparelhos jogaram ao mesmo tempo.
