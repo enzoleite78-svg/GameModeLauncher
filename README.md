@@ -72,6 +72,13 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.8.1
+
+- A pasta da nuvem de cada save aparece pelo nome, e dá para trocar por outra ou criar uma nova. Nas pastas do GameModeSync, a troca direta precisa da versão 0.16.2 dele.
+- Jogos da família Steam aparecem na Biblioteca, com um filtro para mostrar, ver só os dela ou esconder.
+- As conquistas do perfil trazem todos os jogos da sua conta do RetroAchievements, e não só os abertos pelo launcher.
+- O aviso de save state explica que os saves normais, feitos dentro do jogo, ficam em outra pasta.
+
 ### 1.8.0
 
 - Instalação e atualização agora são feitas pelo GameModeHub.
