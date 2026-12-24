@@ -17,6 +17,7 @@ import { watch, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { realEntry } from './realPath';
+import { readTitle, uniqueBases, type WiiTitle } from './wiiu';
 import type { CatalogStore } from './catalog';
 import { LIMITS, parseTitle, systemById, type RetroGame, type SystemConfig } from '../shared/retro';
 
@@ -29,6 +30,8 @@ export interface ScanOptions {
   maxFiles?: number;
   /** Enriquecer a lista confirmada na mesma fila das leituras. */
   afterScan?: (games: RetroGame[], config: SystemConfig) => Promise<void>;
+  /** Jogos, atualizações e DLCs do Wii U em pasta, a cada leitura desse console. */
+  wiiu?: (titles: WiiTitle[]) => void;
   /** Contador de leituras de texto (.cue/.m3u/.gdi), usado pelos testes da leitura incremental. */
   reads?: { count: number };
 }
@@ -50,7 +53,7 @@ export function gameIdFor(system: string, root: string, file: string) {
  * Lista uma pasta. Retorna jogos possíveis (extensões do console) e imagens (para capas).
  * `null` = pasta inacessível agora (disco desconectado, sem permissão).
  */
-export async function listDir(dir: string, recursive: boolean, exts: Set<string>, max = 20000) {
+export async function listDir(dir: string, recursive: boolean, exts: Set<string>, max = 20000, titles?: WiiTitle[]) {
   const files: FileInfo[] = [];
   const images = new Map<string, string>(); // "<pasta>|<nome sem extensão>" minúsculo → caminho
   let count = 0, truncated = false;
@@ -65,6 +68,9 @@ export async function listDir(dir: string, recursive: boolean, exts: Set<string>
         const full = path.join(d, e.name);
         const type = await realEntry(d, e);
         if (type.isDirectory()) {
+          // Uma pasta de jogo do Wii U é um item só: nada dentro dela é lido como jogo.
+          const title = titles && await readTitle(full).catch(() => null);
+          if (title) { titles!.push(title); continue; }
           // `covers/` é lida mesmo sem subpastas: é onde ficam as capas.
           if ((recursive && depth < 12) || e.name.toLowerCase() === 'covers') await walk(full, depth + 1);
           continue;
@@ -83,6 +89,8 @@ export async function listDir(dir: string, recursive: boolean, exts: Set<string>
     } finally { await handle.close().catch(() => {}); }
     return true;
   };
+  const own = titles && await readTitle(dir).catch(() => null);
+  if (own) { titles!.push(own); return { files, images, truncated }; }
   const ok = await walk(dir, 0);
   return ok ? { files, images, truncated } : null;
 }
@@ -168,6 +176,15 @@ export async function groupGames(root: string, files: FileInfo[], images: Map<st
   });
 }
 
+function wiiCandidate(t: WiiTitle, root: string, images: Map<string, string>, file: FileInfo): Candidate {
+  const folder = path.basename(t.dir), named = parseTitle(folder + '.wiiu'), generic = /^[0-9a-f]{8,16}$/i.test(named.title) || /^(?:game|jogo|usa|eur|jpn|base)$/i.test(named.title);
+  const title = generic && t.name || named.title;
+  // Os códigos do nome da pasta ([AXYE01], [00050000101ABC00]) não dizem nada a quem joga.
+  const tags = [...new Set([...t.region ? [t.region] : [], ...named.tags.filter(x => !/^[A-Z]{4}(?:[A-Z0-9]{2})?$/.test(x) && !/^(?:[0-9A-F]{16}|unpacked|v\d+|[\d.,]+ [MG]B)$/i.test(x))])];
+  const cover = images.get((path.dirname(t.dir) + '|' + folder).toLowerCase()) ?? images.get((path.dirname(t.dir) + '|' + title).toLowerCase()) ?? null;
+  return { path: file.path, files: [file], title, tags, cover, root };
+}
+
 /**
  * Lê um console inteiro e devolve a lista nova de jogos DESTE console (já mesclada com `previous`).
  * `previous` = jogos do catálogo deste console. Ver o cabeçalho para as regras de mescla.
@@ -187,11 +204,22 @@ export async function scanSystem(system: string, cfg: SystemConfig, previous: Re
   const exts = new Set(sys.exts);
   const truncated: string[] = [], unreachable: string[] = [];
   const found: Candidate[] = [];
+  const titles = system === 'wiiu' ? [] as WiiTitle[] : undefined, folders: { title: WiiTitle; root: string; images: Map<string, string> }[] = [];
   for (const dir of cfg.dirs) {
-    const listed = await listDir(dir, cfg.recursive, exts, opts.maxFiles);
+    const before = titles?.length ?? 0;
+    const listed = await listDir(dir, cfg.recursive, exts, opts.maxFiles, titles);
     if (!listed) { unreachable.push(dir); continue; }
     if (listed.truncated) truncated.push(dir);
     found.push(...await groupGames(dir, listed.files, listed.images, cache, opts.reads));
+    for (const title of titles?.slice(before) ?? []) folders.push({ title, root: dir, images: listed.images });
+  }
+  if (titles) {
+    for (const title of uniqueBases(titles)) {
+      const { root, images } = folders.find(f => f.title === title)!;
+      const st = await fs.stat(title.main).catch(() => null);
+      if (st) found.push(wiiCandidate(title, root, images, { path: title.main, size: st.size, mtime: Math.floor(st.mtimeMs) }));
+    }
+    opts.wiiu?.(titles);
   }
 
   const prevById = new Map(previous.map(g => [g.id, g]));

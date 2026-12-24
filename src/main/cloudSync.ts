@@ -235,6 +235,35 @@ export class CloudSync {
 
   /** Só olha: não envia nem baixa. */
   /** Confere uma pasta que é de outro programa. Só leitura, dos dois lados. */
+  /** Baixa a versão atual para uma pasta temporária e confere cada arquivo pelo SHA-256. Não toca nos saves nem na nuvem. */
+  async verify(id: string, signal?: AbortSignal): Promise<{ files: number; bytes: number; when: number; device: string } | null> {
+    const version = (await this.record(id, signal))?.game.atual;
+    if (!version) return null;
+    const store = this.cloud(), groups = new Map<string, CloudFile[]>();
+    for (const f of version.arquivos) {
+      const from = f.pacote ?? version.zip;
+      if (!from || !packageName.test(from)) throw new Error('A versão da nuvem não diz onde estão os arquivos.');
+      groups.set(from, [...groups.get(from) ?? [], f]);
+    }
+    await this.temp(async dir => {
+      let n = 0;
+      for (const [name, files] of groups) {
+        const zip = path.join(dir, `p${n++}.zip`);
+        if (!await store.download(`jogos/${id}/${name}`, zip, signal)) throw new Error('Falta um pacote deste save na nuvem.');
+        const index = await readZip(zip);
+        for (const f of files) {
+          signal?.throwIfAborted();
+          const entry = index.get(f.entrada ?? f.caminho);
+          if (!entry) throw new Error(`Falta um arquivo na nuvem: ${f.caminho}`);
+          const target = path.join(dir, 'conferir');
+          await extract(zip, entry, target, { sha256: f.sha256, size: f.tamanho });
+          await fs.unlink(target).catch(() => {});
+        }
+        await fs.unlink(zip).catch(() => {});
+      }
+    });
+    return { files: version.arquivos.length, bytes: version.bytes, when: Date.parse(version.quandoUtc) || 0, device: String(version.nomeAparelho).slice(0, 60) };
+  }
   async compare(id: string, folder: string, base: Link['base'], signal?: AbortSignal): Promise<Result & { name?: string }> {
     const raw = await this.record(id, signal);
     if (!raw) return { status: 'gone', detail: 'Este jogo não está mais na nuvem.' };

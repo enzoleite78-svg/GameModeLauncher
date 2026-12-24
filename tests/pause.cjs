@@ -153,7 +153,7 @@ test('Steam revalida criação, ignora novos processos e não usa /T nem /F', as
 function menu(game) {
   const calls = [];
   const { Overlay } = load('overlay', { electron: {}, './native/windows': {
-    closeRetro: async (...args) => { calls.push(args); return true; },
+    closeRetro: async (...args) => { calls.push(args); return true; }, alive: () => game.open !== false, hasWindow: () => true, closeTargets: async (...args) => { calls.push(args); return true; },
     steamTargets: async () => [{ file: 'Aurora.exe', pid: 15 }],
     closeSteam: async (...args) => { calls.push(args); return true; },
     shutdown: async () => { calls.push('shutdown'); return true; },
@@ -162,7 +162,7 @@ function menu(game) {
   const overlay = new Overlay({ isDestroyed: () => true }, '', () => game);
   overlay.window = { destroy() {} };
   overlay.game = { ...game };
-  return { calls, invoke: overlay.command.bind(overlay) };
+  return { calls, overlay, invoke: overlay.command.bind(overlay) };
 }
 test('energia exige token válido e descartável, inclusive depois de cancelar', async () => {
   for (const action of ['suspend', 'shutdown']) {
@@ -184,6 +184,18 @@ test('Steam mostra nomes, sem PID, e não encerra uma sessão substituta', async
   game.start++;
   await invoke('confirm', prompt.token);
   assert.deepEqual(calls, []);
+});
+test('fechar o jogo de PC fecha o menu junto, mesmo quando um processo recusa o pedido', async () => {
+  const game = { start: 1, target: 1, dir: 'pasta' }, { overlay, invoke } = menu(game);
+  const { prompt } = await invoke('close');
+  setTimeout(() => { game.open = false; }, 150);
+  assert.deepEqual(await invoke('confirm', prompt.token), {}); assert.equal(overlay.window, undefined); assert.equal(overlay.game, undefined);
+});
+test('Epic, GOG e jogo adicionado à mão também fecham pelo menu', async () => {
+  const game = { start: 1, target: 'epic:x' }, { calls, overlay, invoke } = menu(game);
+  overlay.targets = async () => [{ file: 'Aurora.exe', pid: 15 }];
+  const { prompt } = await invoke('close'); game.open = false;
+  assert.deepEqual(await invoke('confirm', prompt.token), {}); assert.equal(calls.length, 1); assert.equal(overlay.window, undefined);
 });
 test('Retrô exige outra confirmação antes de forçar a mesma árvore', async () => {
   const { calls, invoke } = menu({ start: 1, pid: 22, target: { retro: 'Teste' } });

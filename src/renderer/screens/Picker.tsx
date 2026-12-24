@@ -4,6 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { flushSync } from 'react-dom';
 import { nav } from '../components/Modal';
 import { CardCloud, CloudChip } from '../components/CloudSaves';
+import { InstallCover } from '../components/WiiU';
+import type { WiiUGame } from '../../shared/wiiu';
 import { Glyph } from '../components/ui';
 import { onAction } from '../lib/input';
 import { enterScreen, focusByKey, registerGridMove } from '../lib/nav';
@@ -21,6 +23,8 @@ export interface PickerView {
   hero?: string; logo?: string; facts: string[]; desc?: string; favorite?: boolean; missing?: string; badge?: string;
   /** Id do jogo na nuvem, para o selo. */
   cloud?: string;
+  /** Wii U: falta instalar uma atualização ou DLC. */
+  install?: WiiUGame;
 }
 // A escolha sobrevive à troca de tela, separada por modo.
 const memories = new Map<string, { filter: string; game: string; grid: boolean }>();
@@ -43,7 +47,7 @@ function Case({ view }: { view: PickerView }) {
     <span className="rp-case">
       <span className="rp-face is-front">{cover ? <img className="rp-cover" src={cover} alt="" draggable={false} onError={() => fail(cover)}
         onLoad={e => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w && h) setRatio(Math.max(.5, Math.min(1.5, w / h))); }} />
-        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" />{view.cloud && <CardCloud id={view.cloud} />}</span>
+        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" />{view.install && <InstallCover cover={cover} game={view.install} />}{view.cloud && <CardCloud id={view.cloud} />}</span>
       <span className="rp-face is-back">{back ? <img src={back} alt="" loading="lazy" draggable={false} onError={() => fail(back)} />
         : <span className="rp-blurb"><b>{view.title}</b><span>{view.desc ?? view.facts.slice(1).join(' · ')}</span><small>{view.platform}</small></span>}</span>
       <span className="rp-face is-spine">{side}</span>
@@ -64,6 +68,7 @@ function Box({ view }: { view: PickerView }) {
       {view.cover && bad !== view.cover ? <img className="rp-cover" src={view.cover} alt="" draggable={false} onError={() => setBad(view.cover!)} />
         : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}
       {view.cloud && <CardCloud id={view.cloud} />}
+      {view.install && <InstallCover cover={bad !== view.cover ? view.cover : undefined} game={view.install} />}
     </span>
     {view.badge && <em className="rp-badge">{view.badge}</em>}
   </span>;

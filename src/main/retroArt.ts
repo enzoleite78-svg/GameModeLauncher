@@ -1,3 +1,4 @@
+import { romStem } from './wiiu';
 import { dialog, type BrowserWindow } from 'electron';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -315,8 +316,8 @@ export class RetroArtStore {
   }
 
   private uniqueStem(games: RetroGame[], game: RetroGame) {
-    const stem = path.parse(game.path).name.toLowerCase();
-    return !games.some(g => g.id !== game.id && path.parse(g.path).name.toLowerCase() === stem);
+    const stem = romStem(game.path).toLowerCase();
+    return !games.some(g => g.id !== game.id && romStem(g.path).toLowerCase() === stem);
   }
 
   scan(games: RetroGame[], config: SystemConfig) {
@@ -324,11 +325,11 @@ export class RetroArtStore {
       await this.loadSeen();
       const counts = new Map<string, number>();
       for (const game of games) {
-        const key = path.parse(game.path).name.toLowerCase();
+        const key = romStem(game.path).toLowerCase();
         counts.set(key, (counts.get(key) ?? 0) + 1);
       }
       for (const game of games) if (!game.missing) {
-        const unique = counts.get(path.parse(game.path).name.toLowerCase()) === 1;
+        const unique = counts.get(romStem(game.path).toLowerCase()) === 1;
         await this.refreshGame(game, config, unique).catch(() => {});
       }
       await this.saveSeen();
@@ -358,7 +359,7 @@ export class RetroArtStore {
     const rom = await fs.realpath(game.path);
     const roots = [...new Set([path.dirname(rom), ...config.dirs, config.artDir].filter((d): d is string => !!d))];
     const artDir = config.artDir && await fs.realpath(config.artDir).catch(() => null);
-    const name = path.parse(rom).name;
+    const name = romStem(rom);
     const sources = new Map<ArtKind, string>();
     let meta: RetroMeta | undefined;
     for (const dir of roots) {

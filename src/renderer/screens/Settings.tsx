@@ -7,7 +7,7 @@ import { ApiKey, KeyLink } from '../components/ApiKey';
 import { AvatarPicker } from '../components/AvatarPicker';
 import { LookSettings } from '../components/LookSettings';
 import { CloudSettings } from '../components/CloudSaves';
-import { BeforeGameSettings, PlayModeSettings } from '../components/Gameplay';
+import { BeforeGameSettings } from '../components/Gameplay';
 import { SecondScreenSettings, showSecondScreen } from '../components/SecondScreen';
 import { BackupControls, ModSettings } from '../components/BackupControls';
 import { nav } from '../components/Modal';
@@ -34,7 +34,6 @@ const categories = {
   inicio: ['Tela inicial', 'O que aparece no Início e em que ordem', 'M4 11.500 12 4.500l8 7M6 10v9.500h12V10M10 19.500v-5h4v5'],
   som: ['Som e música', 'Música de fundo e efeitos', 'M9 18V6l10-2v12M9 18a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0ZM19 16a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0Z'],
   controles: ['Controles e jogo', 'Botões, vibração e o que acontece na partida', 'M7.500 7.500h9a5 5 0 0 1 4.800 6.200l-.6 2.500a2.300 2.300 0 0 1-4 .9L15 15H9l-1.700 2.100a2.300 2.300 0 0 1-4-.9l-.6-2.500a5 5 0 0 1 4.800-6.200ZM8 9.800v3M6.500 11.300h3M16 10.300h.01M17.500 12h.01'],
-  modojogo: ['Modo Jogo', 'Um botão que prepara o PC para jogar', 'M13 3 5.500 13.500h5L10 21l8-11h-5.500z'],
   social: ['Conquistas e Discord', 'Avisos durante o jogo e status', 'M8 4.500h8v5a4 4 0 0 1-8 0zM8 6H5a3.500 3.500 0 0 0 3.200 4M16 6h3a3.500 3.500 0 0 1-3.200 4M12 13.500V17M8.500 19.500h7M10 17h4'],
   rapido: ['Acesso rápido', 'O painel lateral aberto pelo controle', 'M4 5h16v14H4zM14.500 5v14M17 8.500h.5M17 12h.5'],
   rede: ['Wi-Fi e Bluetooth', 'Redes e aparelhos sem sair do launcher', 'M4 10a11.500 11.500 0 0 1 16 0M7 13.200a7.200 7.200 0 0 1 10 0M10 16.300a3 3 0 0 1 4 0M12 19h.01'],
@@ -231,7 +230,6 @@ export function SettingsScreen(p: SettingsProps) {
       </Group>
       {!window.api.safeMode && <p className="setting-note">Se o botão Guide abrir a Steam, use Ctrl+Shift+Home ou desative o Guide no Steam Input.</p>}
     </>,
-    modojogo: () => <PlayModeSettings toast={toast} />,
     social: () => <>
       <Group title="Conquistas" note="Usa as chaves da Steam e do RetroAchievements já salvas.">
         <Toggle k="achievementPopup" label="Aviso de conquista durante o jogo" toast={toast} />

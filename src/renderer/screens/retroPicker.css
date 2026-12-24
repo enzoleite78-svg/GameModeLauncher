@@ -213,3 +213,19 @@ html:not([data-rail]) .is-vitrine.is-grid .rp-bar { top: 7.6rem; right: 3rem; }
 html:not([data-rail]) .is-vitrine.is-grid .rp-view { top: 13rem; }
 html:not([data-rail]) .is-vitrine .rp-info { top: 7.4rem; }
 html:not([data-rail]) .is-vitrine { --edge: 3rem; }
+/* ---- Wii U: falta instalar. Cinza em cima, colorido embaixo, com a onda na divisa ---- */
+.rp-install { position: absolute; inset: 0; z-index: 2; display: block; overflow: hidden; border-radius: inherit; }
+.is-solid .rp-install { inset: calc(var(--w) * var(--edge)); }
+.rp-gray { position: absolute; inset: 0; background: #0b0e1666; backdrop-filter: grayscale(1); }
+.rp-gray img { width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) brightness(.55); }
+.rp-wave { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.rp-wave polyline { stroke-width: .3rem; filter: drop-shadow(0 0 .3rem #6fb7ff); }
+.rp-get { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .5rem; padding: .6rem; color: #fff; text-align: center; text-shadow: 0 .1rem .4rem #000; }
+.rp-get svg { width: 42%; max-width: 6rem; fill: none; stroke: #43c3ff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 0 .5rem #1790ff); }
+.rp-install.is-broken .rp-get svg { stroke: #ffb347; filter: none; }
+.rp-get b { font-size: 1.02rem; letter-spacing: .03em; }
+.rp-get i { display: block; width: 78%; height: .45rem; border-radius: 1rem; background: #000a; overflow: hidden; }
+.rp-get em { display: block; width: 100%; height: 100%; background: linear-gradient(90deg, #25d0ff, #7d6bff); transform-origin: 0 50%; transition: transform .3s; }
+.wiiu-panel { display: flex; align-items: center; gap: 1rem; margin: .8rem 0; padding: .8rem 1rem; border-radius: .8rem; background: #ffffff0f; }
+.wiiu-panel p { flex: 1; margin: 0; line-height: 1.4; }
+.wiiu-panel button { flex: none; }

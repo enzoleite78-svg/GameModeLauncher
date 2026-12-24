@@ -1,3 +1,4 @@
+import { hdrState, setHdrState } from './hdr';
 import { createHash } from 'node:crypto';
 import { dll } from './dll';
 import type { ScreenMode, SystemMonitor } from '../../shared/system';
@@ -58,15 +59,10 @@ function hdrTargets() {
 }
 function hdrEnabled(target?:Buffer) {
   if(!target || !getInfo)return null;
-  const buffer=infoHeader(9,32,target);
-  if(getInfo(buffer)!==0)return null;
-  const flags=buffer.readUInt32LE(20);
-  return (flags&1) && !(flags&8) ? !!(flags&2) : null;
+  return hdrState(getInfo as (b:Buffer)=>number,target);
 }
 function setHdr(target:Buffer,enabled:boolean) {
-  const buffer=infoHeader(10,24,target);
-  buffer.writeUInt32LE(Number(enabled),20);
-  return setInfo?.(buffer)===0;
+  return setHdrState(getInfo as (b:Buffer)=>number,setInfo as (b:Buffer)=>number,target,enabled);
 }
 
 function deviceAt(parent:string|null,index:number) {

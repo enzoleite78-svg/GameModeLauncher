@@ -1,4 +1,4 @@
-import type { ExtrasState, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from './gameplay';
+import type { ExtrasState, PadTarget, PlayOptions, ScreenAsk, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from './gameplay';
 import type { ArtKind, MetaField, RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
 import type { Artwork, ArtType, ArtOptions } from './artwork';
@@ -171,9 +171,6 @@ export interface LauncherApi {
   clearWall(kind: ScreenKind): Promise<Record<ScreenKind, string>>;
   answerScreens(token: string, reply: ScreenReply | null): Promise<void>;
   onScreenAsk(cb: (ask: ScreenAsk) => void): () => void;
-  playMode(brief?: boolean): Promise<PlayModeState>;
-  togglePlayMode(): Promise<PlayModeState>;
-  changePlayMode(change: PlayModeChange): Promise<PlayModeState>;
   extraButtons(): Promise<ExtrasState>;
   setExtraButton(pad: string, button: string, target: PadTarget | null): Promise<ExtrasState>;
   prepareExtraPad(pad: string): Promise<string>;
@@ -253,6 +250,13 @@ export interface LauncherApi {
   audioOutputs(): Promise<import('./quickPanel').AudioChoice[]>;
   chooseAudio(id: string): Promise<import('./quickPanel').AudioChoice[]>;
   /** Escolhe o arquivo da chave do Google. null = cancelado. */
+  /** Atualizações e DLCs do Wii U que faltam no Cemu, por jogo. */
+  wiiuStates(): Promise<import('./wiiu').WiiUStates>;
+  wiiuInstall(game: string): Promise<void>;
+  wiiuCancel(): Promise<void>;
+  /** Abre a pasta que a pessoa instala pelo próprio Cemu. */
+  wiiuFolder(game: string): Promise<void>;
+  onWiiU(cb: () => void): () => void;
   cloudKey(): Promise<import('./cloud').CloudAccount | null>;
   cloudEnter(): Promise<import('./cloud').CloudAccount>;
   cloudCancelEnter(): Promise<void>;
@@ -260,6 +264,10 @@ export interface LauncherApi {
   cloudOptions(id: string, key: string): Promise<import('./cloud').CloudConnect>;
   /** Pastas dos emuladores cadastrados (ou de alguns) que ainda não estão na nuvem. Só lê. */
   cloudPlan(emulators?: string[]): Promise<import('./cloud').CloudPlan>;
+  /** Mostra ao launcher onde fica uma pasta de saves que ele não achou. false = cancelou. */
+  cloudPlace(emulator: string, slug: string): Promise<boolean>;
+  /** Confere os saves de um jogo com a nuvem. Só lê. */
+  cloudTest(id: string): Promise<import('./cloud').CloudTest>;
   cloudPick(id: string, key: string): Promise<import('./cloud').CloudOption | null>;
   cloudConnect(token: string, cloudId: string | null): Promise<import('./cloud').CloudResult>;
   cloudDisconnect(key: string): Promise<void>;

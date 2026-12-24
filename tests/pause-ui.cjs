@@ -48,11 +48,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   assert.match(await inside.run('document.querySelector("h1").textContent'), /Aurora/);
   await inside.action('right');
   assert.equal(await inside.key(), 'pause-capture');
-  // Um jogo de fora da Steam se fecha pela janela dele: o menu avisa e continua aberto.
-  await inside.click('close');
-  for (let i = 0; i < 30 && !/pela janela dele/.test(await inside.run('document.body.innerText')); i++) await wait(100);
-  assert.match(await inside.run('document.querySelector("footer[role=status]").innerText'), /pela janela dele/);
-  assert.equal(await inside.key(), 'pause-close');
+  // Fechar pede confirmação e mostra o programa; cancelar não fecha nada.
+  const asks = async (menu, text) => { for (let i = 0; i < 120 && !text.test(await menu.run('document.body.innerText')); i++) await wait(100); assert.match(await menu.run('document.body.innerText'), text); };
+  await inside.click('close'); await asks(inside, /\.exe/i); await inside.click('cancel'); await wait(200);
+  assert.equal(game.exitCode, null); assert.equal(inside.win.isDestroyed(), false);
   // O teclado só volta a valer depois da trava que evita o mesmo aperto chegar por duas fontes.
   await wait(750);
   inside.win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
@@ -68,8 +67,12 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   for (let i = 0; i < 30 && await js('!!document.querySelector(".settings-screen")'); i++) await wait(100);
   assert.ok(home.win.isDestroyed());
   assert.ok(await js('!document.querySelector(".settings-screen")'));
+  // O jogo sem janela recusa o pedido educado; forçar fecha o jogo e o menu juntos.
+  const end = await open();
+  await end.click('close'); await asks(end, /\.exe/i); await end.click('confirm'); await asks(end, /Forçar\?/); await end.click('confirm');
+  for (let i = 0; i < 60 && !end.win.isDestroyed(); i++) await wait(100);
+  assert.ok(end.win.isDestroyed(), 'o menu fecha junto com o jogo'); assert.ok(game.exitCode !== null || game.signalCode, 'jogo fechado');
   // Ao fechar o jogo, os atalhos são devolvidos ao Windows.
-  game.kill();
   for (let i = 0; i < 150 && registered.has('Control+Shift+Home'); i++) await wait(100);
   assert.ok(!registered.has('Control+Shift+Home') && !registered.has('Control+Shift+End'));
   // O mesmo callback é o que o Guide usa fora da partida.
@@ -105,7 +108,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   const cp = require('node:child_process');
   const spawn = cp.spawn;
   cp.spawn = (file, ...args) => {
-    assert.doesNotMatch(file, /(?:taskkill|shutdown)\.exe$/i);
+    assert.doesNotMatch(file, /shutdown\.exe$/i);
+    // Só o processo que este teste abriu pode ser encerrado.
+    if (/taskkill\.exe$/i.test(file)) assert.deepEqual(args[0].slice(0, 2), ["/PID", String(game.pid)]);
     if (file.toLowerCase() !== exe.toLowerCase()) return spawn(file, ...args);
     // Fecha sozinho em 90 s se o teste for interrompido.
     return game = spawn(exe, ['-n', '90', '127.0.0.1'], { windowsHide: true, stdio: 'ignore' });

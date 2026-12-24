@@ -14,6 +14,8 @@ import { SYSTEMS, displayTitle, systemById, retroArtUrl, shelfOf, recentRetroGam
 import type { RetroRun, RetroState } from '../../shared/types';
 import { manualPages } from '../components/RetroManualPanel';
 import { RetroGamePage } from './RetroGame';
+import { WiiUPanel } from '../components/WiiU';
+import { CloudTestModal } from '../components/CloudTest';
 import { Modal, nav } from '../components/Modal';
 import { glyphText, hoverFocus } from '../components/ui';
 import { size as formatSize } from '../lib/format';
@@ -409,6 +411,7 @@ function Summary({ game, state, toast, close, details, art }: {
     } catch (err) { sfx.error(); toast(ipcMessage(err, 'Não foi possível concluir.'), 'warn'); }
     finally { setBusy(false); }
   }
+  const [testing, setTesting] = useState(false);
   const [saved, setSaved] = useState<RetroResume | null>(null);
   useEffect(() => {
     let on = true;
@@ -425,10 +428,11 @@ function Summary({ game, state, toast, close, details, art }: {
       <dl>
         <dt>Tempo jogado</dt><dd>{totalMs ? (totalMs >= 36e5 ? `${(totalMs / 36e5).toFixed(1).replace('.', ',')} h` : `${Math.round(totalMs / 6e4)} min`) : 'Nada ainda'}</dd>
         <dt>Última sessão</dt><dd>{last ? new Date(last.end).toLocaleDateString('pt-BR') : '—'}</dd>
-        <dt>Tamanho</dt><dd>{formatSize(game.size)}{game.files.length > 1 ? ` · ${game.files.length} arquivos` : ''}</dd>
+        {!/\.(?:rpx|tmd)$/i.test(game.path) && <><dt>Tamanho</dt><dd>{formatSize(game.size)}{game.files.length > 1 ? ` · ${game.files.length} arquivos` : ''}</dd></>}
         {!port && <><dt>Abre com</dt><dd>{chosen?.name ?? 'Nenhum emulador configurado'}</dd></>}
         <dt>Arquivo</dt><dd className="sheet-path">{game.path}</dd>
       </dl>
+      {game.system === 'wiiu' && <WiiUPanel id={game.id} toast={toast} />}
       <footer className="sheet-actions">
         <button {...nav('sheet-play')} className="folder-primary" disabled={busy || game.missing || (!port && !chosen)} onClick={() => launch()}>Jogar</button>
         {saved && <button {...nav('sheet-resume')} className="sheet-resume" disabled={busy || game.missing} onClick={() => launch(undefined, true)}>
@@ -438,9 +442,11 @@ function Summary({ game, state, toast, close, details, art }: {
         {!port && others.map(e => <button key={e.id} {...nav('sheet-with-' + e.id)} disabled={busy || game.missing} onClick={() => launch(e.id)}>Abrir com {e.name}</button>)}
         <button {...nav('sheet-fav')} disabled={busy || catalogReadOnly} aria-pressed={!!play?.favorite}
           onClick={() => act(() => window.api.retroFavorite(game.id, !play?.favorite))}>{play?.favorite ? '★ Favorito' : '☆ Favoritar'}</button>
+        {!port && <button {...nav('sheet-cloud-test')} onClick={() => setTesting(true)}>Testar integridade na nuvem</button>}
         <button {...nav('sheet-folder')} disabled={busy || game.missing} onClick={() => act(() => window.api.retroReveal(game.id))}>Abrir pasta</button>
         <button {...nav('sheet-hide')} disabled={busy || catalogReadOnly}
           onClick={() => act(() => window.api.retroHide(game.id, true), () => { toast('Ocultado da estante. Os ocultos voltam pela tela de consoles.', 'ok'); close(); })}>Ocultar da estante</button>
       </footer>
+      {testing && <CloudTestModal id={'retro:' + game.id} name={game.title} close={() => { setTesting(false); requestAnimationFrame(() => focusByKey('sheet-cloud-test', false)); }} />}
     </div>;
 }

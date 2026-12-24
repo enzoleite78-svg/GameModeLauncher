@@ -4,6 +4,7 @@
 //  - Wikipédia em português (CC BY-SA): a descrição, sempre do artigo ligado àquele registro, nunca de um nome parecido.
 //
 // Só preenche o que está vazio. O que a pessoa escreveu, ou apagou de propósito, fica como está.
+import { romStem } from './wiiu';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -132,7 +133,7 @@ export class GameFacts {
   // ---- consulta ----
   private names(game: RetroGame) {
     const all = [displayTitle(this.io.catalog.retro, game), game.title];
-    if (game.kind === 'rom') all.push(path.parse(game.path).name);
+    if (game.kind === 'rom') all.push(romStem(game.path));
     all.push(...all.map(n => cleanName(n, game.origin ?? game.system)));
     return [...new Set(all.map(n => bare(n).replace(/["\\]/g, ' ').trim().slice(0, 120)).filter(n => norm(n)))];
   }

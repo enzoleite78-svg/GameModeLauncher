@@ -1,5 +1,6 @@
 // Telas ligadas ao PC (v1.8), acesas ou apagadas, pela API pública do Windows (QueryDisplayConfig e SetDisplayConfig).
 // O caminho do monitor é o mesmo depois de reiniciar o PC; os números do adaptador, não.
+import { hdrState, setHdrState } from './hdr';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { dll, system32 } from './dll';
@@ -52,10 +53,7 @@ function nameOf(p: Buffer) {
 /** 17 = INDIRECT_VIRTUAL. Alguns drivers dizem ser HDMI: esses são reconhecidos pelo nome. */
 export const isVirtual = (technology: number, name: string, at: string) => technology === 17 || /\b(?:vdd|idd|virtual|sudomaker|sudovda|parsec)/i.test(name) || /display#(?:mtt1337|smkd1ce|psccdd0)/i.test(at);
 function hdrOf(p: Buffer) {
-  const b = header(9, 32, p.subarray(20, 32));
-  if (getInfo?.(b) !== 0) return null;
-  const flags = b.readUInt32LE(20);
-  return flags & 1 && !(flags & 8) ? !!(flags & 2) : null;
+  return hdrState(getInfo as (b: Buffer) => number, p.subarray(20, 32));
 }
 function rectOf(p: Buffer, modes: Buffer[]): Rect | null {
   const m = modes[p.readUInt32LE(12)];
@@ -84,9 +82,7 @@ export function setScreenHdr(at: string, on: boolean) {
   const now = hdrOf(p);
   if (now === null) return false;
   if (now === on) return true;
-  const b = header(10, 24, p.subarray(20, 32));
-  b.writeUInt32LE(Number(on), 20);
-  return setInfo(b) === 0;
+  return setHdrState(getInfo as (b: Buffer) => number, setInfo as (b: Buffer) => number, p.subarray(20, 32), on);
 }
 
 export function photograph(): ScreenShot | null {

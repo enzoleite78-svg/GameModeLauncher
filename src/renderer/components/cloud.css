@@ -43,3 +43,13 @@
 .cloud-list > div { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 1rem; padding: .6rem 1rem; border-radius: .7rem; background: #ffffff0a; }
 .cloud-list span:not(.cloud-status) { color: var(--muted); font-size: .92rem; }
 @media (max-aspect-ratio: 1/1) { .cloud-sides, .cloud-list > div { grid-template-columns: 1fr; } .cloud-list .cloud-status { justify-self: start; } }
+/* Teste de integridade */
+.cloud-test { display: grid; gap: .5rem; max-height: 50vh; margin: 0 0 1rem; padding: 0; overflow-y: auto; list-style: none; }
+.cloud-test li { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: .8rem; padding: .65rem .9rem; border-radius: .7rem; background: #ffffff0a; line-height: 1.4; overflow-wrap: anywhere; }
+.cloud-test i, .rs-cloud > i { flex: none; display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: #ffffff1f; color: #cbd6e2; font-style: normal; font-weight: 800; font-size: .95rem; }
+.cloud-test .ok i, .rs-cloud > i.ok { background: #1d5a3a; color: #a5f0c6; }
+.cloud-test .alert i, .rs-cloud > i.alert { background: #8a2f2f; color: #ffd9d3; }
+.rs-row.rs-cloud > .rs-plain { flex: 1; }
+.rs-cloud .rs-path { display: block; overflow-wrap: anywhere; }
+html[data-theme=light] :is(.cloud-test .alert i, .rs-cloud > i.alert) { background: #c2362f; color: #fff; }
+html[data-theme=light] :is(.cloud-test .ok i, .rs-cloud > i.ok) { background: #1f8a55; color: #fff; }

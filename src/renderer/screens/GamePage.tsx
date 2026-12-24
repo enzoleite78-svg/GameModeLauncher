@@ -6,6 +6,7 @@ import { PlayOptionsPanel } from '../components/Gameplay';
 import { GameControlPanel } from '../components/GameControls';
 import { EditLocalGame } from '../components/AddGame';
 import { CloudChip, CloudPanel } from '../components/CloudSaves';
+import { CloudTestModal } from '../components/CloudTest';
 import { ArtPicker } from '../components/ArtPicker';
 import { BackdropPicker } from '../components/BackdropPicker';
 import type { Game } from '../../shared/types';
@@ -18,7 +19,7 @@ import { Gallery } from '../components/Gallery';
 import { Backdrop, GameLogo, hoverFocus } from '../components/ui';
 import { DEFAULT_GLOW, extractColor, getColor, invalidateColor } from '../lib/color';
 import { hasArt, img, lastPlayed, playtime, size } from '../lib/format';
-import { enterScreen } from '../lib/nav';
+import { enterScreen, focusByKey } from '../lib/nav';
 import { catalogReadOnly, PROGRESS_LABEL, setProgress, toggleFavorite, useUserData, type Progress } from '../lib/store';
 import { ModButtons } from '../components/BackupControls';
 import { PlayIcon, SteamIcon } from './Home';
@@ -47,6 +48,7 @@ export function GamePage({
   const [editing, setEditing] = useState(false);
   const [local, setLocal] = useState(false);
   const { data } = useOrganization();
+  const [testing, setTesting] = useState(false);
   const [choosing, setChoosing] = useState(false);
   const fav = user.favorites.includes(game.id);
   const progress = user.progress[game.id];
@@ -69,6 +71,7 @@ export function GamePage({
       {backdrop && <BackdropPicker game={game} toast={onToast} close={() => setBackdrop(false)} done={() => { if (game.artwork?.hero) { const { hero: _, ...rest } = game.artwork; onArtwork(rest); } }} />}
       {local && <EditLocalGame game={game} close={() => setLocal(false)} removed={onRemoved} toast={onToast} />}
       {editing && <GameEditor game={game} close={() => setEditing(false)} />}
+      {testing && <CloudTestModal id={String(game.id)} name={game.name} close={() => { setTesting(false); requestAnimationFrame(() => focusByKey('game-cloud-test', false)); }} />}
       {choosing && <Membership game={game} close={() => setChoosing(false)} />}
 
       <section className="gp-top">
@@ -137,6 +140,8 @@ export function GamePage({
               onClick={() => void window.api.steamControllerConfig(game.appId).catch(() => {})}>
               <SteamIcon /> Configurar controle
             </button>}
+            {game.installed && <button className="btn-ghost" data-nav data-nav-group="gp-actions" data-nav-key="game-cloud-test"
+              onMouseEnter={hoverFocus} onClick={() => setTesting(true)}>Testar integridade na nuvem</button>}
           </div>
 
           <ModButtons scope="game"/>

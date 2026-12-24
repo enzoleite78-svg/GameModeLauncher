@@ -12,7 +12,7 @@ import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessi
 import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
 import { pauseSkin } from '../shared/pause';
-import type { PlayModeChange, PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from '../shared/gameplay';
+import type { PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from '../shared/gameplay';
 import { AutoHdr } from './autoHdr';
 import { DualScreens, isSecond, MELON_DROP, MELON_KEY, screenKind } from './dualScreens';
 import { SecondScreen, streamState } from './secondScreen';
@@ -49,6 +49,7 @@ import { RetroHashes } from './retroHash';
 import { RetroArtStore } from './retroArt';
 import { BoxArt } from './boxArt';
 import { Backdrops } from './backdrops';
+import { WiiU } from './wiiu';
 import { GameFacts } from './gameFacts';
 import { Reading } from './reading';
 import { AvatarStore } from './avatar';
@@ -1364,12 +1365,20 @@ async function start() {
   // ---- Retrô (v0.5). Diálogos precisam da janela e ficam indisponíveis no modo captura. ----
   // Scanner (etapa 3): cada leitura avisa a interface (estado novo + resumo para o toast).
   // RETRO_STABLE_MS só encurta a espera de "arquivo ainda copiando" nos testes.
+  // Jogos do Wii U em pasta (v1.8): atualizações e DLCs copiadas para a memória do Cemu, só a pedido.
+  const cemuOf = () => { const cfg = catalog.retroSystem('wiiu'); return [cfg.emulator, cfg.alt].map(id => catalog.retro.emulators.find(e => e.id === id && (e.preset === 'cemu' || /^cemu/i.test(path.basename(e.exe))))).find(Boolean); };
+  const wiiu = new WiiU({ emulator: cemuOf, roaming: () => saveHomeMachine.roaming, games: () => catalog.retro.games.filter(g => g.system === 'wiiu' && !g.missing),
+    running: () => processFiles(file => /^cemu.*\.exe$/i.test(path.basename(file))).length > 0, trash: dir => shell.trashItem(dir), changed: () => win?.webContents.send('wiiu:changed') });
+  handle('wiiu:states', () => wiiu.states());
+  handle('wiiu:install', (_, id) => { if (safeMode) throw new Error('Indisponível no modo seguro.'); return wiiu.install(id); });
+  handle('wiiu:cancel', () => { wiiu.cancel(); });
+  handle('wiiu:folder', async (_, id) => { if (await shell.openPath(await wiiu.folder(id))) throw new Error('Não foi possível abrir a pasta.'); });
   scanner = new RetroScanner(catalog, report => {
     win?.webContents.send('retro:changed');
     if (report.added || report.truncated.length)
       win?.webContents.send('retro:report', { ...report, name: systemById(report.system)?.name ?? report.system });
   }, { stableMs: captureDir ? 50 : Number(process.env.RETRO_STABLE_MS) || 3000,
-    afterScan: async (games, config) => { hashes.scan(games); await art.scan(games, config); boxArt.auto(games); facts.auto(games); } });
+    wiiu: titles => wiiu.found(titles), afterScan: async (games, config) => { hashes.scan(games); await art.scan(games, config); boxArt.auto(games); facts.auto(games); } });
   const models = new RetroModels(app.getPath('userData'), () => win?.webContents.send('retro:changed'), !safeMode);
   const retro = new RetroService(catalog, () => win?.webContents.send('retro:changed'), system => void scanner?.scan(system), models, () => hashes.snapshot,
     emu => emulatorPlaces(emu, saveHomeMachine));
@@ -1599,6 +1608,13 @@ async function start() {
   handle('cloud:leave', () => clouds().leave());
   handle('cloud:options', (_, id, key) => clouds().options(id, key));
   handle('cloud:plan', (_, emulators) => clouds().plan(emulators));
+  handle('cloud:test', (_, id) => clouds().test(id));
+  handle('cloud:place', async (_, id, slug) => {
+    const result = await dialog.showOpenDialog(needWin(), { title: 'Onde ficam estes saves?', properties: ['openDirectory', 'dontAddToRecent'] });
+    if (result.canceled || !result.filePaths[0]) return false;
+    await clouds().place(id, slug, result.filePaths[0]);
+    return true;
+  });
   handle('cloud:pick', async (_, id, key) => {
     const picked = await dialog.showOpenDialog(needWin(), { title: 'Pasta de saves do jogo', properties: ['openDirectory', 'dontAddToRecent'] });
     return picked.canceled || !picked.filePaths[0] ? null : clouds().picked(id, key, picked.filePaths[0]);
@@ -1654,7 +1670,7 @@ async function start() {
 
   // Lançamento (etapa 4). F11 fica armado durante o jogo; ao fechar, o foco volta ao launcher.
   let lastEmulator: Emulator | undefined;
-  // ---------- v1.8: HDR, duas telas, Modo Jogo e botões extras ----------
+  // ---------- v1.8: HDR, duas telas e botões extras ----------
   // Capturas e testes de interface usam telas, programas e controle de mentira: nada do PC muda.
   const pretend = !!captureDir || !!sandbox;
   const fakeScreens: Screen[] = [
@@ -1794,15 +1810,12 @@ async function start() {
     }, 700).unref(); },
   });
   const modeReady = () => { if (safeMode) throw new Error('Indisponível no modo seguro.'); };
-  handle('mode:state', (_, brief) => playMode.state(brief === true));
-  handle('mode:toggle', () => { modeReady(); return playMode.toggle(); });
-  handle('mode:change', (_, change) => { modeReady(); return playMode.change(change as PlayModeChange); });
   leaveMode = async () => {
     // O jogo já fechou e o launcher está saindo antes dos 10 segundos: devolve o HDR agora.
     if (!inGame() && autoHdr.pending) autoHdr.restore();
-    if (catalog.settings.playModeExit && playMode.on && !playMode.busy && !safeMode) await playMode.disable();
   };
-  if (!safeMode && !captureDir) later(() => { if (catalog.settings.playModeStart && !playMode.on) void Promise.resolve().then(() => playMode.enable()).catch(() => {}); }, 1500).unref();
+  // O Modo Jogo saiu do launcher (decisão do dono: fica no GameModeOn). Se uma versão anterior o deixou ligado, desfaz.
+  if (!safeMode && !captureDir) later(() => { if (playMode.on) void Promise.resolve().then(() => playMode.disable()).catch(() => {}); }, 1500).unref();
   const extraButtons = new ExtraButtons(pcData('controles'), gameOptions,
     pretend ? fakePads(path.join(app.getPath('userData'), 'controle-de-teste.bin')) : { list: () => safeMode ? [] : listHid(), open: (info, model) => hidChannel(openHid(info.path), model.pages) },
     () => catalog.settings.extraButtons);
@@ -2821,6 +2834,7 @@ async function start() {
       }
     };
     const thaw = () => { turn++; freezer.thaw(); };
+    menu.targets = targetsOf;
     menu.freezer = {
       freeze: game => void freeze(game, () => !!menu.window && !menu.mode),
       thaw: () => { parked = false; thaw(); },

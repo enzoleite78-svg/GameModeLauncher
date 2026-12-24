@@ -7,6 +7,7 @@
 // As fontes, a tabela de plataformas e a normalização de títulos vêm do BoxShelf (main/covers.js e main/lbindex.js,
 // https://github.com/sassiestrhihno/boxshelf-source, GPL-3.0). As imagens só chegam em tempo de execução.
 // Nada substitui arte local, escolhida à mão ou removida pela pessoa. A interface escolhe por token.
+import { romStem } from './wiiu';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -364,7 +365,7 @@ export class BoxArt {
   private system(game: RetroGame) { return game.origin ?? game.system; }
 
   private async names(game: RetroGame) {
-    const stem = path.parse(game.path).name;
+    const stem = romStem(game.path);
     const all = [displayTitle(this.io.catalog.retro, game), game.title];
     // Ports têm nome de programa e jogos em pasta têm nomes como EBOOT: só o título vale.
     if (game.kind === 'rom' && !/^(eboot|game|default|disc|track)\b/i.test(stem)) all.unshift(stem);

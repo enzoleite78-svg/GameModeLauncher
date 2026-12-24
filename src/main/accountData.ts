@@ -21,7 +21,7 @@ export interface SavedAchievements { source: ShelfSource; key: string; title: st
 
 /** Preferências que dependem deste PC, da tela ou dos programas instalados nele. */
 const LOCAL = new Set<string>(['autoUpdate', 'steamSilentStart', 'returnAfterGame', 'shutdownOnMenuExit', 'hidDirect', 'pauseFreeze', 'launchOnTop', 'cloudAuto', 'epicLibrary', 'gogLibrary',
-  'autoHdr', 'twoScreens', 'extraButtons', 'playModeStart', 'playModeExit', 'syncStart', 'diskWarning', 'fluidity', 'textScale', 'retroBox', 'volume', 'musicVolume', 'mouseSpeed'] satisfies (keyof Settings)[]);
+  'autoHdr', 'twoScreens', 'extraButtons', 'syncStart', 'diskWarning', 'fluidity', 'textScale', 'retroBox', 'volume', 'musicVolume', 'mouseSpeed'] satisfies (keyof Settings)[]);
 type Tree = Record<string, unknown>;
 /** Tudo o que vai para a conta. Um campo que esta versão não conhece fica lá, intacto. */
 const FIELDS = new Set<string>(['settings', 'controllers', 'avatar', 'homeMotion', 'homeSections', 'organization', 'collections', 'userData', 'backlogs', 'play'] satisfies (keyof AccountData)[]);

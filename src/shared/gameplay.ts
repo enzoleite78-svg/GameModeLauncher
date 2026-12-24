@@ -1,4 +1,4 @@
-// O que o launcher prepara em volta do jogo (v1.8): HDR, uma ou duas telas, Modo Jogo e botões extras do controle.
+// O que o launcher prepara em volta do jogo (v1.8): HDR, uma ou duas telas e botões extras do controle.
 export type HdrChoice = 'follow' | 'on' | 'off';
 export type ScreenChoice = 'one' | 'two';
 /** Emuladores de consoles com duas telas. */

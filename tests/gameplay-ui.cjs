@@ -1,4 +1,4 @@
-// v1.8: escolha de telas antes do jogo, HDR por jogo, Modo Jogo e botões extras, com monitores e controle de mentira.
+// v1.8: escolha de telas antes do jogo, HDR por jogo e botões extras, com monitores e controle de mentira.
 const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { EventEmitter } = require('node:events');
 process.env.RETRO_STABLE_MS ??= '50';
 let child;
@@ -40,22 +40,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   // Os botões extras são iguais em todos os consoles: ficam nos Controles, não na página do jogo.
   assert.equal(await has('extra-g7pro-L5'), false); await capture('jogo-opcoes');
 
-  // Modo Jogo.
-  await js("window.__debug.go('settings')"); await wait(400); await click('cat-modojogo'); await until(() => has('mode-toggle'), 'Modo Jogo'); await wait(300);
-  assert.equal(await js("document.querySelector('[data-nav-key=mode-toggle]').disabled"), true); assert.match(await text('.settings-pane'), /TV da sala[\s\S]*Monitor do PC[\s\S]*Fones de ouvido[\s\S]*Navegador/);
-  await click('mode-screen-0'); await click('mode-audio-1'); await click('mode-program-0'); await click('mode-hdr'); await wait(200); await capture('modo-jogo');
-  await js("window.__debug.settings({ retroTheme: 'light', pcTheme: 'light' })"); await wait(400); await capture('modo-jogo-claro'); await js("window.__debug.settings({ retroTheme: 'dark', pcTheme: 'dark' })");
-  const screens = () => js("window.api.screenList().then(l => l.map(s => s.name + s.active).join())");
-  await click('mode-toggle'); await until(async () => /Ligado agora/.test(await text('.settings-pane')), 'Ligado');
-  assert.equal(await screens(), 'TV da salatrue,Monitor do PCfalse'); assert.match(await js("window.api.audioOutputs().then(l => l.find(o => o.active).name)"), /Fones/);
-  await js("window.dispatchEvent(new Event('show-quick'))"); await js("window.__debug.go('quick-panel')").catch(() => {}); await wait(300);
-  if (!await js("!!document.querySelector('.quick-drawer[open]')")) await js("window.__debug.go('quick-tab-inicio')").catch(() => {});
-  await until("!!document.querySelector('.quick-drawer[open]')", 'Painel'); await click('quick-tab-inicio'); await until(() => has('quick-playmode'), 'Botão no painel');
-  await click('quick-audio'); await wait(300); await capture('painel-inicio'); await click('quick-audio');
-  assert.match(await text('.play-toggle'), /Ligado/); await click('quick-playmode'); await until(async () => /Desligado/.test(await text('.play-toggle')), 'Desligado');
-  assert.equal(await screens(), 'TV da salatrue,Monitor do PCtrue'); assert.match(await js("window.api.audioOutputs().then(l => l.find(o => o.active).name)"), /TV da sala/);
+  // O Modo Jogo ficou no GameModeOn: não aparece mais aqui.
   assert.equal((await catalog()).settings.twoScreens, true);
-  await click('quick-back'); await wait(400); await click('cat-controles'); await until(() => has('set-autoHdr'), 'HDR'); await js("document.querySelector('[data-nav-key=set-autoHdr]').scrollIntoView({ block: 'center' })"); await wait(200); await capture('config-controles');
+  await js("window.__debug.go('settings')"); await wait(400); assert.equal(await has('cat-modojogo'), false);
+  await click('cat-controles'); await until(() => has('set-autoHdr'), 'HDR'); await js("document.querySelector('[data-nav-key=set-autoHdr]').scrollIntoView({ block: 'center' })"); await wait(200); await capture('config-controles');
   await js('navigator.getGamepads = () => []; 0'); await click('set-controllers'); await until(() => has('control-tab-extras'), 'Controles'); await click('control-tab-extras'); await until(() => has('extra-g7pro-L4'), 'Botões extras gerais'); await wait(200); await capture('controles-extras');
   await until(() => has('extra-g7pro-L5'), 'Botões extras'); assert.match(await text('.extra-buttons'), /\(L4\)\s*RB/);
   // Aperta o B: ele é a resposta, e não "voltar".

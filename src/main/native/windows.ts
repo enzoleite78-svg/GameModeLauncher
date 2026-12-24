@@ -127,14 +127,20 @@ export async function steamTargets(dir: string) {
 }
 
 // Nunca usa /T na Steam. Revalida cada alvo da lista mostrada antes do comando.
-export async function closeSteam(dir: string, targets: Target[], sameGame: () => boolean) {
-  const live = await steamTargets(dir);
+export async function closeSteam(dir: string, targets: Target[], sameGame: () => boolean, force = false) {
+  return closeTargets(() => steamTargets(dir), targets, sameGame, force);
+}
+export async function closeTargets(list: () => Promise<Target[]>, targets: Target[], sameGame: () => boolean, force = false) {
+  const live = await list();
   return (await Promise.all(targets.map(t => {
     if (!live.some(p => p.pid === t.pid && p.created === t.created && p.file === t.file)) return false;
     if (!sameGame() || inspect(t.pid)?.created !== t.created) return false;
-    return run('taskkill', ['/PID', String(t.pid)]);
+    return run('taskkill', ['/PID', String(t.pid), ...force ? ['/F'] : []]);
   }))).every(Boolean);
 }
+/** O mesmo processo da lista ainda está aberto. */
+export const alive = (t: Target) => inspect(t.pid)?.created === t.created;
+export const hasWindow = (targets: Target[]) => { const pids = new Set(targets.map(t => t.pid)); return topWindows(pids).length > 0 || topWindows(pids, true).length > 0; };
 
 // v1.1: lista síncrona e leve de processos (caminho do executável), sem conferir atalhos.
 // Usada só para reconhecer a Steam; nunca autoriza encerrar nada.

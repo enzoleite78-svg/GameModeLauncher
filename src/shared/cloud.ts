@@ -54,9 +54,13 @@ export interface CloudPlan {
   games: CloudGame[];
   /** Já ligadas: pelo launcher ou pelo GameModeSync deste PC. */
   done: { emulator: string; label: string; by: 'launcher' | 'sync-app' }[];
+  /** Pastas que o emulador deveria ter e o launcher não achou: a pessoa mostra onde estão. */
+  missing: { id: string; slug: string; emulator: string; label: string }[];
   /** Emuladores sem pasta encontrada. */
   notes: { emulator: string; text: string }[];
 }
+/** Resultado do teste de integridade. */
+export interface CloudTest { tone: 'ok' | 'wait' | 'alert'; title: string; lines: { tone: 'ok' | 'wait' | 'alert'; text: string }[] }
 export interface CloudVersion { number: number; when: number; device: string; bytes: number; files: number; current: boolean; forever: boolean; reason: string }
 export interface CloudEntry { key: string; name: string; status: CloudStatus; detail: string; busy: boolean; at: number; local?: CloudSide; cloud?: CloudSide }
 /** Uma pasta que o GameModeSync cuida, conferida pelo launcher sem mexer nela. */

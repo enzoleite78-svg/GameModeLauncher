@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setInterval, setTimeout } from 'node:timers';
 import { look, overlap, type CloudFile } from './cloudFiles';
-import { emulatorPlaces } from './cloudPlaces';
+import { emulatorPlaces, expectedPlaces } from './cloudPlaces';
 import { CloudOffline, DriveStore, FolderStore, GoogleLogin, googleKey, LoginExpired, type CloudStore, type GoogleKey } from './cloudStore';
 import { AccountSync, type AccountSyncOptions } from './accountData';
 import { CloudSync, plain, type Result } from './cloudSync';
@@ -12,7 +12,7 @@ import { SaveDatabase, type Places } from './ludusavi';
 import type { Machine } from './saveLayouts';
 import type { SteamCloud } from './steamCloud';
 import type { Emulator } from '../shared/retro';
-import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
+import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudTest, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
 
 /** Um jogo como a nuvem precisa dele. */
 export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; emulator?: Emulator; note?: string }
@@ -262,10 +262,91 @@ export class CloudService {
   private emulator(emu: Emulator) {
     const saved = this.placed.get(emu.id);
     if (saved && Date.now() - saved.at < 30_000) return saved.found;
-    const found = emulatorPlaces(emu, this.o.machine);
+    const found = (async () => {
+      const [auto, own] = [await emulatorPlaces(emu, this.o.machine), await this.manual()];
+      const places = expectedPlaces(emu).flatMap(p => { const folder = own[`emu:${emu.id}:${p.slug}`]; return folder && !auto.places.some(a => a.slug === p.slug) ? [{ ...p, folder }] : []; });
+      return places.length ? { places: [...auto.places, ...places] } : auto;
+    })();
     this.placed.set(emu.id, { at: Date.now(), found });
     return found;
   }
+  /** Pastas que a pessoa mostrou porque o launcher não achou. */
+  private async manual(): Promise<Record<string, string>> {
+    try {
+      const raw = JSON.parse(await fs.readFile(path.join(this.o.dir, 'pastas-escolhidas.json'), 'utf8')) as Record<string, unknown>;
+      return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => /^emu:.+:\w+$/.test(e[0]) && typeof e[1] === 'string' && path.isAbsolute(e[1])));
+    } catch { return {}; }
+  }
+  async place(id: unknown, slug: unknown, folder: string) {
+    const emu = this.o.emulators().find(e => e.id === id);
+    if (!emu || !expectedPlaces(emu).some(p => p.slug === slug)) throw new Error('Pasta inválida.');
+    const key = `emu:${emu.id}:${slug}`, problem = await this.sync.problem(folder, key);
+    // Uma pasta do GameModeSync também serve: ela só aparece como já cuidada.
+    if (problem && !(await this.syncGames()).some(g => overlap(g.folder, folder))) throw new Error(problem);
+    const file = path.join(this.o.dir, 'pastas-escolhidas.json'), temp = file + '.tmp';
+    await fs.mkdir(this.o.dir, { recursive: true });
+    await fs.writeFile(temp, JSON.stringify({ ...await this.manual(), [key]: path.resolve(folder) }));
+    await fs.rename(temp, file);
+    this.placed.delete(emu.id);
+    this.touch();
+  }
+
+  /** Teste de integridade: confere os saves deste PC e a cópia da nuvem. Nunca envia, baixa por cima nem apaga nada. */
+  async test(id: unknown): Promise<CloudTest> {
+    const t = this.find(id), account = this.o.steamAccount(), lines: CloudTest['lines'] = [], signal = AbortSignal.timeout(5 * 60_000);
+    const add = (tone: CloudTest['tone'], text: string) => { lines.push({ tone, text: text[0].toUpperCase() + text.slice(1) }); };
+    const some = (names: string[]) => names.slice(0, 3).map(n => path.basename(n)).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : '');
+    const inSteam = !!t.steam && !!(await this.o.steam.supported([t.steam], account))?.has(t.steam);
+    if (t.steam) await this.refreshSteam().catch(() => {});
+    if (t.steam && inSteam) {
+      const state = await this.o.steam.state(t.steam, account), p = this.o.places;
+      add('ok', 'Este jogo usa a nuvem da Steam.');
+      if (state === 'off') add('alert', 'A nuvem deste jogo está desligada na Steam. Ligue nas propriedades do jogo, dentro da Steam.');
+      else if (state === 'conflict') add('alert', 'A Steam encontrou dois saves diferentes. Ao abrir o jogo ela pergunta qual usar.');
+      else if (state === 'pending') add('wait', 'A Steam ainda tem mudanças para sincronizar. Ela termina quando o jogo é aberto ou fechado.');
+      else if (state === 'synced') add('ok', 'A última sincronização da Steam terminou bem.');
+      const c = await this.o.steam.integrity(t.steam, account, { 1: t.dir, 2: p.documents, 3: p.local, 4: p.roaming, 12: path.join(path.dirname(p.local), 'LocalLow') }, signal);
+      if (!c?.total) add('wait', 'A Steam não deixou uma lista de arquivos neste PC, então não dá para comparar um por um.');
+      else {
+        if (c.same) add('ok', `${c.same} de ${c.total} arquivos iguais aos que a Steam guardou.`);
+        if (c.changed.length) add('wait', `${c.changed.length} mudaram depois da última sincronização: ${some(c.changed)}. A Steam envia ao abrir ou fechar o jogo.`);
+        if (c.missing.length) add('alert', `${c.missing.length} não estão mais neste PC: ${some(c.missing)}. Abra o jogo pela Steam para ela trazer de volta.`);
+        if (c.waiting) add('wait', `${c.waiting} ainda não foram confirmados pela Steam.`);
+        if (c.unknown) add('wait', `${c.unknown} ficam em uma pasta que o launcher não consegue conferir.`);
+      }
+    } else {
+      if (t.steam) add('wait', 'A Steam não oferece nuvem para este jogo. Alguns guardam o progresso na conta do próprio jogo (Xbox, Ubisoft, Rockstar), e isso o launcher não consegue ver.');
+      const { slots, note } = t.note ? { slots: [], note: t.note } : await this.slots(t);
+      if (!slots.length) add('wait', note ?? 'Ainda não encontrei a pasta de saves.');
+      const online = await this.connected();
+      let linked = 0;
+      for (const s of slots) {
+        const now = await this.slot(t, s), name = slots.length > 1 ? `${s.label}: ` : '';
+        if (now.owner === 'none') { add('wait', name + 'ainda fora da nuvem. Dá para ligar no painel Nuvem de saves.'); continue; }
+        linked++;
+        if (!online) { add('wait', name + 'entre no Google para conferir com a nuvem.'); continue; }
+        const link = (await this.sync.links())[s.key], other = now.owner === 'sync-app' ? (await this.syncGames()).find(g => now.folder && overlap(g.folder, now.folder)) : undefined;
+        const cloudId = link?.id ?? other?.id, folder = link?.folder ?? other?.folder, base = link ? link.base : other?.base ?? null;
+        if (now.owner === 'sync-app') add('ok', name + 'o GameModeSync deste PC cuida destes saves.');
+        if (!cloudId || !/^[\w-]{1,64}$/.test(cloudId) || !folder) { add('wait', name + 'ainda não subiu para a nuvem.'); continue; }
+        try {
+          const copy = await this.sync.verify(cloudId, signal);
+          if (!copy) { add('alert', name + 'não há nenhuma cópia deste save na nuvem.'); continue; }
+          add('ok', `${name}a cópia da nuvem está inteira: ${copy.files} ${copy.files === 1 ? 'arquivo conferido' : 'arquivos conferidos'}.`);
+          if (other && !other.plain) { add('wait', name + 'esta pasta tem ajustes próprios. Compare pelo GameModeSync.'); continue; }
+          const r = await this.sync.compare(cloudId, folder, base, signal);
+          add(r.status === 'synced' ? 'ok' : ASK.has(r.status) || ALERT.has(r.status) ? 'alert' : 'wait', name + (r.status === 'synced' ? 'o save deste PC é igual ao da nuvem.' : r.detail));
+        } catch (err) {
+          if (signal.aborted) throw new Error('A conferência demorou demais. Tente de novo com uma internet melhor.');
+          add('alert', name + (err instanceof CloudOffline ? 'sem internet para conferir agora.' : err instanceof LoginExpired ? 'o login do Google venceu. Entre de novo.' : err instanceof Error ? err.message : 'não consegui conferir.'));
+        }
+      }
+      if (!linked && t.steam) return { tone: 'wait', title: 'Este jogo ainda não está em nenhuma nuvem', lines };
+    }
+    const tone = lines.some(l => l.tone === 'alert') ? 'alert' : lines.some(l => l.tone === 'wait') ? 'wait' : 'ok';
+    return { tone, title: { ok: 'Tudo certo com os saves', wait: 'Confira os avisos', alert: 'Os saves precisam de atenção' }[tone], lines };
+  }
+
   private async slots(t: CloudTarget): Promise<{ slots: { key: string; label: string; folder?: string }[]; note?: string }> {
     if (!t.emulator) return { slots: [{ key: t.id, label: 'Saves' }] };
     const { places, note } = await this.emulator(t.emulator), prefix = `emu:${t.emulator.id}:`;
@@ -370,13 +451,14 @@ export class CloudService {
   /** Robô dos emuladores: tudo o que dá para ligar de uma vez. Só lê; ligar continua sendo `connect`, um por um. */
   async plan(only?: unknown): Promise<CloudPlan> {
     const wanted = Array.isArray(only) ? new Set(only.filter(x => typeof x === 'string')) : null, account = await this.state();
-    const out: CloudPlan = { account, places: [], games: [], done: [], notes: [] };
+    const out: CloudPlan = { account, places: [], games: [], done: [], missing: [], notes: [] };
     for (const [token, x] of this.tokens) if (Date.now() - x.at > 600_000) this.tokens.delete(token);
     const found: { emu: Emulator; key: string; slug: string; label: string; folder: string }[] = [], seen: string[] = [];
     for (const emu of this.o.emulators()) {
       if (wanted && !wanted.has(emu.id)) continue;
       this.placed.delete(emu.id); // a pasta pode ter nascido agora
       const t: CloudTarget = { id: 'emu:' + emu.id, name: emu.name, emulator: emu }, { slots, note } = await this.slots(t);
+      for (const p of expectedPlaces(emu)) if (!slots.some(s => s.key === `emu:${emu.id}:${p.slug}`)) out.missing.push({ id: emu.id, emulator: emu.name, ...p });
       if (!slots.length) { if (note) out.notes.push({ emulator: emu.name, text: note }); continue; }
       for (const s of slots) {
         const { owner } = await this.slot(t, s);

@@ -5,6 +5,7 @@
 // empréstimo ou de acesso restrito ficam fora da busca e são conferidos de novo antes de baixar.
 //
 // As páginas chegam uma a uma, em JPG, para uma pasta do perfil. Nada vem junto com o launcher.
+import { romStem } from './wiiu';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -184,7 +185,7 @@ export class Reading {
     const retro = this.io.catalog.retro, game = retro.games.find(g => g.id === id);
     if (!game) throw new Error('Jogo retrô inválido.');
     if (query !== undefined && (typeof query !== 'string' || query.length > 120)) throw new Error('Busca inválida.');
-    const titles = query ? [query] : [displayTitle(retro, game), game.title, path.parse(game.path).name];
+    const titles = query ? [query] : [displayTitle(retro, game), game.title, romStem(game.path)];
     const names = new Set(titles.map(t => norm(bare(t))).filter(Boolean)), main = norm(bare(titles[0])).split(' ').filter(Boolean);
     const system = game.origin ?? game.system;
     const found: ReadingResult[] = [];

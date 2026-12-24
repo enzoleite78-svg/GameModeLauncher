@@ -11,7 +11,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   for (const system of Object.keys(exts)) {
     const id = games.find(g => g[0] === system)?.[1];
     if (!id) { missing.push(system); continue; }
-    toggle = undefined; await js(`window.api.retroLaunch(${JSON.stringify(id)}).then(() => 1, e => { throw e; })`);
+    toggle = undefined; // O fim do jogo anterior depende da lista de processos do Windows, que pode demorar.
+    await until(() => js(`window.api.retroLaunch(${JSON.stringify(id)}).then(() => true, e => { if (/Já existe/.test(e.message)) return false; throw e; })`), 'Abrir ' + system);
     await until(() => !!toggle, 'Atalho ' + system); toggle();
     let win; await until(() => (win = BrowserWindow.getAllWindows().find(w => w.webContents.getURL().endsWith('#overlay'))) && win.isVisible() && !win.webContents.isLoading(), 'Menu ' + system);
     const run = code => win.webContents.executeJavaScript(code);

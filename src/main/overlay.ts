@@ -2,7 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import { inputAvailable, typeKey } from './native/sendInput';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { closeRetro, closeSteam, previousWindow, shutdown, steamTargets, suspend, volume } from './native/windows';
+import { alive, closeRetro, closeSteam, closeTargets, hasWindow, previousWindow, shutdown, steamTargets, suspend, volume, type Target } from './native/windows';
 import type { PauseInfo, PauseReply } from '../shared/pause';
 
 export interface RunningGame extends PauseInfo {
@@ -20,6 +20,9 @@ export class Overlay {
   hasController = () => false;
   /** v1.3: congela o jogo enquanto o menu está aberto e o devolve à frente (index.ts). */
   freezer?: { freeze(game: RunningGame): void; thaw(): void; park(): void; front(game: RunningGame): boolean };
+  /** Processos de um jogo da Epic, da GOG ou adicionado à mão (index.ts). */
+  targets?: (game: RunningGame) => Promise<Target[]>;
+  private watch?: NodeJS.Timeout;
   mode?: 'keyboard' | 'mouse';
   // O alvo é escolhido antes de o menu receber o foco.
   private targetWindow?: ReturnType<typeof previousWindow>;
@@ -63,6 +66,10 @@ export class Overlay {
       const game = this.game;
       if (game && !this.mode) setTimeout(() => { if (this.window === win && !this.mode && this.sameGame()) this.freezer?.freeze(game); }, 120);
     });
+    // O jogo fechou sozinho com o menu aberto: o menu sai junto.
+    clearInterval(this.watch);
+    if (this.game && !this.demo) this.watch = setInterval(() => { if (this.window !== win) return; if (!this.busy && !this.mode && !this.current()) this.leave(); }, 700);
+    this.watch?.unref?.();
     void win.loadURL(this.url).catch(() => { if (this.window === win) this.dismiss(); });
   }
 
@@ -98,6 +105,7 @@ export class Overlay {
     this.quick = false;
     this.mode=undefined;
     this.window = undefined;
+    clearInterval(this.watch);
     this.pending = undefined;
     this.busy = false;
     // Ao ir para o launcher o jogo continua parado; ele volta a rodar quando o launcher perde o foco.
@@ -116,6 +124,9 @@ export class Overlay {
     if (destination) this.main.webContents.send('pause:route', destination);
   }
 
+  /** O jogo acabou: fecha o menu e volta ao launcher, sem tentar trazer a janela do jogo de volta. */
+  private leave() { this.game = undefined; this.quick = false; this.previous = undefined; this.dismiss(); }
+
   private sameGame() {
     const now = this.current();
     return !!now && (typeof now.target === 'object' || now.target === this.game?.target) && now.start === this.game?.start && now.source === this.game.source &&
@@ -131,18 +142,35 @@ export class Overlay {
   private async prepareClose(win: BrowserWindow, game: RunningGame): Promise<PauseReply> {
     const title = 'Fechar ' + game.title + '?';
     if (this.demo) return this.ask(title, 'Jogo.exe · Motor.exe', 'Fechar jogo', async () => unavailable);
-    if(typeof game.target==='string')return {error:'Feche o jogo pela janela dele para encerrar a sessão.'};
-    if (typeof game.target === 'number') {
-      const dir = game.dir;
-      const targets = dir ? await steamTargets(dir) : [];
-      if (this.window !== win || !this.sameGame() || !dir || !targets.length)
+    if (typeof game.target !== 'object') {
+      const dir = game.dir, list = typeof game.target === 'number' ? () => dir ? steamTargets(dir) : Promise.resolve([]) : () => this.targets?.(game) ?? Promise.resolve([]);
+      const same = () => this.window === win && this.sameGame();
+      const end = (targets: Target[], force: boolean) => typeof game.target === 'number' ? closeSteam(dir!, targets, same, force) : closeTargets(list, targets, same, force);
+      const targets = await list();
+      if (this.window !== win || !this.sameGame() || !targets.length)
         return { error: 'Nenhum processo confirmado na pasta deste jogo.' };
+      // Fechou de verdade, ou sobrou só um processo de apoio sem janela. O jogo tem tempo de gravar o save.
+      const shown = hasWindow(targets);
+      const gone = async (tries: number) => {
+        for (let i = 0; i < tries && same(); i++) {
+          if (!targets.some(alive) || shown && i >= 20 && !hasWindow(targets)) return true;
+          await new Promise(resolve => setTimeout(resolve, 100));
+        }
+        return !same();
+      };
       return this.ask(title, targets.map(p => path.basename(p.file)).join(' · '), 'Fechar jogo', async () => {
         this.freezer?.thaw();
-        if (!this.sameGame() || !await closeSteam(dir, targets, () => this.window === win && this.sameGame()))
-          return { error: 'Não foi possível fechar todos os processos confirmados.' };
-        if (this.window === win) this.dismiss();
-        return {};
+        if (!this.sameGame()) return unavailable;
+        // Um processo de apoio pode recusar o pedido; quem decide é o jogo ter saído ou não.
+        await end(targets, false);
+        if (await gone(80)) { if (this.window === win) this.leave(); return {}; }
+        return this.ask('O jogo não respondeu. Forçar?', 'Você pode perder progresso não salvo.', 'Forçar', async () => {
+          if (!this.sameGame()) return unavailable;
+          await end(targets.filter(alive), true);
+          if (!await gone(30)) return { error: 'Não foi possível fechar o jogo.' };
+          if (this.window === win) this.leave();
+          return {};
+        });
       });
     }
     const pid = game.pid;
@@ -155,12 +183,12 @@ export class Overlay {
       for (let i = 0; i < 30 && this.window === win && this.sameGame(); i++)
         await new Promise(resolve => setTimeout(resolve, 100));
       if (this.window !== win || !this.sameGame()) {
-        if (this.window === win) this.dismiss();
+        if (this.window === win) this.leave();
         return {};
       }
       return this.ask('O jogo não respondeu. Forçar?', 'Você pode perder progresso não salvo.', 'Forçar', async () => {
         if (!this.sameGame() || !await closeRetro(pid, true)) return unavailable;
-        if (this.window === win) this.dismiss();
+        if (this.window === win) this.leave();
         return {};
       });
     });

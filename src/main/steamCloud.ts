@@ -1,11 +1,15 @@
 // Nuvem da Steam (v1.7): quais jogos têm Steam Cloud e como ficou a última sincronização. Só leitura local.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createReadStream } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { parseVdf, vobj, vstr } from './vdf';
 
 /** O que a própria Steam sabe de um jogo. */
 export interface CloudInfo { listed: boolean; quota: number; rules: boolean }
 export type SteamCloudState = 'synced' | 'pending' | 'conflict' | 'off' | 'idle';
+
+export interface SteamCheck { total: number; same: number; changed: string[]; missing: string[]; /** A Steam ainda não confirmou. */ waiting: number; /** Em pastas que o launcher não sabe conferir. */ unknown: number }
 
 type Node = { [key: string]: string | number | Node };
 const SHARD = 0x0756442a;
@@ -101,13 +105,47 @@ export class SteamCloud {
     if (!root) return null;
     const infos = await this.read(root, ids);
     if (!infos) return null;
-    const found = new Set<number>();
+    const found = new Set<number>(), seen = account ? await this.synced(root, account) : new Set<number>();
     for (const id of ids) {
       const x = infos.get(id);
       // Alguns jogos sincronizam sem anunciar na loja: têm espaço reservado e regras, ou já enviaram arquivos.
-      if (x && (x.listed || x.quota > 0 && x.rules) || (!x || x.quota > 0) && account && await exists(path.join(root, 'userdata', account, String(id), 'remotecache.vdf'))) found.add(id);
+      if (x && (x.listed || x.quota > 0 && x.rules) || (!x || x.quota > 0) && account && (seen.has(id) || await exists(path.join(root, 'userdata', account, String(id), 'remotecache.vdf')))) found.add(id);
     }
     return found;
+  }
+
+  /** Jogos que a Steam já sincronizou nesta conta, mesmo sem anunciar a nuvem na loja. */
+  private async synced(root: string, account: string) {
+    const out = new Set<number>();
+    try {
+      const apps = vobj(parseVdf(await fs.readFile(path.join(root, 'userdata', account, 'config', 'localconfig.vdf'), 'utf8')), 'UserLocalConfigStore', 'Software', 'Valve', 'Steam', 'apps') ?? {};
+      for (const id of Object.keys(apps)) if (vstr(vobj(apps, id), 'cloud', 'last_sync_state')) out.add(Number(id));
+    } catch { /* sem o arquivo, valem as outras pistas */ }
+    return out;
+  }
+
+  /** Compara os arquivos deste PC com os que a Steam anotou na última sincronização. Só lê. */
+  async integrity(id: number, account: string | null, dirs: Partial<Record<number, string>>, signal?: AbortSignal): Promise<SteamCheck | null> {
+    const root = this.steam();
+    if (!root || !account) return null;
+    const user = path.join(root, 'userdata', account, String(id));
+    let list: ReturnType<typeof vobj>;
+    try { list = vobj(parseVdf(await fs.readFile(path.join(user, 'remotecache.vdf'), 'utf8')), String(id)); } catch { return null; }
+    const out: SteamCheck = { total: 0, same: 0, changed: [], missing: [], waiting: 0, unknown: 0 };
+    for (const name of Object.keys(list ?? {})) {
+      const f = vobj(list, name);
+      if (!f) continue;
+      signal?.throwIfAborted();
+      out.total++;
+      if (vstr(f, 'syncstate') !== '1') { out.waiting++; continue; }
+      const where = Number(vstr(f, 'root')), base = where === 0 ? path.join(user, 'remote') : dirs[where], file = base && path.resolve(base, name.replace(/^%\w+%[\\/]?/, ''));
+      if (!base || !file || path.relative(base, file).startsWith('..')) { out.unknown++; continue; }
+      const stat = await fs.stat(file).catch(() => null);
+      if (!stat?.isFile()) out.missing.push(name);
+      else if (stat.size !== Number(vstr(f, 'size')) || await sha1(file, signal) !== vstr(f, 'sha')?.toLowerCase()) out.changed.push(name);
+      else out.same++;
+    }
+    return out;
   }
 
   private async read(root: string, ids: number[]) {
@@ -140,5 +178,10 @@ export class SteamCloud {
     const last = vstr(await apps(path.join(user, 'config', 'localconfig.vdf'), 'UserLocalConfigStore'), 'cloud', 'last_sync_state');
     return last ? STATES[last] ?? 'idle' : 'idle';
   }
+}
+async function sha1(file: string, signal?: AbortSignal) {
+  const hash = createHash('sha1');
+  for await (const chunk of createReadStream(file, { signal })) hash.update(chunk as Buffer);
+  return hash.digest('hex');
 }
 const exists = (p: string) => fs.stat(p).then(() => true, () => false);

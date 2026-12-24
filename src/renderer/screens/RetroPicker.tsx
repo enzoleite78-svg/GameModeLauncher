@@ -4,6 +4,7 @@ import { SYSTEMS, retroArtUrl, shelfOf, systemById, type RetroData, type RetroGa
 import { nav } from '../components/Modal';
 import type { ConsoleSound } from '../lib/consoleSound';
 import { useSettings } from '../lib/settings';
+import { useWiiU } from '../lib/wiiu';
 import { Picker, type PickerView } from './Picker';
 
 export const coverUrl = (data: RetroData, g: RetroGame) => retroArtUrl(data, g.id, 'front') ??
@@ -15,6 +16,7 @@ export function RetroPicker({ games, data, open, details, favorite, museum, setu
   museum?: () => void; setup: () => void; reading: () => void; active: boolean; consoleSound: ConsoleSound;
 }) {
   const { retroLayout, menuPlace, retroBox } = useSettings();
+  const wiiu = useWiiU();
   const fav = (g: RetroGame) => !!data.play[g.id]?.favorite;
   const filters = useMemo(() => [
     { id: 'all', name: 'Todos', count: games.length },
@@ -32,7 +34,7 @@ export function RetroPicker({ games, data, open, details, favorite, museum, setu
       back: retroArtUrl(data, g.id, 'back'), shape: shelfOf(g),
       hero: retroArtUrl(data, g.id, 'hero') ?? retroArtUrl(data, g.id, 'shot'), logo: retroArtUrl(data, g.id, 'logo'), desc: meta?.desc,
       facts: [sys.name, g.kind === 'port' ? 'Port' : g.kind === 'recomp' ? 'Recomp' : null, meta?.year, meta?.genre, g.tags[0], time].flatMap(f => f ? [String(f)] : []), favorite: fav(g),
-      cloud: 'retro:' + g.id,
+      cloud: 'retro:' + g.id, install: g.missing ? undefined : wiiu[g.id],
       missing: g.missing ? 'Arquivo indisponível agora' : undefined,
     };
   };

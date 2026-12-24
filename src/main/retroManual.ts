@@ -1,3 +1,4 @@
+import { romStem } from './wiiu';
 import { dialog, shell, type BrowserWindow } from 'electron';
 import fs, { type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
@@ -143,9 +144,9 @@ export class RetroManuals {
     const chosen = this.catalog.retro.manuals?.[game.id];
     const artDir = this.catalog.retroSystem(game.system).artDir;
     let file = chosen ? await fs.realpath(chosen).catch(() => null) : null;
-    const stem = path.parse(game.path).name;
+    const stem = romStem(game.path);
     const unique = !this.catalog.retro.games.some(g => g.id !== game.id && g.system === game.system &&
-      path.parse(g.path).name.toLowerCase() === stem.toLowerCase());
+      romStem(g.path).toLowerCase() === stem.toLowerCase());
     if (!chosen && artDir && unique) {
       const root = await fs.realpath(artDir).catch(() => null);
       if (root) {

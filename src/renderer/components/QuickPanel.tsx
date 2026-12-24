@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lowSpace } from '../../shared/storage';
 import { ModButtons } from './BackupControls';
 import { AudioOutputs } from './AudioOutputs';
-import { PlayModeButton } from './Gameplay';
 import { CloudPanel } from './CloudPanel';
 import { WirelessControls } from './WirelessControls';
 import { SystemControls,systemGroups,type SystemGroup } from './SystemControls';
@@ -195,7 +194,7 @@ export function QuickPanel({ external, close, deviceMode }: {
     </section> : <section key={id} data-quick-module={id} data-nav={id==='actions'?undefined:''}
       data-nav-key={id==='actions'?undefined:'quick-read-'+id} tabIndex={id==='actions'?undefined:-1}>
       <h2>{quickNames[id as QuickModule]}</h2>
-      {id==='actions'?<><PlayModeButton scope="quick"/><AudioOutputs scope="quick"/><div className="quick-buttons">{actions.map(([action,label])=>{
+      {id==='actions'?<><AudioOutputs scope="quick"/><div className="quick-buttons">{actions.map(([action,label])=>{
         // O painel dentro do launcher continua disponível em modo seguro.
         if (window.api.safeMode && (action === 'hud' || action === 'mouse' || action === 'keyboard' || action === 'discord')) return null;
         if (action === 'discord' && !settings.discordTab) return null;

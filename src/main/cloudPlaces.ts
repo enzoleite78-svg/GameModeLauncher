@@ -14,6 +14,15 @@ const DEEP: Record<string, [slug: string, label: string, ...parts: string[]][]> 
 };
 const ZERO = '0'.repeat(32);
 
+const STATES = new Set(['pcsx2', 'duckstation', 'retroarch', 'mgba', 'melonds', 'ppsspp', 'dolphin', 'rpcs3', 'azahar', 'citra', 'lime3ds', 'snes9x', 'mesen', 'flycast']);
+/** As pastas que cada emulador costuma ter, para avisar quando uma não foi achada. */
+export function expectedPlaces(emu: Pick<Emulator, 'preset' | 'systems'>): { slug: string; label: string }[] {
+  if (emu.preset === 'xemu') return [];
+  const saves = emu.preset !== 'dolphin' ? [{ slug: 'saves', label: 'Saves' }]
+    : [...emu.systems.includes('gc') ? [{ slug: 'gamecube', label: 'Saves do GameCube' }] : [], ...emu.systems.includes('wii') ? [{ slug: 'wii', label: 'Saves do Wii' }] : []];
+  return [...saves, ...emu.preset && STATES.has(emu.preset) ? [{ slug: 'states', label: 'Save states' }] : []];
+}
+
 function shared(dirs: string[]) {
   let common = dirs[0];
   for (const d of dirs) while (path.relative(common, d).startsWith('..')) { const up = path.dirname(common); if (up === common) return null; common = up; }

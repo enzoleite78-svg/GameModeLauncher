@@ -49,6 +49,20 @@ test('Steam Cloud: lê os três formatos e a situação de cada jogo', async t =
   assert.deepEqual([...await steam.supported([10, 20, 30], '7')], [10, 30]);
   assert.deepEqual([await steam.state(10, '7'), await steam.state(30, '7'), await steam.state(20, '7'), await steam.state(10, null)], ['synced', 'pending', 'idle', 'idle']);
   assert.equal(await new SteamCloud(() => null).supported([10]), null);
+  // A loja não anuncia a nuvem, mas a Steam já sincronizou: conta como nuvem.
+  w.put('appcache/appinfo/appinfo_0a.vdf', shard([[40, app(false, 5000)], [50, app(false)]]));
+  const list = JSON.parse(JSON.stringify(app(false, 5000)));  delete list.appinfo.ufs.savefiles;
+  w.put('appcache/appinfo/appinfo_0c.vdf', shard([[60, list]]));
+  w.put('userdata/7/config/localconfig.vdf', '"UserLocalConfigStore"{"Software"{"Valve"{"Steam"{"apps"{"60"{"cloud"{"last_sync_state" "synchronized"}}"50"{"cloud"{"last_sync_state" "synchronized"}}}}}}}');
+  assert.ok((await new SteamCloud(() => w.dir).supported([60], '7')).has(60));
+});
+test('Steam Cloud: o teste compara os arquivos com os que a Steam anotou', async t => {
+  const w = place(t), sum = s => crypto.createHash('sha1').update(s).digest('hex'), f = (name, root, body, state = 1) => `"${name}"{"root" "${root}" "size" "${body.length}" "sha" "${sum(body)}" "syncstate" "${state}"}`;
+  w.put('userdata/7/10/remotecache.vdf', `"10"{"ChangeNumber" "3" ${f('a.sav', 0, 'igual')} ${f('Jogo/b.sav', 2, 'antes')} ${f('c.sav', 0, 'sumiu')} ${f('d.sav', 0, 'x', 2)} ${f('e.sav', 9, 'x')} ${f('../../fora', 0, 'x')}}`);
+  w.put('userdata/7/10/remote/a.sav', 'igual'); w.put('Docs/Jogo/b.sav', 'agora');
+  const steam = new SteamCloud(() => w.dir);
+  assert.deepEqual(await steam.integrity(10, '7', { 2: w.at('Docs') }), { total: 6, same: 1, changed: ['Jogo/b.sav'], missing: ['c.sav'], waiting: 1, unknown: 2 });
+  assert.equal(await steam.integrity(11, '7', {}), null);
 });
 
 // ---------- motor ----------
@@ -509,7 +523,19 @@ test('robô dos emuladores: acha as pastas, sugere a da nuvem e não toca nas do
   assert.equal(plan.games.length, 1); assert.equal(plan.places[0].match, plan.games[0].id); assert.equal(plan.places[0].files, 1);
   const r = await service.connect(plan.places[0].token, plan.places[0].match);
   assert.equal(r.status, 'conflict', 'saves diferentes sempre perguntam'); assert.equal(w.read('A/Saves/a.srm'), 'daqui'); assert.equal(w.read('B/Saves/b.srm'), 'do sync');
-  plan = await service.plan();
+  // Pasta que faltou: a pessoa mostra. Teste de integridade: só lê e percebe um pacote estragado.
+  assert.deepEqual((await service.plan(['emu-C'])).missing.map(m => [m.id, m.slug]), [['emu-C', 'saves'], ['emu-C', 'states']]);
+  w.put('Meus/c.srm', 'daqui'); await service.place('emu-C', 'saves', w.at('Meus'));
+  const mine = await service.plan(['emu-C']); assert.equal(mine.places[0].path, w.at('Meus')); assert.deepEqual(mine.missing.map(m => m.slug), ['states']);
+  await assert.rejects(service.place('emu-C', '../x', w.at('Meus')), /inválida/); await assert.rejects(service.place('zzz', 'saves', w.at('Meus')), /inválida/);
+  assert.equal((await service.connect(mine.places[0].token, null)).status, 'synced');
+  assert.equal((await service.test('emu:emu-A')).tone, 'alert', 'saves diferentes');
+  const good = await service.test('emu:emu-C'); assert.equal(good.tone, 'ok', JSON.stringify(good)); assert.equal(w.read('Meus/c.srm'), 'daqui');
+  const zips = fs.readdirSync(w.at('Nuvem'), { recursive: true }).map(String).filter(f => f.endsWith('.zip')), key = JSON.parse(w.read('dados/saves.json')).links['emu:emu-C:saves'].id;
+  const pack = path.join('Nuvem', zips.find(f => f.includes(key))), bytes = fs.readFileSync(w.at(pack)); fs.writeFileSync(w.at(pack), bytes.subarray(0, bytes.length >> 1));
+  assert.equal((await service.test('emu:emu-C')).tone, 'alert', 'pacote cortado'); assert.equal(w.read('Meus/c.srm'), 'daqui'); fs.writeFileSync(w.at(pack), bytes);
+  assert.equal((await service.test('emu:emu-B')).tone !== 'ok', true);
+  plan = await service.plan(['emu-A', 'emu-B']);
   assert.deepEqual([plan.places.length, plan.done.map(d => d.by).sort()], [0, ['launcher', 'sync-app']]);
   service.stop();
 });

@@ -17,6 +17,7 @@ import { showSecondScreen } from '../components/SecondScreen';
 import { ArtEngine } from '../components/ArtFinder';
 import { SaveHomeAllModal, SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
 import { EmulatorCloudModal, EmulatorCloudPanel } from '../components/EmulatorCloud';
+import { SystemCloud } from '../components/SystemCloud';
 import type { SaveHomeState } from '../../shared/saveHome';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
@@ -134,7 +135,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
               );
             })}
           </div>
-          <SystemDetail key={sel} id={sel} state={state} call={call} busy={busy} toast={toast}
+          <SystemDetail key={sel} id={sel} state={state} call={call} busy={busy} toast={toast} cloud={ids => setModal({ kind: 'cloud', ids, back: 'rs-system-cloud' })}
             addEmulator={() => setModal({ kind: 'add', system: sel })} />
         </div>
       ) : (
@@ -188,8 +189,8 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
 type Call = ReturnType<typeof useCall>['call'];
 
 /** Detalhe de um console: pastas, subpastas, escanear agora, emuladores, testar. */
-function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
-  id: string; state: RetroState; call: Call; busy: boolean; toast: Toast; addEmulator: () => void;
+function SystemDetail({ id, state, call, busy, toast, addEmulator, cloud }: {
+  cloud: (ids: string[]) => void; id: string; state: RetroState; call: Call; busy: boolean; toast: Toast; addEmulator: () => void;
 }) {
   const sys = systemById(id)!;
   const cfg = state.data.systems[id] ?? emptySystem();
@@ -254,6 +255,7 @@ function SystemDetail({ id, state, call, busy, toast, addEmulator }: {
         </div>
       </>}
 
+      {!ports && !window.api.safeMode && (used => !!used.length && <SystemCloud ids={used} open={() => cloud(used)} toast={toast} />)([...new Set([cfg.emulator, cfg.alt].filter((e): e is string => !!e))])}
       <RetroFolders system={id} config={cfg} />
       <RetroSaveOptions system={id} config={cfg} />
       <RetroBios system={id} />

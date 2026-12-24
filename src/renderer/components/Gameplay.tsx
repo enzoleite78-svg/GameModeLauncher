@@ -1,4 +1,4 @@
-// Preparo em volta do jogo (v1.8): HDR, uma ou duas telas, Modo Jogo e botões extras do controle.
+// Preparo em volta do jogo (v1.8): HDR, uma ou duas telas e botões extras do controle.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ExtraButton, ExtraPad, ExtrasState, HdrChoice, ModeOption, PadTarget, PlayModeChange, PlayModeState, PlayOptions, ScreenAsk } from '../../shared/gameplay';
 import { focusByKey } from '../lib/nav';
@@ -64,64 +64,6 @@ export function ScreensGuard({ toast }: { toast: Toast }) {
   const close = () => { setAsk(null); const back = focus.current; focus.current = null; requestAnimationFrame(() => back?.isConnected && back.focus({ preventScroll: true })); };
   return ask && <ChooseScreens key={ask.token} ask={ask} close={close} />;
 }
-// ---------- Modo Jogo ----------
-function useMode(brief: boolean) {
-  const [state, setState] = useState<PlayModeState>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const load = useCallback(() => void window.api.playMode(brief).then(setState).catch(err => setError(failed(err))), [brief]);
-  useEffect(load, [load]);
-  const run = async (work: () => Promise<PlayModeState>, reload = false) => {
-    if (busy) return;
-    setBusy(true); setError('');
-    try { setState(await work()); sfx.accept(); if (reload) load(); } catch (err) { sfx.error(); setError(failed(err)); } finally { setBusy(false); }
-  };
-  return { state, busy, error, toggle: () => run(() => window.api.togglePlayMode(), !brief), change: (c: PlayModeChange) => run(() => window.api.changePlayMode(c)) };
-}
-/** Botão do acesso rápido. */
-export function PlayModeButton({ scope }: { scope: string }) {
-  const { state, busy, error, toggle } = useMode(true);
-  if (!state || window.api.safeMode) return null;
-  const text = busy ? state.on ? 'Desligando…' : 'Ligando…' : state.on ? 'Ligado' : state.empty ? 'Escolha o que ele faz em Configurações → Modo Jogo' : 'Desligado';
-  return <div className="play-quick">
-    <button {...nav(scope + '-playmode')} className="play-toggle" aria-pressed={state.on} aria-busy={busy} onClick={() => void toggle()}><span>Modo Jogo<small>{text}</small></span><i /></button>
-    {[...state.notes, ...error ? [error] : []].map(n => <p key={n} className="quick-error" role="alert">{n}</p>)}
-  </div>;
-}
-
-function Options({ title, note, prefix, list, pick, none }: { title: string; note: string; prefix: string; list: ModeOption[]; pick: (o: ModeOption | null) => void; none?: string }) {
-  return <section className="set-group" aria-label={title}>
-    <h3>{title}</h3><p className="setting-note">{note}</p>
-    {none && <button {...nav(`mode-${prefix}-none`)} className="setup-line" role="radio" aria-checked={!list.some(o => o.chosen)} onClick={() => pick(null)}>{none} <span>{list.some(o => o.chosen) ? '' : '✓'}</span></button>}
-    {list.map((o, i) => <button key={o.id} {...nav(`mode-${prefix}-${i}`)} className="setup-line" role={none ? 'radio' : 'switch'} aria-checked={o.chosen} onClick={() => pick(o)}>
-      <div className="row-text">{o.name}{!o.active && prefix !== 'plan' && !(prefix === 'audio' && !o.chosen) && <small>{prefix === 'program' ? 'Fechado agora' : prefix === 'screen' ? 'Apagada agora' : 'Não está em uso'}</small>}</div> {none ? <span>{o.chosen ? '✓' : ''}</span> : <i />}</button>)}
-    {!list.length && !none && <p className="setting-note">Nada para mostrar agora.</p>}
-  </section>;
-}
-export function PlayModeSettings({ toast }: { toast: Toast }) {
-  const { state, busy, error, toggle, change } = useMode(false);
-  if (window.api.safeMode) return <p className="setting-note">O Modo Jogo fica desligado no modo seguro.</p>;
-  if (!state) return <p className="setting-note">{error || 'Consultando…'}</p>;
-  return <>
-    <section className="set-group">
-      <p className="setting-note">Um botão que prepara o PC para jogar. Ao desligar, ele desfaz só o que mudou e reabre os programas que fechou. O mesmo botão fica no acesso rápido, em Início.</p>
-      <button {...nav('mode-toggle')} className="setup-line" role="switch" aria-checked={state.on} aria-busy={busy} disabled={state.empty && !state.on} onClick={() => void toggle()}>
-        <div className="row-text">Modo Jogo<small>{busy ? 'Um instante…' : state.on ? 'Ligado agora' : state.empty ? 'Escolha abaixo pelo menos uma coisa' : 'Desligado'}</small></div> <i /></button>
-      {[...state.notes, ...error ? [error] : []].map(n => <p key={n} className="play-note" role="alert">{n}</p>)}
-      {state.on && <p className="setting-note">O que você mudar agora vale na próxima vez que ligar.</p>}
-      <ModeOnNote what="o modo de jogo" />
-      <Toggle k="playModeStart" label="Ligar junto com o launcher" toast={toast} />
-      <Toggle k="playModeExit" label="Desligar ao sair do launcher" toast={toast} />
-    </section>
-    <Options title="Telas" note="Ficam acesas só as que você marcar. Sem nenhuma marcada, as telas não mudam." prefix="screen" list={state.screens} pick={o => void change({ kind: 'screen', id: o!.id })} />
-    <section className="set-group" aria-label="HDR"><h3>HDR</h3>
-      <button {...nav('mode-hdr')} className="setup-line" role="switch" aria-checked={state.hdr} onClick={() => void change({ kind: 'hdr', on: !state.hdr })}>Ligar o HDR nas telas acesas <i /></button></section>
-    <Options title="Saída de som" note="Para onde o som vai enquanto o modo estiver ligado." prefix="audio" none="Não mudar" list={state.audio} pick={o => void change({ kind: 'audio', id: o?.id ?? null })} />
-    <Options title="Energia" note="Plano do Windows usado durante o modo." prefix="plan" none="Não mudar" list={state.plans} pick={o => void change({ kind: 'plan', id: o?.id ?? null })} />
-    <Options title="Programas para fechar" note="Primeiro é feito um pedido normal, como no X da janela. Se não fecharem em 4 segundos, são encerrados: salve o que estiver fazendo neles." prefix="program" list={state.programs} pick={o => void change({ kind: 'program', id: o!.id })} />
-  </>;
-}
-
 // ---------- Botões extras ----------
 const place = (pad: ExtraPad, b: ExtraButton) => `${b.back ? 'De trás' : 'Pequeno de cima'}, ${pad.buttons.indexOf(b) % 2 ? 'direita' : 'esquerda'} (${b.id})`;
 

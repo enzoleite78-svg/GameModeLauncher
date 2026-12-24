@@ -1,3 +1,4 @@
+import { romStem } from './wiiu';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -397,7 +398,7 @@ export class ScreenScraper {
       const title = typeof query === 'string' ? query.trim() : game.kind === 'rom' ? displayTitle(this.deps.catalog.retro, game) : game.title;
       let entry: Entry | undefined;
       if (query === undefined && game.kind === 'rom') {
-        const args: Record<string, string> = { romtype: 'rom', romnom: path.basename(game.path), romtaille: String(hash?.size ?? game.size) };
+        const args: Record<string, string> = { romtype: 'rom', romnom: game.system === 'wiiu' ? romStem(game.path) + '.wua' : path.basename(game.path), romtaille: String(hash?.size ?? game.size) };
         if (hash) Object.assign(args, { crc: hash.crc, md5: hash.md5, sha1: hash.sha1 });
         entry = await this.lookup('jeuInfos.php', system, args, hash, credentials);
         if (stopped()) return { state: 'idle', message: 'Busca cancelada.' };

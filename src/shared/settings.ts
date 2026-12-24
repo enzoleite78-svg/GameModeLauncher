@@ -102,9 +102,6 @@ export interface Settings {
   twoScreens: boolean;
   /** v1.8: botões extras do controle nos jogos do Retrô. */
   extraButtons: boolean;
-  /** v1.8: Modo Jogo ao abrir e ao sair do launcher. */
-  playModeStart: boolean;
-  playModeExit: boolean;
   /** Abrir o GameModeSync minimizado junto com o launcher. */
   syncStart: boolean;
   detailsURL: string | null;
@@ -120,7 +117,7 @@ export const defaultSettings: Settings = {
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
   sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
   pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', menuPlace: 'top', retroBox: 'medium', pcBox3d: false, syncStart: false,
-  autoHdr: false, twoScreens: true, extraButtons: true, playModeStart: false, playModeExit: false,
+  autoHdr: false, twoScreens: true, extraButtons: true,
   detailsURL: null,
 };
 
@@ -136,7 +133,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['pcAutoArt','autoHdr','twoScreens','extraButtons','playModeStart','playModeExit','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['pcAutoArt','autoHdr','twoScreens','extraButtons','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {
