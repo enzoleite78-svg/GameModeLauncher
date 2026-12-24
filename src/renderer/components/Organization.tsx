@@ -21,7 +21,7 @@ export function FilterEditor({ scope, close }: { scope: string; close: () => voi
   }
   return <Modal initial="progress-all" close={close}>
     <h2 id="folder-title">Filtrar jogos</h2>
-    {(Object.keys(labels) as (keyof Filters)[]).map(k =>
+    {(Object.keys(labels) as (keyof typeof choices)[]).map(k =>
       <section className="filter-options" key={k}>
         <h3>{labels[k]}</h3>
         {Object.entries(choices[k]).map(([value, label]) =>

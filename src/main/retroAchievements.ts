@@ -6,6 +6,7 @@ import { Buffer } from 'node:buffer';
 import { RA_CARTS, isRaDisc, validRaHash, RetroAchievementHashes } from './retroAchievementHash';
 import { imageInfo, readLimited } from './retroArt';
 import type { RaCredentials } from './steamKey';
+import type { ShelfRefresh } from '../shared/achievementShelf';
 import type { RaResult } from '../shared/retroAchievements';
 import type { Achievement } from '../shared/types';
 import type { ImageCache } from './imageCache';
@@ -17,11 +18,18 @@ const LIST_LIMIT = 32 * 1024 ** 2;
 const PROGRESS_LIMIT = 4 * 1024 ** 2;
 const ICON_LIMIT = 1024 ** 2;
 const badgeFile = /^[0-9]{1,12}(?:_lock)?\.png$/;
+/** Ícone do jogo no site (pasta Images), com um "i" na frente para não se confundir com o de uma conquista. */
+const gameIcon = /^i[0-9]{1,12}\.png$/;
+const ACCOUNT_TTL = 2 * 60_000;
+/** Jogos consultados por pedido: a tela mostra o que chegou e pede o resto. */
+const ACCOUNT_STEP = 12;
 const localBadge = /^gameimg:\/\/ra-badge\/[0-9]{1,12}(?:_lock)?\.png$/;
 type Json = Record<string, unknown>;
 type Index = Record<string, number>;
 // v1.2: título e jogo do launcher entram no cache para a estante de conquistas.
-type Progress = { items: Achievement[]; hardcore?: number; title?: string; game?: string };
+type Progress = { items: Achievement[]; hardcore?: number; title?: string; game?: string; image?: string };
+/** Um jogo da conta com pelo menos uma conquista. */
+type Played = { id: number; system: number; earned: number; hardcore: number; total: number; image?: string };
 const gameRef = /^[^\x00-\x1f\x7f]{1,200}$/;
 // A API devolve "AAAA-MM-DD HH:MM:SS" em UTC.
 function earned(value: unknown) {
@@ -109,7 +117,7 @@ function cachedProgress(value: unknown, key: string): Progress | null {
       ...(typeof item.points === 'number' && Number.isInteger(item.points) && item.points >= 0 && item.points <= 1000 ? { points: item.points } : {}) });
   }
   const title = cleanText(row.title, key, 160);
-  return { items, ...(title ? { title } : {}), ...(typeof row.game === 'string' && gameRef.test(row.game) ? { game: row.game } : {}), hardcore: typeof row.hardcore === 'number' && Number.isInteger(row.hardcore) &&
+  return { items, ...(title ? { title } : {}), ...(typeof row.game === 'string' && gameRef.test(row.game) ? { game: row.game } : {}), ...(typeof row.image === 'string' && gameIcon.test(row.image) ? { image: row.image } : {}), hardcore: typeof row.hardcore === 'number' && Number.isInteger(row.hardcore) &&
     row.hardcore >= 0 && row.hardcore <= items.length ? row.hardcore : undefined };
 }
 
@@ -174,7 +182,7 @@ export class RetroAchievements {
   }
 
   // Os endpoints e os hosts são fixos. Redirecionamentos são recusados antes de reenviar a URL com a chave.
-  private async api(endpoint: 'API_GetGameList' | 'API_GetGameInfoAndUserProgress', query: Record<string, string>, key: string, limit: number) {
+  private async api(endpoint: 'API_GetUserCompletionProgress' | 'API_GetGameList' | 'API_GetGameInfoAndUserProgress', query: Record<string, string>, key: string, limit: number) {
     const url = new URL('https://retroachievements.org/API/' + endpoint + '.php');
     url.search = new URLSearchParams({ ...query, y: key }).toString();
     const response = await (this.options.transport ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
@@ -197,26 +205,82 @@ export class RetroAchievements {
     }
   }
 
-  private async progress(system: number, id: number, credentials: RaCredentials, revision: number, refresh: boolean, game?: string) {
+  private async progress(system: number, id: number, credentials: RaCredentials, revision: number, refresh: boolean, game?: string, account?: { image?: string }) {
     const file = 'progress-' + system + '-' + id + '-' + accountId(credentials.username) + '.json';
     const saved = await this.load<Progress>(file, PROGRESS_LIMIT);
     const cached = saved && cachedProgress(saved.data, credentials.key);
-    if (cached) {
+    if (cached && !account) {
       const stale = this.now() - saved!.at >= PROGRESS_TTL;
       if (!stale || !refresh) return { ...cached, stale };
     }
     try {
       const data = await this.request(file + ':' + revision, async () => {
         const raw = await this.api('API_GetGameInfoAndUserProgress', { g: String(id), u: credentials.username }, credentials.key, PROGRESS_LIMIT);
-        const result = { ...readProgress(raw, id, system, credentials.key), ...(game && gameRef.test(game) ? { game } : {}) };
+        // O vínculo com o jogo do launcher e o ícone do site valem mesmo quando só o outro lado consultou.
+        const link = game && gameRef.test(game) ? game : cached?.game, image = account?.image ?? cached?.image;
+        const result = { ...readProgress(raw, id, system, credentials.key), ...(link ? { game: link } : {}), ...(image ? { image } : {}) };
         if (revision === this.revision) await this.save(file, result).catch(() => {});
         return result;
       });
       return { ...data, stale: false };
     } catch (error) {
-      if (cached) return { ...cached, stale: true };
+      if (cached && !account) return { ...cached, stale: true };
       throw error;
     }
+  }
+
+  /** Já pedidos desde a última lista: nenhum jogo é consultado duas vezes seguidas, dê certo ou não. */
+  private tried = new Set<string>();
+  /** Lista dos jogos em que a conta tem conquistas, em qualquer emulador ou PC. */
+  private async played(credentials: RaCredentials, revision: number): Promise<{ at: number; games: Played[] }> {
+    const file = 'account-' + accountId(credentials.username) + '.json', saved = await this.load<{ games: Played[] }>(file, PROGRESS_LIMIT);
+    if (saved && Array.isArray(saved.data.games) && this.now() - saved.at < ACCOUNT_TTL) return { at: saved.at, games: saved.data.games };
+    return this.request(file + ':' + revision, async () => {
+      const at = this.now(), games = new Map<number, Played>(), count = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : 0;
+      for (let page = 0; page < 10; page++) {
+        const raw = object(await this.api('API_GetUserCompletionProgress', { u: credentials.username, c: '500', o: String(page * 500) }, credentials.key, PROGRESS_LIMIT));
+        if (!Array.isArray(raw.Results)) throw new Error('Lista inválida.');
+        for (const value of raw.Results) {
+          const row = object(value), image = typeof row.ImageIcon === 'string' ? /^\/Images\/([0-9]{1,12})\.png$/.exec(row.ImageIcon)?.[1] : undefined;
+          if (positiveId(row.GameID) && positiveId(row.ConsoleID) && count(row.NumAwarded)) games.set(row.GameID, { id: row.GameID, system: row.ConsoleID, earned: count(row.NumAwarded),
+            hardcore: count(row.NumAwardedHardcore), total: count(row.MaxPossible), ...(image ? { image: 'i' + image + '.png' } : {}) });
+        }
+        if (raw.Results.length < 500) break;
+      }
+      const data = { games: [...games.values()] };
+      this.tried.clear();
+      if (revision === this.revision) await this.save(file, data).catch(() => {});
+      return { at, ...data };
+    });
+  }
+
+  /** Traz as conquistas da conta para a estante, alguns jogos por vez e só os que mudaram. */
+  async syncAccount(): Promise<ShelfRefresh> {
+    const revision = this.revision;
+    let changed = false;
+    try {
+      const credentials = await this.options.credentials();
+      if (!credentials) return { status: 'no-key', changed, more: false };
+      // Durante uma partida a rede fica para o jogo.
+      if (this.options.playing?.()) return { status: 'ok', changed, more: false };
+      const { at, games } = await this.played(credentials, revision), wait: Played[] = [];
+      for (const g of games) {
+        const name = 'progress-' + g.system + '-' + g.id + '-' + accountId(credentials.username) + '.json';
+        if (this.tried.has(name)) continue;
+        const saved = await this.load<Progress>(name, PROGRESS_LIMIT), old = saved && cachedProgress(saved.data, credentials.key);
+        // Consultado depois da lista, ou com os mesmos números: não mudou nada.
+        if (old && (saved!.at >= at || old.items.length === g.total && old.items.filter(i => i.unlocked).length === g.earned && old.items.filter(i => i.hardcore).length === g.hardcore)) continue;
+        wait.push(g);
+      }
+      let errors = 0;
+      for (const g of wait.slice(0, ACCOUNT_STEP)) {
+        if (revision !== this.revision) return { status: 'ok', changed: true, more: false };
+        this.tried.add('progress-' + g.system + '-' + g.id + '-' + accountId(credentials.username) + '.json');
+        try { await this.progress(g.system, g.id, credentials, revision, true, undefined, { image: g.image }); changed = true; errors = 0; }
+        catch { if (++errors >= 3) return { status: 'error', changed, more: false }; }
+      }
+      return { status: 'ok', changed, more: wait.length > ACCOUNT_STEP };
+    } catch { return { status: 'error', changed, more: false }; }
   }
 
   // Consolida somente progresso salvo para a conta atual, sem resolver hashes nem consultar a API.
@@ -241,7 +305,7 @@ export class RetroAchievements {
 
   /** v1.2: progresso salvo da conta atual para a estante de conquistas. Sem rede. */
   async cachedShelf() {
-    const out: { system: number; id: number; title?: string; game?: string; items: Achievement[] }[] = [];
+    const out: { system: number; id: number; title?: string; game?: string; image?: string; items: Achievement[] }[] = [];
     const revision = this.revision;
     const credentials = await this.options.credentials().catch(() => null);
     if (!credentials) return null;
@@ -256,7 +320,8 @@ export class RetroAchievements {
         const badge = item.icon?.slice('gameimg://ra-badge/'.length);
         if (badge && badgeFile.test(badge)) this.knownBadges.add(badge);
       }
-      out.push({ system: Number(match[1]), id: Number(match[2]), title: progress.title, game: progress.game, items: progress.items });
+      out.push({ system: Number(match[1]), id: Number(match[2]), title: progress.title, game: progress.game, ...(progress.image ? { image: 'gameimg://ra-badge/' + progress.image } : {}), items: progress.items });
+      if (progress.image) this.knownBadges.add(progress.image);
     }
     return revision === this.revision ? out : null;
   }
@@ -300,7 +365,7 @@ export class RetroAchievements {
   async serve(url: URL) {
     if (url.hostname !== 'ra-badge') return null;
     const name = url.pathname.slice(1);
-    if (url.search || !badgeFile.test(name) || !this.knownBadges.has(name)) return new Response(null, { status: 404 });
+    if (url.search || !badgeFile.test(name) && !gameIcon.test(name) || !this.knownBadges.has(name)) return new Response(null, { status: 404 });
     const file = this.options.imageCache.retroBadgePath(name);
     try {
       const bytes = await this.request('image:' + name, async () => {
@@ -311,7 +376,7 @@ export class RetroAchievements {
           }
         }
         const generation = this.options.imageCache.generation;
-        const remote = new URL('/Badge/' + name, 'https://media.retroachievements.org');
+        const remote = new URL(gameIcon.test(name) ? '/Images/' + name.slice(1) : '/Badge/' + name, 'https://media.retroachievements.org');
         const response = await (this.options.transport ?? fetch)(remote, { redirect: 'error', signal: AbortSignal.timeout(8000) });
         const payload = await download(response, ICON_LIMIT);
         imageInfo(payload);

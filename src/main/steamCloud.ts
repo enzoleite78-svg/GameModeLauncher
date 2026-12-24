@@ -11,11 +11,11 @@ export type SteamCloudState = 'synced' | 'pending' | 'conflict' | 'off' | 'idle'
 
 export interface SteamCheck { total: number; same: number; changed: string[]; missing: string[]; /** A Steam ainda não confirmou. */ waiting: number; /** Em pastas que o launcher não sabe conferir. */ unknown: number }
 
-type Node = { [key: string]: string | number | Node };
+export type Node = { [key: string]: string | number | Node };
 const SHARD = 0x0756442a;
 
 /** KeyValues binário. As chaves vêm de uma tabela de textos (formato novo) ou no próprio lugar (antigo). */
-function binary(b: Buffer, start: number, end: number, strings: string[] | null): Node {
+export function binary(b: Buffer, start: number, end: number, strings: string[] | null, stopped?: { at: number }): Node {
   let i = start;
   const text = () => {
     const stop = b.indexOf(0, i);
@@ -37,11 +37,13 @@ function binary(b: Buffer, start: number, end: number, strings: string[] | null)
       if (type === 0) node[key] = read(depth + 1);
       else if (type === 1) node[key] = text();
       else if (type === 2) { node[key] = b.readInt32LE(i); i += 4; }
-      else if (type === 7) { node[key] = Number(b.readBigUInt64LE(i)); i += 8; }
+      else if (type === 7 || type === 10) { node[key] = Number(b.readBigUInt64LE(i)); i += 8; }
       else throw new Error('tipo');
     }
   };
-  return read(0);
+  const node = read(0);
+  if (stopped) stopped.at = i;
+  return node;
 }
 
 const table = (b: Buffer, at: number, count: number) => {
@@ -54,7 +56,7 @@ const table = (b: Buffer, at: number, count: number) => {
   }
   return out;
 };
-const child = (node: Node | undefined, key: string) => { const v = node?.[key]; return v && typeof v === 'object' ? v : undefined; };
+export const child = (node: Node | undefined, key: string) => { const v = node?.[key]; return v && typeof v === 'object' ? v : undefined; };
 
 function info(raw: Node): CloudInfo {
   const app = child(raw, 'appinfo') ?? raw, ufs = child(app, 'ufs');
@@ -63,10 +65,10 @@ function info(raw: Node): CloudInfo {
 }
 
 /** Um arquivo appinfo: o único de antes (versões 28 e 29) ou uma das 256 partes de hoje. */
-export function readAppInfo(b: Buffer, wanted: Set<number>, out = new Map<number, CloudInfo>()) {
+export function readAppInfo<T = CloudInfo>(b: Buffer, wanted: Set<number>, out = new Map<number, T>(), pick: (raw: Node) => T = info as (raw: Node) => T) {
   const add = (id: number, start: number, end: number, strings: string[] | null) => {
     // Um registro estranho não derruba os outros.
-    try { out.set(id, info(binary(b, start, end, strings))); } catch { /* fica sem informação */ }
+    try { out.set(id, pick(binary(b, start, end, strings))); } catch { /* fica sem informação */ }
   };
   const magic = b.readUInt32LE(0);
   if (magic === SHARD) {
@@ -91,6 +93,12 @@ export function readAppInfo(b: Buffer, wanted: Set<number>, out = new Map<number
     at = end;
   }
   return out;
+}
+
+export async function appInfoFiles(root: string) {
+  const cache = path.join(root, 'appcache'), parts = path.join(cache, 'appinfo');
+  const names = (await fs.readdir(parts).catch(() => [] as string[])).filter(n => /^appinfo_[0-9a-f]{2}\.vdf$/i.test(n));
+  return names.length ? names.map(n => path.join(parts, n)) : [path.join(cache, 'appinfo.vdf')];
 }
 
 const STATES: Record<string, SteamCloudState> = { synchronized: 'synced', changesincloud: 'pending', changeslocally: 'pending', conflictingchanges: 'conflict' };
@@ -150,10 +158,7 @@ export class SteamCloud {
 
   private async read(root: string, ids: number[]) {
     try {
-      const cache = path.join(root, 'appcache'), parts = path.join(cache, 'appinfo');
-      const names = (await fs.readdir(parts).catch(() => [] as string[])).filter(n => /^appinfo_[0-9a-f]{2}\.vdf$/i.test(n));
-      const files = names.length ? names.map(n => path.join(parts, n)) : [path.join(cache, 'appinfo.vdf')];
-      const stats = await Promise.all(files.map(f => fs.stat(f)));
+      const files = await appInfoFiles(root), stats = await Promise.all(files.map(f => fs.stat(f)));
       const stamp = stats.map(s => s.mtimeMs + ':' + s.size).join(), key = [...ids].sort((a, b) => a - b).join();
       if (this.data?.stamp === stamp && this.data.ids === key) return this.data.map;
       const wanted = new Set(ids), map = new Map<number, CloudInfo>();

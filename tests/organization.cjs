@@ -76,6 +76,14 @@ test('validação rejeita dados inválidos e preserva a gravação anterior', as
   assert.deepEqual((await reload()).snapshot().organization, data);
 });
 
+test('família da Steam: filtro opcional, o catálogo antigo continua válido', async t => {
+  const reload = fixture(t), store = await reload();
+  for (const family of ['yes', 'no']) { await store.saveOrganization({ ...data, filters: { library: { ...noFilters, family } } }); assert.equal((await reload()).snapshot().organization.filters.library.family, family); }
+  for (const family of ['x', undefined, 1]) assert.throws(() => store.saveOrganization({ ...data, filters: { library: { ...noFilters, family } } }));
+  const list = [{ ...games[0], family: true }, games[1]], show = family => list.filter(g => matches(g, { ...noFilters, ...(family && { family }) }, user, false)).length;
+  assert.deepEqual([show(), show('all'), show('yes'), show('no')], [2, 2, 1, 1]);
+});
+
 test('quatro filtros se combinam por interseção e respeitam limites de tempo', () => {
   const game = games[1];
   assert.ok(matches(game, filters, user, true));

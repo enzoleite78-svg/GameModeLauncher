@@ -518,7 +518,7 @@ test('robô dos emuladores: acha as pastas, sugere a da nuvem e não toca nas do
   assert.equal(plan.account.state, 'signed-out'); assert.deepEqual(plan.places.map(p => [p.key, p.token]), [['emu:emu-A:saves', '']]); assert.deepEqual(plan.games, []);
   await service.enter();
   plan = await service.plan(['emu-A', 'emu-B', 'emu-C', 7]);
-  assert.deepEqual(plan.done, [{ emulator: 'Snes9x', label: plan.done[0].label, by: 'sync-app' }]);
+  assert.deepEqual(plan.done, [{ emulator: 'Snes9x', label: plan.done[0].label, by: 'sync-app', key: 'emu:emu-B:saves', name: 'Snes9x B', folder: w.at('B/Saves') }]);
   assert.equal(plan.places.length, 1); assert.equal(plan.notes.length, 1, 'sem pasta ainda: explica');
   assert.equal(plan.games.length, 1); assert.equal(plan.places[0].match, plan.games[0].id); assert.equal(plan.places[0].files, 1);
   const r = await service.connect(plan.places[0].token, plan.places[0].match);
@@ -537,5 +537,28 @@ test('robô dos emuladores: acha as pastas, sugere a da nuvem e não toca nas do
   assert.equal((await service.test('emu:emu-B')).tone !== 'ok', true);
   plan = await service.plan(['emu-A', 'emu-B']);
   assert.deepEqual([plan.places.length, plan.done.map(d => d.by).sort()], [0, ['launcher', 'sync-app']]);
+  // Trocar a pasta da nuvem: só para uma livre, sem perder a antiga e perguntando quando os saves são diferentes.
+  const C = 'emu:emu-C:saves', record = id => JSON.parse(w.read('Nuvem/GameModeSync/jogos/' + id + '/jogo.json')), before = JSON.stringify(record(key));
+  w.put('deck-b/c.srm', 'outra pasta'); await other.connect('y', 'Outra pasta', w.at('deck-b'), null); w.put('deck-c/c.srm', 'ocupada'); await other.connect('z', 'Ocupada', w.at('deck-c'), null);
+  const ids = JSON.parse(w.read('deck/saves.json')).links;
+  const state = JSON.parse(w.read('Roaming/GameModeSync/estado.json')); state.jogos[0].id = ids.z.id; w.put('Roaming/GameModeSync/estado.json', JSON.stringify(state)); service.foreign = undefined; service.sync.listing = undefined;
+  const free = await service.swapOptions(C); assert.deepEqual(free.games.map(g => g.name), ['Outra pasta'], 'sem as que já estão em uso aqui'); assert.equal(free.name, record(key).nome);
+  for (const id of [ids.z.id, ids.x.id, key, 'inventada', 7, undefined]) await assert.rejects(service.swap(C, id), /não está livre/);
+  // Pasta do GameModeSync: sem a versão que aceita, só explica; com ela, faz o pedido e lê a resposta.
+  const B = 'emu:emu-B:saves', asked = [], reply = (situacao, extra) => { service.o.askSwap = async args => { asked.push(args); if (situacao) w.put('Roaming/GameModeSync/respostas/troca-' + args.at(-1) + '.json', JSON.stringify({ pedido: args.at(-1), situacao, texto: 'Texto dele', ...extra })); }; };
+  reply('ok'); assert.equal((await service.swapOptions(B)).direct, false); await assert.rejects(service.swap(B, null), /pelo GameModeSync/); assert.equal(asked.length, 0);
+  w.put('Roaming/GameModeSync/recursos.json', JSON.stringify({ trocarPasta: 1 })); const stateFile = w.read('Roaming/GameModeSync/estado.json');
+  for (const [v, ok] of [['', false], ['0.16.1.0', false], ['0.9.9', false], ['0.16.2.0', true], ['0.17.0', true], ['1.0.0', true]]) { service.o.syncVersion = async () => v; assert.equal((await service.swapOptions(B)).direct, ok, 'versão ' + v); }
+  const wasRunning = service.o.running; service.o.running = async () => 'o Emu'; await assert.rejects(service.swap(B, null), /Feche o Emu/); assert.equal(asked.length, 0); service.o.running = wasRunning;
+  const theirs = await service.swapOptions(B); assert.equal(theirs.direct, true); assert.equal(theirs.theirs, undefined, 'o id dele não vai para a tela'); assert.deepEqual(theirs.games.map(g => g.name), ['Outra pasta']);
+  assert.deepEqual(await service.swap(B, ids.y.id), { status: 'synced', detail: 'Texto dele' }); assert.deepEqual(asked[0].slice(0, 4), ['--trocar-pasta', ids.z.id, ids.y.id, '--pedido']); assert.match(asked[0][4], /^[0-9a-f]{32}$/);
+  reply('conflito'); assert.equal((await service.swap(B, null)).status, 'conflict'); assert.deepEqual(asked[1].slice(2, 4), ['--nova', theirs.fresh]);
+  for (const [s, x] of [['recusado'], ['erro'], ['ok', { pedido: 'outro' }]]) { reply(s, x); await assert.rejects(service.swap(B, ids.y.id), /Texto dele/); }
+  await assert.rejects(service.swap(B, key), /não está livre/); service.o.swapWait = 300; reply(null); await assert.rejects(service.swap(B, ids.y.id), /não respondeu/);
+  assert.equal(w.read('Roaming/GameModeSync/estado.json'), stateFile); await assert.rejects(service.swapOptions('emu:emu-Z:saves'), /inválid/);
+  assert.equal((await service.swap(C, ids.y.id)).status, 'conflict'); assert.equal(w.read('Meus/c.srm'), 'daqui'); assert.equal(JSON.stringify(record(key)), before, 'a pasta antiga fica igual');
+  assert.equal((await service.run(C, 'cloud')).status, 'synced'); assert.equal(w.read('Meus/c.srm'), 'outra pasta');
+  assert.ok(fs.readdirSync(w.at('dados/copias'), { recursive: true }).some(f => String(f).endsWith('c.srm')), 'o save trocado ficou guardado');
+  assert.equal((await service.swap(C, null)).status, 'synced'); const now = JSON.parse(w.read('dados/saves.json')).links[C]; assert.ok(![key, ids.y.id].includes(now.id)); assert.equal(now.folder, w.at('Meus')); assert.equal(record(now.id).atual.arquivos.length, 1);
   service.stop();
 });

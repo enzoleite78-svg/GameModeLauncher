@@ -198,3 +198,33 @@ test('noLinks aceita unidade subst e recusa junction', async t => {
   t.after(() => { try { execFileSync('subst', [letter + ':', '/D']); } catch {} });
   assert.equal(await noLinks(letter + ':\\jogo.sfc'), true);
 });
+
+test('RetroAchievements: a estante recebe tudo da conta, em partes, e só o que mudou', async t => {
+  const tmp = await folder(t), key = randomBytes(16).toString('hex'), calls = [];
+  let now = 50_000_000, down = false, credentials = { username: 'PerfilA', key }, busy = false;
+  const list = Array.from({ length: 14 }, (_, i) => ({ GameID: 100 + i, Title: 'x', ConsoleID: 21, ImageIcon: '/Images/00' + (10 + i) + '.png', MaxPossible: 2, NumAwarded: 1, NumAwardedHardcore: 0 }));
+  list.push({ GameID: 900, ConsoleID: 3, MaxPossible: 5, NumAwarded: 0 }, { GameID: '../x', ConsoleID: 3, NumAwarded: 3 });
+  const ra = new RetroAchievements({ root: path.join(tmp, 'cache'), imageCache: new ImageCache(path.join(tmp, 'img')), now: () => now, credentials: async () => credentials, game: () => undefined, playing: () => busy,
+    transport: async (url, o) => {
+      assert.equal(o.redirect, 'error'); calls.push(url.pathname.split('/').pop() + ':' + (url.searchParams.get('g') ?? ''));
+      if (url.hostname === 'media.retroachievements.org') return new Response(png);
+      if (down) return new Response('', { status: 503 });
+      if (url.pathname.endsWith('API_GetUserCompletionProgress.php')) return new Response(JSON.stringify({ Count: list.length, Total: list.length, Results: list }));
+      const id = Number(url.searchParams.get('g')), row = list.find(g => g.GameID === id);
+      if (id === 105) return new Response('', { status: 500 });
+      return new Response(JSON.stringify({ ID: id, ConsoleID: 21, Title: 'Jogo ' + id, Achievements: { 1: { Title: 'A', BadgeName: '1', DateEarned: '2025-04-09 10:00:00', Points: 5 }, 2: { Title: 'B', BadgeName: '2', ...(row.NumAwarded > 1 && { DateEarned: '2025-05-09 10:00:00' }) } } }));
+    } });
+  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: true, more: true }); assert.equal(calls.length, 13);
+  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: true, more: false }); assert.equal(calls.length, 15);
+  const shelf = await ra.cachedShelf(); assert.equal(shelf.length, 13, 'um jogo com erro não derruba os outros'); assert.equal(shelf[0].image, 'gameimg://ra-badge/i0010.png');
+  assert.equal((await ra.serve(new URL(shelf[0].image))).status, 200); assert.equal(calls.pop(), '0010.png:'); assert.equal((await ra.serve(new URL('gameimg://ra-badge/i9999.png'))).status, 404);
+  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: false, more: false }); assert.equal(calls.length, 15, 'nada repetido');
+  // Conquista nova: só aquele jogo é consultado (e o que falhou ganha outra chance).
+  now += 11 * 60_000; list[3].NumAwarded = 2; calls.length = 0;
+  assert.equal((await ra.syncAccount()).changed, true); assert.deepEqual(calls.sort(), ['API_GetGameInfoAndUserProgress.php:103', 'API_GetGameInfoAndUserProgress.php:105', 'API_GetUserCompletionProgress.php:']);
+  assert.equal((await ra.cachedShelf()).find(g => g.id === 103).items.filter(i => i.unlocked).length, 2);
+  now += 11 * 60_000; down = true; assert.deepEqual(await ra.syncAccount(), { status: 'error', changed: false, more: false }); assert.equal((await ra.cachedShelf()).length, 13, 'sem internet, vale o salvo');
+  busy = true; calls.length = 0; assert.equal((await ra.syncAccount()).status, 'ok'); assert.equal(calls.length, 0, 'jogando, não usa a rede');
+  credentials = null; assert.equal((await ra.syncAccount()).status, 'no-key');
+  for (const f of await fs.readdir(path.join(tmp, 'cache'))) assert.ok(!(await fs.readFile(path.join(tmp, 'cache', f), 'utf8')).includes(key));
+});

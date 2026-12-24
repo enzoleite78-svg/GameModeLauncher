@@ -48,6 +48,9 @@ export interface AchievementShelf {
   sources: Record<ShelfSource, ShelfStatus>;
 }
 
+/** `changed`: há algo novo no disco. `more`: ainda faltam jogos. */
+export interface ShelfRefresh { status: 'ok' | 'no-key' | 'error'; changed: boolean; more: boolean }
+
 export const SHELF_KEY: Record<ShelfSource, RegExp> = {
   steam: /^[1-9]\d{0,9}$/,
   ra: /^[1-9]\d{0,5}-[1-9]\d{0,9}$/,

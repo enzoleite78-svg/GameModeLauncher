@@ -167,22 +167,26 @@ export function App() {
   const route = stack[stack.length - 1];
   const [organization, setOrganization] = useState(defaults);
   const [artwork, setArtwork] = useState<Record<string, Artwork>>({});
+  // Família da Steam: marca os emprestados e traz os que ainda não estão neste PC.
+  const [family, setFamily] = useState<{ ids: Set<number>; games: Game[] }>();
   const { all, visible: games, hidden } = useMemo(() => {
-    const decorated = (lib?.games ?? []).map(g => g.source==='steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
+    const decorated = (lib?.games ?? []).map(g => g.source==='steam' && (artwork[g.appId] || family?.ids.has(g.appId)) ? { ...g, ...(artwork[g.appId] && { artwork: artwork[g.appId] }), ...(family?.ids.has(g.appId) && { family: true }) } : g);
     return organize(decorated, organization);
-  }, [lib?.games, organization.titles, organization.hidden, artwork]);
+  }, [lib?.games, organization.titles, organization.hidden, artwork, family]);
   // v1.4: jogos da conta que não estão neste PC. Só a Biblioteca os mostra; o resto do launcher segue com os instalados.
   const [owned, setOwned] = useState<OwnedResult>();
   const loadOwned = useCallback((force = false) => window.api.ownedGames(force).then(setOwned, () => setOwned({ status: 'unavailable', games: [] })), []);
   const [ownedStores, setOwnedStores] = useState<Game[]>([]);
   const missing = useMemo(() => {
     const here = new Set(all.map(g => g.id));
-    const list = [...(owned?.games ?? []), ...ownedStores].filter(g => !here.has(g.id)).map(g => g.source === 'steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
+    const mine = new Set(owned?.games.map(g => g.id));
+    const list = [...(owned?.games ?? []), ...(family?.games ?? []).filter(g => !mine.has(g.id)), ...ownedStores].filter(g => !here.has(g.id)).map(g => g.source === 'steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
     return organize(list, organization);
-  }, [owned, ownedStores, all, organization.titles, organization.hidden, artwork]);
+  }, [owned, ownedStores, family, all, organization.titles, organization.hidden, artwork]);
   const inLibrary = route.name === 'library' && mode === 'pc';
   useEffect(() => { if (inLibrary) void loadOwned(); }, [inLibrary, lib?.steamId64]);
   useEffect(() => { if (inLibrary) void window.api.ownedStoreGames().then(setOwnedStores, () => {}); }, [inLibrary, lib]);
+  useEffect(() => { if (inLibrary) void window.api.familyGames().then(f => setFamily({ ids: new Set(f.ids), games: f.games }), () => {}); }, [inLibrary, lib]);
   const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
   const sequence = useMemo(() => series && orderedGames(series, games), [series, games]);
   const pending = useRef(false);

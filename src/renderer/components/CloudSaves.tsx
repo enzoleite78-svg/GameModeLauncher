@@ -1,6 +1,6 @@
 // Nuvem de saves (v1.7): situação de cada jogo, conexão, conflito e versões.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudOption, CloudOverview, CloudSide, CloudSlot, CloudStatus, CloudVersion, CloudView } from '../../shared/cloud';
+import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudOption, CloudOverview, CloudResult, CloudSide, CloudSlot, CloudStatus, CloudSwap, CloudVersion, CloudView } from '../../shared/cloud';
 import { badgeText, useCloudBadge } from '../lib/cloud';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
@@ -71,7 +71,7 @@ function Status({ slot }: { slot: CloudSlot }) {
   return <span className={`cloud-status ${slot.busy ? 'wait busy' : TONE(slot.status)}`} role="status">{slot.busy ? 'Sincronizando…' : LABEL[slot.status]}</span>;
 }
 
-type Dialog = { kind: 'connect' | 'choose' | 'versions' | 'leave'; slot: CloudSlot };
+type Dialog = { kind: 'connect' | 'choose' | 'versions' | 'leave' | 'swap'; slot: CloudSlot };
 /** O GameModeSync saiu do PC: o launcher assume as pastas dele, só depois do sim. */
 function AdoptModal({ toast, close }: { toast: Toast; close: () => void }) {
   const [busy, setBusy] = useState(false);
@@ -123,7 +123,7 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
   const back = () => {
     const key = dialog?.slot.key;
     setDialog(null);
-    requestAnimationFrame(() => { if (!['cloud-sync-', 'cloud-solve-', 'cloud-connect-'].some(k => focusByKey(k + key, false))) focusByKey('game-play', false); });
+    requestAnimationFrame(() => { if (![...(dialog?.kind === 'swap' ? ['cloud-swap-'] : []), 'cloud-sync-', 'cloud-solve-', 'cloud-connect-', 'cloud-swap-'].some(k => focusByKey(k + key, false))) focusByKey('game-play', false); });
   };
   const steam = view.kind === 'steam' ? STEAM[view.steam ?? 'idle'] : null;
   const on = view.account.state === 'connected';
@@ -136,6 +136,8 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
         {slot.owner === 'none' ? <span className="cloud-status off">Não conectado</span> : slot.owner === 'sync-app' ? <span className={`cloud-status ${slot.abandoned ? 'alert' : slot.at ? 'ok' : 'wait'}`}>{slot.abandoned ? 'Parado' : slot.at ? 'Na nuvem' : 'Esperando'}</span> : on ? <Status slot={slot} /> : <span className="cloud-status wait">Pausado</span>}</div>
       {slot.owner === 'none' && on && <p>{slot.key.startsWith('emu:') ? 'Estes saves ainda não estão na nuvem. A pasta vale para todos os jogos deste emulador.' : 'Os saves deste jogo ainda não estão na nuvem. Quer guardar no seu Google Drive?'}</p>}
       {slot.owner === 'sync-app' && <p>{slot.detail}{slot.at ? ` Última vez: ${ago(slot.at)}.` : ''}</p>}
+      {(slot.owner === 'launcher' || slot.owner === 'sync-app' && !slot.abandoned) && <div className="cloud-place"><p>{slot.owner === 'sync-app' ? 'Pasta no GameModeSync' : 'Pasta na nuvem'}: <strong>{slot.name || 'ainda sem nome'}</strong></p>
+        {(slot.owner === 'sync-app' || on) && <button {...nav('cloud-swap-' + slot.key)} disabled={slot.busy} onClick={() => setDialog({ kind: 'swap', slot })}>Trocar</button>}</div>}
       {slot.abandoned && on && <div className="rs-actions"><button {...nav('cloud-adopt')} className="cloud-primary" onClick={() => setAdopting(true)}>Passar para o launcher</button></div>}
       {slot.owner === 'launcher' && <p>{on ? slot.detail : 'Entre no Google para voltar a sincronizar.'}{slot.at ? ` Última vez em dia: ${ago(slot.at)}.` : ''}</p>}
       {slot.owner === 'none' && on && <div className="rs-actions"><button {...nav('cloud-connect-' + slot.key)} className="cloud-primary" onClick={() => setDialog({ kind: 'connect', slot })}>Conectar à nuvem do launcher</button></div>}
@@ -152,6 +154,7 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
     {adopting && <AdoptModal toast={toast} close={() => { setAdopting(false); requestAnimationFrame(() => { if (!focusByKey('cloud-adopt', false)) focusByKey('game-play', false); }); }} />}
     {dialog?.kind === 'connect' && <ConnectModal id={id} slot={dialog.slot} toast={toast} close={back} choose={slot => setDialog({ kind: 'choose', slot })} />}
     {dialog?.kind === 'choose' && <ChooseModal slot={dialog.slot} toast={toast} close={back} />}
+    {dialog?.kind === 'swap' && <SwapModal slot={dialog.slot} owner={dialog.slot.owner} toast={toast} close={back} choose={r => setDialog({ kind: 'choose', slot: { ...dialog.slot, ...r } })} />}
     {dialog?.kind === 'versions' && <VersionsModal slot={dialog.slot} toast={toast} close={back} />}
     {dialog?.kind === 'leave' && <Modal initial="cloud-leave-cancel" close={back}>
       <h2 id="folder-title">Tirar da nuvem do launcher</h2>
@@ -218,6 +221,50 @@ function ConnectModal({ id, slot, close, choose, toast }: { id: string; slot: Cl
     </>}
     <footer><button {...nav('cloud-close')} disabled={busy} onClick={close}>Cancelar</button>
       <button {...nav('cloud-ok')} className="folder-primary" disabled={!option || busy} onClick={() => void connect()}>{busy ? 'Conectando…' : 'Conectar'}</button></footer>
+  </Modal>;
+}
+
+/** Trocar a pasta da nuvem. As do GameModeSync só ele troca: o launcher mostra o caminho e o abre. */
+export function SwapModal({ slot, owner, close, choose, toast }: { slot: { key: string; name?: string; folder?: string }; owner: CloudSlot['owner']; close: () => void; choose: (r: CloudResult & { name: string }) => void; toast: Toast }) {
+  const [data, setData] = useState<CloudSwap | null>(null), [cloudId, setCloudId] = useState<string | null | undefined>(), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [told, setTold] = useState('');
+  // Depois que os botões voltam a ficar ativos: o foco do controle não pode sumir.
+  useEffect(() => { if (told || error) focusByKey('cloud-swap-cancel', false); }, [told, error]);
+  const theirs = owner === 'sync-app', help = theirs && data?.direct === false;
+  useEffect(() => {
+    let on = true;
+    window.api.cloudSwapOptions(slot.key).then(d => { if (on) setData(d); }, err => { if (on) setError(ipcMessage(err, 'Não foi possível ler a nuvem.')); });
+    return () => { on = false; };
+  }, [slot.key]);
+  const act = async (work: () => Promise<void>) => { setBusy(true); setError(''); try { await work(); } catch (err) { sfx.error(); setError(ipcMessage(err, 'Não foi possível concluir.')); setBusy(false); } };
+  const swap = () => act(async () => {
+    const name = data!.games.find(g => g.id === cloudId)?.name ?? data!.fresh, r = await window.api.cloudSwap(slot.key, cloudId!);
+    if (theirs) {
+      sfx.accept();
+      // Quem resolve saves diferentes nas pastas dele é ele.
+      if (r.status === 'conflict') { setTold(r.detail); setBusy(false); return; }
+      toast(r.detail, 'ok'); close(); return;
+    }
+    if (['conflict', 'strange', 'empty'].includes(r.status)) { choose({ ...r, name }); return; }
+    sfx.accept();
+    toast(['synced', 'no-save'].includes(r.status) ? `Pronto: estes saves agora ficam em “${name}”.` : r.detail, ['synced', 'no-save'].includes(r.status) ? 'ok' : 'warn');
+    close();
+  });
+  return <Modal initial="cloud-swap-cancel" close={() => { if (!busy) close(); }}>
+    <h2 id="folder-title">Trocar a pasta da nuvem</h2>
+    {told ? <p role="status">{told}</p> : <p>Hoje estes saves ficam em <strong>{slot.name || 'uma pasta ainda sem nome'}</strong>{theirs ? ', no GameModeSync' : ''}.</p>}
+    {error && <p role="alert">{error}</p>}
+    {told ? null : help ? <><p>Quem cuida deles é o GameModeSync, então a troca é feita nele:</p>
+      <ol className="cloud-steps"><li>Abra <b>{slot.name || 'esta pasta'}</b>, entre em Opções e use “Soltar deste aparelho”.</li><li>Abra a pasta que você quer usar e escolha “Ligar…”.</li><li>Indique esta pasta do PC:<span>{slot.folder}</span></li></ol>
+      <p className="rs-note">Soltar não apaga nada, nem aqui nem na nuvem. Se os saves forem diferentes, ele pergunta qual fica.</p></>
+      : <>{!data && !error && <p className="rs-note">Lendo a nuvem…</p>}
+        {data && <div className="cloud-options">
+          {data.games.map(g => <button key={g.id} {...nav('cloud-swap-to-' + g.id)} disabled={busy} aria-pressed={cloudId === g.id} onClick={() => setCloudId(g.id)}><b>{g.name}</b><span>{g.when ? `${size(g.bytes)} · ${date(g.when)} · ${g.device}` : 'Ainda sem save'}</span></button>)}
+          <button {...nav('cloud-swap-new')} disabled={busy} aria-pressed={cloudId === null} onClick={() => setCloudId(null)}><b>Criar uma nova: {data.fresh}</b><span>Começa com o save deste PC</span></button></div>}
+        <p className="rs-note">A pasta de hoje continua na nuvem, com tudo o que tem. Se os saves forem diferentes, {theirs ? 'o GameModeSync' : 'o launcher'} pergunta qual fica.</p></>}
+    <footer><button {...nav('cloud-swap-cancel')} disabled={busy} onClick={close}>{help || told ? 'Fechar' : 'Cancelar'}</button>
+      {help || told ? <button {...nav('cloud-swap-open')} className="folder-primary" disabled={busy} onClick={() => void act(async () => { await window.api.cloudAsk('open'); close(); })}>Abrir o GameModeSync</button>
+        : <button {...nav('cloud-swap-ok')} className="folder-primary" disabled={!data || cloudId === undefined || busy} onClick={() => void swap()}>{busy ? 'Trocando…' : 'Trocar'}</button>}</footer>
   </Modal>;
 }
 

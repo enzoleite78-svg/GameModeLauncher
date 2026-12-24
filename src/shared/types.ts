@@ -28,6 +28,8 @@ export interface Game {
   installDir?: string;
   /** Instalação da Steam em andamento, em porcentagem. */
   download?: number;
+  /** Emprestado pela família da Steam. */
+  family?: boolean;
   /** Capa própria de um jogo que não é da Steam (`gameimg://store/...`). */
   cover?: string;
   /** Jogo da Steam com o mesmo nome, só para usar as artes dele. */
@@ -271,6 +273,8 @@ export interface LauncherApi {
   cloudPick(id: string, key: string): Promise<import('./cloud').CloudOption | null>;
   cloudConnect(token: string, cloudId: string | null): Promise<import('./cloud').CloudResult>;
   cloudDisconnect(key: string): Promise<void>;
+  cloudSwapOptions(key: string): Promise<import('./cloud').CloudSwap>;
+  cloudSwap(key: string, cloudId: string | null): Promise<import('./cloud').CloudResult>;
   cloudSync(key: string, choice: import('./cloud').CloudChoice | null): Promise<import('./cloud').CloudResult>;
   cloudSyncAll(): Promise<void>;
   cloudAdopt(): Promise<import('./cloud').CloudAdopted>;
@@ -353,6 +357,8 @@ export interface LauncherApi {
   onDiscordState(cb: (s: DiscordState) => void): () => void;
   /** v1.2: estante de conquistas (Steam, RetroAchievements e RPCS3), só de caches locais. */
   achievementShelf(): Promise<import('./achievementShelf').AchievementShelf>;
+  /** Traz do site as conquistas da conta do RetroAchievements, em partes. */
+  achievementRefresh(): Promise<import('./achievementShelf').ShelfRefresh>;
   /** v1.2 (C2): controles lidos por HID, calibração do giroscópio. */
   hidStatus(): Promise<HidPadStatus[]>;
   hidCalibrate(key: string): Promise<{ ok: boolean }>;
@@ -448,6 +454,8 @@ export interface LauncherApi {
   installGame(appId: number): Promise<void>;
   /** Jogos da Epic e da GOG que não estão neste PC. */
   ownedStoreGames(): Promise<Game[]>;
+  /** Jogos emprestados pela família da Steam: os que não estão no PC e os códigos de todos. */
+  familyGames(): Promise<{ ids: number[]; games: Game[] }>;
   installStoreGame(id: string): Promise<void>;
   localCandidates(): Promise<import('./localGames').AddCandidate[]>;
   localPick(): Promise<import('./localGames').AddCandidate | null>;

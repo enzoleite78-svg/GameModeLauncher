@@ -115,9 +115,12 @@ export class CloudSync {
   result(key: string): Result { return this.last.get(key) ?? { status: 'unknown', detail: 'Ainda não conferi.' }; }
   busy(key: string) { return this.working.has(key); }
   /** Esquece o que sabia da nuvem (troca de conta). */
+  /* idem, só a lista de pastas */ stale() { this.listing = undefined; }
   forget() { this.listing = undefined; this.last.clear(); this.announced = 0; }
 
-  private note(key: string, result: Result) { this.last.set(key, result); this.o.changed?.(key); return result; }
+  private note(key: string, result: Result) {
+    if (result.status === 'no-save' && key.endsWith(':states')) result = { ...result, detail: 'Ainda não há save state. Os saves normais, feitos dentro do jogo, ficam em outra pasta.' };
+    this.last.set(key, result); this.o.changed?.(key); return result; }
   /** Uma sincronização por vez. */
   private one<T>(key: string, work: () => Promise<T>): Promise<T> {
     const run = this.queue.catch(() => {}).then(async () => {
@@ -187,8 +190,23 @@ export class CloudSync {
   async connect(key: string, name: string, folder: string, cloudId: string | null, signal?: AbortSignal) {
     const wrong = await this.problem(folder, key);
     if (wrong) throw new Error(wrong);
-    const { device, links } = await this.load(), store = this.cloud();
-    if (links[key]) throw new Error('Este jogo já está na nuvem.');
+    if ((await this.links())[key]) throw new Error('Este jogo já está na nuvem.');
+    await this.attach(key, name, folder, cloudId, signal);
+    return this.sync(key, null, { signal });
+  }
+  /** Troca a pasta da nuvem destes saves. A pasta antiga continua lá, e sem base a comparação começa do zero: saves diferentes perguntam. */
+  async swap(key: string, name: string, cloudId: string | null, signal?: AbortSignal) {
+    await this.one(key, async () => {
+      const links = await this.links(), link = links[key];
+      if (!link) throw new Error('Este jogo não está na nuvem.');
+      if (cloudId && Object.values(links).some(l => l.id === cloudId)) throw new Error('Essa pasta da nuvem já está em uso.');
+      await this.attach(key, name, link.folder, cloudId, signal);
+      this.last.delete(key);
+    });
+    return this.sync(key, null, { signal });
+  }
+  private async attach(key: string, name: string, folder: string, cloudId: string | null, signal?: AbortSignal) {
+    const { device } = await this.load(), store = this.cloud();
     let id = cloudId;
     if (id) {
       const found = await this.record(id, signal);
@@ -204,7 +222,6 @@ export class CloudSync {
     this.listing = undefined;
     await store.write(`jogos/${id}/locais/${device}.json`, this.bytes({ aparelho: device, nomeAparelho: this.o.deviceName, pasta: path.resolve(folder), vistoUtc: new Date().toISOString(), sugestao: false }), null, signal).catch(() => {});
     await this.announce(signal).catch(() => {});
-    return this.sync(key, null, { signal });
   }
   /** O emulador passou a usar outra pasta (pasta única de saves). A base continua valendo: a comparação é por conteúdo. */
   async relocate(key: string, folder: string) {

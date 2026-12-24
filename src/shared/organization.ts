@@ -11,7 +11,10 @@ export const choices = {
   favorite: { all: 'Todos', yes: 'Favoritos', no: 'Não favoritos' },
   time: { all: 'Todos', played: 'Jogados', never: 'Nunca jogados', short: 'Menos de 2h', medium: '2h a menos de 10h', long: '10h ou mais' },
 };
-export type Filters = { [K in keyof typeof choices]: keyof typeof choices[K] };
+/** Família da Steam. Opcional: só é gravado quando a pessoa usa, e o catálogo antigo continua válido. */
+export const familyChoices = { all: 'Mostrar', yes: 'Só os dela', no: 'Esconder' };
+export type FamilyChoice = keyof typeof familyChoices;
+export type Filters = { [K in keyof typeof choices]: keyof typeof choices[K] } & { family?: FamilyChoice };
 export const noFilters: Filters = { progress: 'all', installed: 'all', favorite: 'all', time: 'all' };
 export interface Franchise { id: string; name: string; gameIds: string[] }
 export interface Organization {
@@ -44,8 +47,9 @@ export function validOrganization(o: Organization) {
     seen.add(f.id);
   }
   return Object.entries(o.filters).every(([id, filters]) => scope.test(id) && record(filters) &&
-    Object.keys(filters).length === Object.keys(choices).length &&
-    (Object.keys(choices) as (keyof Filters)[]).every(k =>
+    Object.keys(filters).length === Object.keys(choices).length + Number(Object.hasOwn(filters, 'family')) &&
+    (!Object.hasOwn(filters, 'family') || typeof filters.family === 'string' && Object.hasOwn(familyChoices, filters.family)) &&
+    (Object.keys(choices) as (keyof typeof choices)[]).every(k =>
       typeof filters[k] === 'string' && Object.hasOwn(choices[k], filters[k])));
 }
 
@@ -59,6 +63,7 @@ export function matches(g: Game, f: Filters, user: UserData, favorite: boolean) 
   if (f.progress !== 'all' && (user.progress[g.id] ?? 'unset') !== f.progress) return false;
   if (f.installed !== 'all' && g.installed !== (f.installed === 'yes')) return false;
   if (f.favorite !== 'all' && favorite !== (f.favorite === 'yes')) return false;
+  if (f.family && f.family !== 'all' && !!g.family !== (f.family === 'yes')) return false;
   switch (f.time) {
     case 'played': return hasPlayed(g);
     case 'never': return !hasPlayed(g);

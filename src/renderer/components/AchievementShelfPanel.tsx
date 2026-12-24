@@ -123,14 +123,29 @@ function Entries({ game, back }: { game: ShelfGame; back: () => void }) {
 export function AchievementShelfPanel({ close }: { close: () => void }) {
   const [data, setData] = useState<AchievementShelf>();
   const [error, setError] = useState(false);
+  const [fetching, setFetching] = useState<'on' | 'error' | ''>('');
   const [tab, setTab] = useState<keyof typeof tabs>('all');
   const [order, setOrder] = useState(0);
   const [complete, setComplete] = useState(false);
   const [selected, setSelected] = useState<ShelfGame>();
   useEffect(() => {
     let live = true;
-    void window.api.achievementShelf().then(result => { if (live) setData(result); })
-      .catch(() => { if (live) setError(true); });
+    void (async () => {
+      const load = async () => { const result = await window.api.achievementShelf(); if (live) setData(result); return result; };
+      try { if ((await load()).sources.ra !== 'ok' || window.api.safeMode) return; } catch { if (live) setError(true); return; }
+      // O que está salvo aparece na hora; as conquistas da conta chegam em partes.
+      setFetching('on');
+      try {
+        for (let more = true; more && live;) {
+          const step = await window.api.achievementRefresh();
+          if (!live) return;
+          if (step.changed) await load();
+          if (step.status === 'error') { setFetching('error'); return; }
+          more = step.more;
+        }
+        if (live) setFetching('');
+      } catch { if (live) setFetching('error'); }
+    })();
     return () => { live = false; };
   }, []);
   const games = useMemo(() => {
@@ -156,9 +171,10 @@ export function AchievementShelfPanel({ close }: { close: () => void }) {
         <button {...nav('award-complete')} aria-pressed={complete} onClick={() => setComplete(!complete)}>Só completos</button>
       </div>
       {missing.map(s => <p key={s} className="award-notice"><strong>{sources[s]}</strong> · {setup[s]}</p>)}
+      {fetching && (tab === 'all' || tab === 'ra') && <p className="award-notice" role="status"><strong>RetroAchievements</strong> · {fetching === 'on' ? 'Buscando as conquistas da sua conta…' : 'Não foi possível consultar o site agora. Mostrando o que já estava salvo.'}</p>}
       {games.length ? <Cards key={tab + order + complete} games={games} open={setSelected} /> :
         <p>{error ? 'Não foi possível carregar as conquistas.' : !data ? 'Carregando…' :
-          complete ? 'Nenhum jogo completo nesta seleção.' : 'Nenhuma conquista disponível no cache local.'}</p>}
+          complete ? 'Nenhum jogo completo nesta seleção.' : fetching === 'on' ? '' : 'Nenhuma conquista por aqui ainda.'}</p>}
     </div>
     {selected && <Entries game={selected} back={() => setSelected(undefined)} />}
   </Modal>;

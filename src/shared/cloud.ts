@@ -39,6 +39,8 @@ export interface CloudAccount {
 export interface CloudOption { token: string; path: string; files: number; bytes: number; newest: number; from: 'emulator' | 'database' | 'picked'; problem?: string }
 export interface CloudGame { id: string; name: string; same: boolean; when: number; bytes: number; device: string }
 export interface CloudConnect { name: string; options: CloudOption[]; games: CloudGame[]; note?: string }
+/** Trocar a pasta da nuvem. `fresh`: nome de uma pasta nova. `direct` falso: só dá para trocar abrindo o GameModeSync. */
+export interface CloudSwap { name: string; fresh: string; games: CloudGame[]; direct: boolean }
 /** Uma pasta de saves de um emulador, na tela que liga tudo de uma vez. */
 export interface CloudPlace {
   token: string; key: string; emulator: string; label: string; path: string; files: number; bytes: number; newest: number;
@@ -53,7 +55,7 @@ export interface CloudPlan {
   /** Pastas que já existem na nuvem e estão livres. */
   games: CloudGame[];
   /** Já ligadas: pelo launcher ou pelo GameModeSync deste PC. */
-  done: { emulator: string; label: string; by: 'launcher' | 'sync-app' }[];
+  done: { emulator: string; label: string; by: 'launcher' | 'sync-app'; key: string; /** Pasta (registro) na nuvem. */ name: string; folder: string }[];
   /** Pastas que o emulador deveria ter e o launcher não achou: a pessoa mostra onde estão. */
   missing: { id: string; slug: string; emulator: string; label: string }[];
   /** Emuladores sem pasta encontrada. */

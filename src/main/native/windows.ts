@@ -238,12 +238,12 @@ export function fillScreen(hwnd: number | bigint, r: { x: number; y: number; wid
 const version = dll('version');
 const infoSize = version?.('GetFileVersionInfoSizeW', 'uint32', 'str16', 'void *');
 const infoRead = version?.('GetFileVersionInfoW', 'int', 'str16', 'uint32', 'uint32', 'void *');
-/** Nome e empresa escritos dentro do .exe. */
-export function fileInfo(file: string): { name: string; company: string } {
+/** Nome, empresa e versão escritos dentro do .exe. */
+export function fileInfo(file: string): { name: string; company: string; version: string } {
   const size = infoSize?.(file, null) ?? 0;
-  if (!size || size > 1 << 20 || !infoRead) return { name: '', company: '' };
+  if (!size || size > 1 << 20 || !infoRead) return { name: '', company: '', version: '' };
   const data = Buffer.alloc(size);
-  if (!infoRead(file, 0, size, data)) return { name: '', company: '' };
+  if (!infoRead(file, 0, size, data)) return { name: '', company: '', version: '' };
   const get = (key: string) => {
     const at = data.indexOf(Buffer.from(key + '\0', 'utf16le'));
     if (at < 6) return '';
@@ -251,5 +251,5 @@ export function fileInfo(file: string): { name: string; company: string } {
     from += (4 - from % 4) % 4;
     return data.toString('utf16le', from, from + data.readUInt16LE(at - 4) * 2).split('\0', 1)[0].trim();
   };
-  return { name: get('FileDescription') || get('ProductName'), company: get('CompanyName') };
+  return { name: get('FileDescription') || get('ProductName'), company: get('CompanyName'), version: get('FileVersion') };
 }

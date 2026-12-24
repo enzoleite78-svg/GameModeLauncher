@@ -10,12 +10,15 @@ export interface ShelfDeps {
   steamKey(): boolean;
   steam(): Promise<{ appId: number; items: Achievement[] }[]>;
   steamGame(appId: number): { id: string; name: string } | undefined;
-  ra(): Promise<{ system: number; id: number; title?: string; game?: string; items: Achievement[] }[] | null>;
+  ra(): Promise<{ system: number; id: number; title?: string; game?: string; image?: string; items: Achievement[] }[] | null>;
   retroGames(): RetroGame[];
   trophies: Rpcs3Trophies;
   /** Conquistas guardadas na conta, de outros PCs (v1.7). */
   saved?(): Promise<SavedAchievements[]>;
 }
+
+/** Consoles do RetroAchievements que o launcher conhece, para achar o jogo pelo nome. */
+const RA_SYSTEMS: Record<number, string> = { 1: 'md', 2: 'n64', 3: 'snes', 4: 'gb', 5: 'gba', 6: 'gbc', 7: 'nes', 8: 'pce', 11: 'sms', 12: 'ps1', 16: 'gc', 18: 'nds', 19: 'wii', 21: 'ps2', 39: 'saturn', 40: 'dc', 41: 'psp' };
 
 const entry = (a: Achievement): ShelfEntry => ({ name: a.name, description: a.description, unlocked: a.unlocked, icon: a.icon,
   ...(a.date !== undefined ? { date: a.date } : {}), ...(a.points !== undefined ? { points: a.points } : {}), ...(a.hardcore ? { hardcore: true } : {}) });
@@ -64,11 +67,12 @@ export class AchievementShelfService {
     const ra = !only || only === 'ra' ? await this.deps.ra() : null;
     if (ra) {
       sources.ra = 'ok';
-      const retro = new Map(this.deps.retroGames().map(g => [g.id, g] as const));
+      const games = this.deps.retroGames(), retro = new Map(games.map(g => [g.id, g] as const));
+      const named = new Map(games.filter(g => !g.missing && !g.hidden).map(g => [g.system + '|' + normalTitle(g.title), g] as const));
       for (const r of ra) {
-        const game = r.game ? retro.get(r.game) : undefined;
+        const game = (r.game ? retro.get(r.game) : undefined) ?? (r.title ? named.get(RA_SYSTEMS[r.system] + '|' + normalTitle(r.title)) : undefined);
         out.push({ game: { source: 'ra', key: r.system + '-' + r.id, title: game?.title ?? r.title ?? 'RetroAchievements ' + r.id,
-          cover: game?.cover ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : null, ...(game ? { gameId: game.id } : {}) },
+          cover: game?.cover ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : r.image ?? null, ...(game ? { gameId: game.id } : {}) },
         entries: r.items.map(entry) });
       }
     } else sources.ra = 'no-key';

@@ -29,11 +29,11 @@ export async function modStatus(paths:Partial<Record<ModApp,string>>):Promise<Mo
 
 // Abre somente o executável escolhido. Nenhum save ou dado do jogo é enviado. `--minimizado` é a opção do
 // GameModeSync para ficar só perto do relógio; se ele já estiver aberto, a segunda cópia sai sozinha.
-export async function openModApp(paths:Partial<Record<ModApp,string>>,value:unknown,launch=spawn,minimized=false,sync=false){
+export async function openModApp(paths:Partial<Record<ModApp,string>>,value:unknown,launch=spawn,minimized=false,sync=false,extra:string[]=[]){
   const file=validModApp(value)?paths[value]:undefined;
   if(!file||!await executable(file))throw new Error('Configure um executável válido nas Configurações.');
   await new Promise<void>((resolve,reject)=>{
-    const child=launch(file,[...(minimized?['--minimizado']:[]),...(sync?['--sincronizar']:[])],{cwd:path.dirname(file),shell:false,detached:true,stdio:'ignore'});
+    const child=launch(file,[...(minimized?['--minimizado']:[]),...(sync?['--sincronizar']:[]),...extra],{cwd:path.dirname(file),shell:false,detached:true,stdio:'ignore'});
     child.once('error',()=>reject(new Error('Não foi possível abrir o aplicativo.')));
     child.once('spawn',()=>{child.unref();resolve();});
   });

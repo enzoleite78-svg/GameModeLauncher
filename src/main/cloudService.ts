@@ -12,7 +12,7 @@ import { SaveDatabase, type Places } from './ludusavi';
 import type { Machine } from './saveLayouts';
 import type { SteamCloud } from './steamCloud';
 import type { Emulator } from '../shared/retro';
-import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudTest, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
+import type { CloudResult, CloudSwap, CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudTest, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
 
 /** Um jogo como a nuvem precisa dele. */
 export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; emulator?: Emulator; note?: string }
@@ -47,6 +47,12 @@ export interface CloudServiceOptions {
   launcher: Omit<AccountSyncOptions, 'dir' | 'store' | 'deviceName' | 'changed'>;
   /** Testes: uma pasta no papel da nuvem. */
   fixture?: string;
+  /** Abre o GameModeSync com um pedido de troca de pasta. */
+  askSwap?(args: string[]): Promise<void>;
+  /** Versão do GameModeSync que seria aberto. */
+  syncVersion?(): Promise<string>;
+  /** Espera pela resposta dele, em ms (testes). */
+  swapWait?: number;
   database?: SaveDatabase;
 }
 /** `plain`: pasta inteira e perfil principal, sem ajustes que só o GameModeSync entende. */
@@ -355,14 +361,18 @@ export class CloudService {
   }
   private async slot(t: CloudTarget, s: { key: string; label: string; folder?: string }): Promise<CloudSlot> {
     const link = (await this.sync.links())[s.key], { games: other, gone } = await this.syncApp();
-    const folder = link?.folder ?? s.folder, same = folder ? other.find(g => overlap(g.folder, folder)) : t.emulator ? undefined
-      : other.find(g => t.steam && g.steam === t.steam || !!g.name && plain(g.name) === plain(t.name) || !!t.dir && overlap(g.folder, t.dir));
+    const folder = link?.folder ?? s.folder, same = this.theirs(t, folder, other);
     const base = { key: s.key, label: s.label, folder: folder ?? same?.folder, busy: this.sync.busy(s.key) };
     if (same && gone) return { ...base, owner: 'sync-app', abandoned: true, status: 'unknown', at: same.when, name: same.name,
       detail: 'O GameModeSync cuidava destes saves, mas não está mais neste PC. Agora ninguém está enviando.' };
     if (same) return { ...base, owner: 'sync-app', status: same.when ? 'synced' : 'unknown', detail: same.when ? 'O GameModeSync deste PC cuida destes saves.' : 'Está no GameModeSync, mas ainda não sincronizou neste PC.', at: same.when, name: same.name };
     if (!link) return { ...base, owner: 'none', status: 'unknown', detail: '', at: 0 };
     return { ...base, owner: 'launcher', ...this.sync.result(s.key), at: link.at, name: link.name };
+  }
+  /** O jogo do GameModeSync que cuida destes saves. */
+  private theirs(t: CloudTarget, folder: string | undefined, list: SyncGame[]) {
+    return folder ? list.find(g => overlap(g.folder, folder)) : t.emulator ? undefined
+      : list.find(g => t.steam && g.steam === t.steam || !!g.name && plain(g.name) === plain(t.name) || !!t.dir && overlap(g.folder, t.dir));
   }
   private find(id: unknown) {
     const emu = typeof id === 'string' && id.startsWith('emu:') ? this.o.emulators().find(e => 'emu:' + e.id === id) : undefined;
@@ -461,8 +471,8 @@ export class CloudService {
       for (const p of expectedPlaces(emu)) if (!slots.some(s => s.key === `emu:${emu.id}:${p.slug}`)) out.missing.push({ id: emu.id, emulator: emu.name, ...p });
       if (!slots.length) { if (note) out.notes.push({ emulator: emu.name, text: note }); continue; }
       for (const s of slots) {
-        const { owner } = await this.slot(t, s);
-        if (owner !== 'none') out.done.push({ emulator: emu.name, label: s.label, by: owner });
+        const now = await this.slot(t, s);
+        if (now.owner !== 'none') out.done.push({ emulator: emu.name, label: s.label, by: now.owner, key: s.key, name: now.name ?? '', folder: now.folder ?? '' });
         // Dois cadastros do mesmo emulador usam a mesma pasta: aparece uma vez.
         else if (!seen.includes(s.folder!.toLowerCase())) { seen.push(s.folder!.toLowerCase()); found.push({ emu, key: s.key, slug: s.key.split(':').pop()!, label: s.label, folder: s.folder! }); }
       }
@@ -491,6 +501,59 @@ export class CloudService {
   private async linked(key: unknown) {
     if (typeof key !== 'string' || !Object.hasOwn(await this.sync.links(), key)) throw new Error('Este jogo não está na nuvem.');
     return key;
+  }
+  /** Pastas da nuvem para onde estes saves podem ir: nenhuma que já esteja em uso neste PC. */
+  async swapOptions(key: unknown): Promise<CloudSwap> {
+    const { theirs, ...swap } = await this.swapping(key);
+    return swap;
+  }
+  private async swapping(key: unknown): Promise<CloudSwap & { theirs?: SyncGame }> {
+    if (typeof key !== 'string' || key.length > 400) throw new Error('Pasta inválida.');
+    this.foreign = undefined;
+    const [, id] = /^emu:(.+):\w+$/.exec(key) ?? [], t = this.find(id ? 'emu:' + id : key), s = (await this.slots(t)).slots.find(x => x.key === key);
+    if (!s) throw new Error('Pasta inválida.');
+    const link = (await this.sync.links())[key], { games: list, gone } = await this.syncApp(), theirs = gone ? undefined : this.theirs(t, s.folder ?? link?.folder, list);
+    if (!theirs) { await this.linked(key); await this.align(key); }
+    const name = theirs ? theirs.name : link.name, base = t.emulator ? `${t.name} - ${s.label}` : t.name;
+    if (theirs && (!/^[\w-]{6,64}$/.test(theirs.id) || !this.o.askSwap || !await this.swapReady() || !await this.connected())) return { name, fresh: base, games: [], direct: false, theirs };
+    const taken = new Set(list.map(g => g.id)), games = (await this.sync.games(base, AbortSignal.timeout(30_000))).filter(g => !taken.has(g.id));
+    // Dois nomes iguais na lista confundem, e o GameModeSync nem aceita.
+    const used = new Set([name, ...games.map(g => g.name), ...list.map(g => g.name)].map(n => n.trim().toLowerCase()));
+    let fresh = base.trim().slice(0, 76);
+    for (let n = 2; used.has(fresh.toLowerCase()) && n < 100; n++) fresh = base.trim().slice(0, 76) + ' ' + n;
+    return { name, fresh, games, direct: true, theirs };
+  }
+  /** O aviso dele continua na pasta se a pessoa voltar para uma versão antiga: a do programa também precisa aceitar (0.16.2). */
+  private async swapReady() {
+    try {
+      const [a, b, c] = (await this.o.syncVersion?.() ?? '').split('.').map(n => parseInt(n, 10) || 0);
+      if (!(a > 0 || b > 16 || b === 16 && c >= 2)) return false;
+      return Number(JSON.parse(await fs.readFile(path.join(this.o.syncApp, 'recursos.json'), 'utf8')).trocarPasta) >= 1;
+    } catch { return false; }
+  }
+  private asking = false;
+  async swap(key: unknown, cloudId: unknown): Promise<CloudResult> {
+    const { fresh, games, direct, theirs } = await this.swapping(key);
+    if (!direct) throw new Error('Troque esta pasta pelo GameModeSync.');
+    if (cloudId !== null && !games.some(g => g.id === cloudId)) throw new Error('Essa pasta da nuvem não está livre.');
+    if (!theirs) return this.sync.swap(key as string, fresh, cloudId as string | null);
+    const open = await this.o.running(key as string);
+    if (open) throw new Error(`Feche ${open} antes de trocar.`);
+    if (this.asking) throw new Error('Já há uma troca em andamento.');
+    this.asking = true;
+    try {
+      // Quem troca é ele: o launcher faz o pedido e só lê a resposta.
+      const code = randomUUID().replace(/-/g, ''), file = path.join(this.o.syncApp, 'respostas', `troca-${code}.json`);
+      await this.o.askSwap!(['--trocar-pasta', theirs.id, ...(cloudId === null ? ['--nova', fresh] : [cloudId as string]), '--pedido', code]);
+      for (const end = Date.now() + (this.o.swapWait ?? 180_000); Date.now() < end; await new Promise(r => setTimeout(r, 250))) {
+        let r: { pedido?: unknown; situacao?: unknown; texto?: unknown };
+        try { r = JSON.parse(await fs.readFile(file, 'utf8')); } catch { continue; }
+        const text = typeof r.texto === 'string' && r.texto ? r.texto.replace(/[\x00-\x1f]+/g, ' ').slice(0, 400) : 'O GameModeSync não explicou o motivo.';
+        if (r.pedido !== code || r.situacao !== 'ok' && r.situacao !== 'conflito') throw new Error(text);
+        return { status: r.situacao === 'ok' ? 'synced' : 'conflict', detail: text };
+      }
+      throw new Error('O GameModeSync não respondeu. Abra ele e confira em qual pasta os saves ficaram.');
+    } finally { this.asking = false; this.foreign = undefined; this.sync.stale(); this.touch(); }
   }
   async disconnect(key: unknown) { await this.sync.disconnect(await this.linked(key)); }
   async run(key: unknown, choice: unknown) {

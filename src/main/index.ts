@@ -32,7 +32,7 @@ import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoo
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames, storeOf } from '../shared/stores';
-import { fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
+import { fileInfo, fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, shutdown, steamTargets, topWindows, volume } from './native/windows';
 import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
 import { GameFreeze, freezable } from './gameFreeze';
@@ -82,6 +82,7 @@ import type { StatGame, StatisticsReport } from '../shared/statistics';
 import { SteamFriends, SteamNews, newsGames } from './social';
 import type { FriendsResult, NewsResult } from '../shared/social';
 import { OwnedGames } from './ownedGames';
+import { SteamFamily } from './steamFamily';
 import { OwnedStores, type OwnedEntry } from './ownedStores';
 import { LocalGames } from './localGames';
 import { StoreArt } from './storeArt';
@@ -1535,6 +1536,15 @@ async function start() {
   cloud = captureDir ? undefined : new CloudService({
     dir: path.join(app.getPath('userData'), 'nuvem'), syncApp: path.join(machine.roaming, 'GameModeSync'), machine,
     syncAppHere: async () => sandbox ? !existsSync(path.join(machine.roaming, 'GameModeSync', 'sem-programa')) : !!await syncFile(),
+    syncVersion: async () => { if (sandbox) return '0.16.2'; const file = await syncFile(); return file ? fileInfo(file).version : ''; },
+    askSwap: async args => {
+      if (!sandbox) return openModApp({ sync: await syncFile() }, 'sync', undefined, false, false, args);
+      // Nos testes a resposta é de mentira, com o pedido anotado.
+      await fs.appendFile(path.join(sandbox, 'pedidos-sync.txt'), args.slice(0, -1).join(' ') + '\n');
+      const dir = path.join(machine.roaming, 'GameModeSync', 'respostas'), code = args.at(-1)!;
+      await fs.mkdir(dir, { recursive: true });
+      await fs.writeFile(path.join(dir, `troca-${code}.json`), JSON.stringify({ formato: 1, pedido: code, situacao: 'conflito', texto: 'Os saves daqui são diferentes. Escolha no GameModeSync.' }));
+    },
     syncAppOpen: () => sandbox ? !existsSync(path.join(machine.roaming, 'GameModeSync', 'fechado')) : !!syncOpen(),
     places: { home, documents: machine.documents, roaming: machine.roaming, local: machine.local, publicDir: process.env.PUBLIC, programData: process.env.ProgramData, windows: process.env.SystemRoot },
     forbidden: () => [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, machine.documents, machine.roaming, machine.local, path.dirname(machine.local), home, path.dirname(home),
@@ -1621,6 +1631,8 @@ async function start() {
   });
   handle('cloud:connect', (_, token, cloudId) => { idle(); return clouds().connect(token, cloudId); });
   handle('cloud:disconnect', (_, key) => clouds().disconnect(key));
+  handle('cloud:swapOptions', (_, key) => clouds().swapOptions(key));
+  handle('cloud:swap', (_, key, cloudId) => { idle(); return clouds().swap(key, cloudId); });
   handle('cloud:sync', (_, key, choice) => { idle(); return clouds().run(key, choice); });
   handle('cloud:adopt', () => { idle(); return clouds().adopt(); });
   handle('cloud:syncAll', () => { idle(); return clouds().cycle(true); });
@@ -2123,6 +2135,7 @@ async function start() {
   });
   const sample = pcFixture && process.env.CAPTURE_STEPS?.includes('achievement-shelf') ? captureShelf() : null;
   handle('achievements:shelf', () => sample ? { games: sample.games, totals: sample.totals, sources: sample.sources } : shelf.shelf());
+  handle('achievements:refresh', () => sample || raFixture ? { status: 'ok', changed: false, more: false } : ra.syncAccount());
   handle('achievements:shelfGame', (_, source, key) => sample ? sample.game(source, key) : shelf.game(source, key));
   const backupDemo=!!simulated&&process.env.CAPTURE_BACKUP==='1';
   const backupSummary={created:Date.now(),games:86,manuals:3,captures:8,files:49,bytes:18245210};
@@ -2375,6 +2388,12 @@ async function start() {
     const result = await owned.read(player, await readSteamKey(catalog).catch(() => null), force === true);
     return player === steamId64 ? result : { status: 'unavailable', games: [] };
   });
+  const family = new SteamFamily(() => captureDir ? null : steamDir, () => steamId64 ? String(BigInt(steamId64) - 76561197960265728n) : null);
+  handle('steam:family', async (): Promise<{ ids: number[]; games: Game[] }> => {
+    await refreshing;
+    const found = await family.read();
+    return { ids: [...found?.ids ?? []], games: found?.games ?? [] };
+  });
   // v1.6: Epic e GOG não instalados. O cliente da loja confirma e baixa.
   handle('stores:owned', async (): Promise<Game[]> => {
     if (simulated) return [];
@@ -2439,7 +2458,7 @@ async function start() {
   }
   handle('steam:install', async (_e, appId: unknown) => {
     if (captureDir || typeof appId !== 'number' || !Number.isInteger(appId) ||
-        !owned.has(appId) && !catalog.snapshot().library?.games.some(g => g.appId === appId && !g.installed)) throw new Error('Jogo inválido.');
+        !owned.has(appId) && !family.has(appId) && !catalog.snapshot().library?.games.some(g => g.appId === appId && !g.installed)) throw new Error('Jogo inválido.');
     const before = new Set(topWindows(steamPids()).map(w => String(w.hwnd)));
     await shell.openExternal('steam://install/' + appId);
     followInstall();

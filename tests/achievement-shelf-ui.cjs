@@ -1,11 +1,14 @@
 const assert = require('node:assert/strict');
-let calls = [];
+let calls = [], refreshed = 0;
 require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait }) => {
   await js("window.__debug.go('home')");
   await wait(400);
   await click('profile');
   await click('profile-shelf');
   assert.equal(await key(), 'award-all');
+  // As conquistas da conta chegam em partes, sem tirar o foco nem esvaziar a lista.
+  await wait(300); assert.match(await js("document.body.innerText"), /Buscando as conquistas/); assert.ok(await js("document.querySelectorAll('.award-card').length"));
+  await wait(1500); assert.equal(refreshed, 2); assert.equal(await js("document.body.innerText.includes('Buscando as conquistas')"), false); assert.equal(await key(), 'award-all');
   const count = () => js("document.querySelectorAll('.award-card').length");
   const title = () => js("document.querySelector('.award-card strong').textContent");
   assert.ok(await count() < 50);
@@ -65,6 +68,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait }) =
       calls.push([source,key]);
       return [{name:'Início', description:'Primeira partida', unlocked:true, date:Date.UTC(2025,4,4), icon:null}];
     });
+    if (channel === 'achievements:refresh') return handle(channel, async () => { refreshed++; await new Promise(r => setTimeout(r, 600)); return { status: 'ok', changed: true, more: refreshed < 2 }; });
     return handle(channel, fn);
   };
 });

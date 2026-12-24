@@ -11,7 +11,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   const until = async (code, what) => { for (let i = 0; i < 80; i++) { if (await js(code)) return; await wait(100); } await capture('nuvem-falha'); assert.fail('não apareceu: ' + what); };
   const has = k => `!!document.querySelector('[data-nav-key="${k}"]')`, panel = "document.querySelector('.cloud-panel')?.innerText ?? ''", dialog = "document.querySelector('.folder-dialog')?.innerText ?? ''";
   const see = async name => { await js("document.querySelector('.cloud-panel').scrollIntoView({ block: 'center', behavior: 'instant' })"); await wait(400); await capture(name); };
-  const open = async id => { await js("window.__debug.go('library')"); await until(has('lib-' + id), 'jogo na biblioteca'); await click('lib-' + id); await until("!!document.querySelector('.game-page .cloud-panel')", 'painel da nuvem'); };
+  const open = async id => { await js("window.__debug.go('library')"); await wait(400); await js("document.querySelectorAll('.scroll').forEach(s => { s.scrollTop = 0; }); 0"); await until(has('lib-' + id), 'jogo na biblioteca'); await click('lib-' + id); await until("!!document.querySelector('.game-page .cloud-panel')", 'painel da nuvem'); };
   // Sem conta: o painel oferece o login.
   await open(ID);
   await until(`(${panel}).includes('Não conectado')`, 'situação');
@@ -75,7 +75,28 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await open(OTHER);
   await until(`(${panel}).includes('GameModeSync deste PC cuida')`, 'dono dos saves');
   assert.equal(await js(has('cloud-connect-' + OTHER)), false);
+  assert.match(await js(panel), /Pasta no GameModeSync: Trem Noturno/);
   await see('nuvem-gamemodesync');
+  // Trocar: as dele só com ele; o launcher mostra o caminho e o abre.
+  await click('cloud-swap-' + OTHER); await until(has('cloud-swap-open'), 'como trocar'); assert.equal(await key(), 'cloud-swap-cancel');
+  assert.match(await js(dialog), /SavesTrem/); await wait(300); await capture('nuvem-trocar-gamemodesync');
+  await click('cloud-swap-open'); await until("!document.querySelector('.folder-dialog')", 'fechou');
+  assert.equal(fs.readFileSync(at('pedidos-sync.txt'), 'utf8'), 'abrir\n'); assert.equal(fs.readFileSync(at('Roaming/GameModeSync/estado.json'), 'utf8'), state);
+  // Versão dele que aceita o pedido: troca por aqui, e quem pergunta sobre saves diferentes é ele.
+  put('Roaming/GameModeSync/recursos.json', JSON.stringify({ formato: 1, versao: '0.16.2', trocarPasta: 1 }));
+  await click('cloud-swap-' + OTHER); await until(has('cloud-swap-new'), 'pastas livres dele'); assert.equal(await js(`!!document.querySelector('[data-nav-key="cloud-swap-to-${game.id}"]')`), false, 'a pasta em uso pelo launcher não aparece');
+  await click('cloud-swap-new'); await wait(200); await capture('nuvem-trocar-direto'); await click('cloud-swap-ok'); await until(`(${dialog}).includes('Escolha no GameModeSync')`, 'resposta dele'); await wait(200); assert.equal(await key(), 'cloud-swap-cancel');
+  assert.equal(fs.readFileSync(at('pedidos-sync.txt'), 'utf8'), 'abrir\n--trocar-pasta zzzzzz --nova Trem Noturno 2 --pedido\n'); assert.equal(fs.readFileSync(at('Roaming/GameModeSync/estado.json'), 'utf8'), state);
+  fs.unlinkSync(at('pedidos-sync.txt')); await click('cloud-swap-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou'); assert.equal(await key(), 'cloud-swap-' + OTHER);
+  // As do launcher trocam na hora e voltam.
+  await open(ID); await until(has('cloud-swap-' + ID), 'trocar'); const first = (await js('window.api.cloudOverview()')).entries[0].name;
+  assert.match(await js(panel), /Pasta na nuvem: Castelo Azul/);
+  await click('cloud-swap-' + ID); await until(has('cloud-swap-new'), 'pastas livres'); assert.equal(await js("document.querySelector('[data-nav-key=cloud-swap-ok]').disabled"), true);
+  await click('cloud-swap-new'); await wait(300); await capture('nuvem-trocar'); await click('cloud-swap-ok'); await until("!document.querySelector('.folder-dialog')", 'trocou');
+  await until(`(${panel}).includes('Em dia')`, 'em dia na nova'); await wait(200); assert.equal(await key(), 'cloud-swap-' + ID);
+  await click('cloud-swap-' + ID); await until(`!!document.querySelector('[data-nav-key="cloud-swap-to-${game.id}"]')`, 'pasta antiga livre'); await click('cloud-swap-to-' + game.id); await click('cloud-swap-ok');
+  await until("!document.querySelector('.folder-dialog') || " + has('cloud-choose-cloud'), 'voltou'); if (await js(has('cloud-choose-cloud'))) await click('cloud-choose-cloud');
+  await until("!document.querySelector('.folder-dialog')", 'resolvido'); assert.equal(first, 'Castelo Azul');
   // Selos nas capas.
   await js("window.__debug.go('library')"); await until("document.querySelectorAll('.card-cloud.synced').length >= 2", 'selos');
   await wait(600); await capture('nuvem-selos');
@@ -94,6 +115,12 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await see('nuvem-retro');
   await click('cloud-connect-emu:emu-000snes9:saves'); await until("document.querySelector('[data-nav-key=cloud-ok]')?.disabled === false", 'conexão');
   await click('cloud-ok'); await until(`(${panel}).includes('Em dia')`, 'emulador na nuvem');
+
+  // Página do console: nome da pasta e o botão de trocar.
+  await js("window.__debug.go('retro-setup')"); await until(has('rs-sys-snes'), 'consoles'); await click('rs-sys-snes'); await until(has('rs-swap-emu:emu-000snes9:saves'), 'trocar no console');
+  assert.match(await js("document.querySelector('.rs-cloud').innerText"), /Pasta na nuvem: Snes9x/); await js("document.querySelector('.rs-cloud').scrollIntoView({ block: 'center' })"); await wait(500); await capture('console-pasta');
+  await click('rs-swap-emu:emu-000snes9:saves'); await until(has('cloud-swap-new'), 'troca no console'); await wait(300); await capture('console-trocar'); await pad(1); await wait(400);
+  assert.equal(await key(), 'rs-swap-emu:emu-000snes9:saves');
 
   // O selo também aparece na vitrine do Retrô, na capa e ao lado do nome.
   await js("window.__debug.go('home')"); await wait(500);
@@ -167,7 +194,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   put('Documents/Castelo Azul/fase.sav', 'fase 1');
   put('nuvem/pastas.json', JSON.stringify([{ name: 'Castelo Azul', steam: 0, saves: ['<winDocuments>/Castelo Azul'] }]));
   put('SavesTrem/a', 'x');
-  put('Roaming/GameModeSync/estado.json', JSON.stringify({ provedor: 'google', senha: 'SEGREDO', jogos: [{ id: 'z', pasta: at('SavesTrem'), nomeConhecido: 'Trem Noturno', ultimaSyncUtc: new Date().toISOString() }] }));
+  put('Roaming/GameModeSync/estado.json', JSON.stringify({ provedor: 'google', senha: 'SEGREDO', jogos: [{ id: 'zzzzzz', pasta: at('SavesTrem'), nomeConhecido: 'Trem Noturno', ultimaSyncUtc: new Date().toISOString() }] }));
   put('Emu/snes9x.exe'); put('Emu/Saves/a.srm', 'save'); put('roms/Aurora.sfc', 'ROM de teste');
   put('catalog.json', JSON.stringify({ version: 1, library: null, migrated: true, onboardingDone: true, userData: { favorites: [], progress: {} },
     retro: { emulators: [{ id: 'emu-000snes9', preset: 'snes9x', name: 'Snes9x', exe: at('Emu/snes9x.exe'), args: ['{rom}'], workdir: null, systems: ['snes'] }], games: [], play: {},

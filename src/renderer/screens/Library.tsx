@@ -4,7 +4,7 @@ import { catalogReadOnly } from '../lib/store';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { Game, OwnedResult } from '../../shared/types';
-import { layouts, matches, noFilters, type Franchise, type Layout } from '../../shared/organization';
+import { familyChoices, layouts, matches, noFilters, type FamilyChoice, type Franchise, type Layout } from '../../shared/organization';
 import { useOrganization } from '../lib/organization';
 import { FilterEditor, SeriesEditor, SeriesMenu } from '../components/Organization';
 import { nav } from '../components/Modal';
@@ -225,6 +225,14 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
   const scope = filter === 'hidden' ? 'hidden' : screen;
   const filters = data.filters[scope] ?? noFilters;
   const active = Object.values(filters).filter(v => v !== 'all').length;
+  // O botão só existe para quem tem jogos emprestados; o filtro ligado continua à vista para poder desligar.
+  const family = filters.family ?? 'all', shared = family !== 'all' || games.some(g => g.family) || !!owned?.games.some(g => g.family);
+  async function changeFamily() {
+    const order = Object.keys(familyChoices) as FamilyChoice[], next = order[(order.indexOf(family) + 1) % order.length];
+    const { family: _, ...rest } = filters, value = next === 'all' ? rest : { ...rest, family: next }, all = { ...data.filters, [scope]: value };
+    if (Object.values(value).every(v => v === 'all')) delete all[scope];
+    setError(!await save({ ...data, filters: all }));
+  }
   const favorites = useMemo(() => new Set(user.favorites), [user.favorites]);
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -303,6 +311,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
           {stores.some(s=>s!=='steam')&&<button className="select glass" {...nav('filter-store')}
             onClick={()=>{const sequence:('all'|Store)[]=['all',...stores];setStore(sequence[(sequence.indexOf(storeFilter)+1)%sequence.length]);}}>
             Loja · {storeFilter==='all'?'Todas':storeNames[storeFilter]}</button>}
+          {shared && <button className="select glass" disabled={catalogReadOnly} {...nav('filter-family')} onClick={() => void changeFamily()}>Família <b>{familyChoices[family]}</b></button>}
           <button className="select glass" disabled={catalogReadOnly} {...nav('filters')} onClick={() => setDialog('filters')}>
             Filtros{active > 0 && <b>({active})</b>}
           </button>
