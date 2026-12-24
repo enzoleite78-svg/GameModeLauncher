@@ -1,0 +1,134 @@
+# Histórico das versões
+
+O que entrou em cada versão, o que foi conferido e os testes que só dão para fazer no uso real. A lista de novidades para quem usa fica no CHANGELOG do [`README.md`](../README.md). As partes antigas foram mantidas como foram escritas e podem citar decisões que mudaram depois; "PLAN.md" nelas é um arquivo local que já foi reescrito.
+
+## v1.8.1
+
+**Publicada em 24/12/2026.** Nome e troca da pasta da nuvem, família Steam na Biblioteca e conquistas de toda a conta do RetroAchievements. A troca foi testada com o GameModeSync 0.16.2 de verdade, com saves e nuvem de mentira.
+
+**Testes físicos pendentes da v1.8.1**
+
+- Conquistas com uma conta real do RetroAchievements.
+- Trocar a pasta da nuvem no Google Drive real, inclusive numa pasta cuidada pelo GameModeSync e com o Cemu.
+
+## v1.8
+
+**Publicada em 24/12/2026.** Primeira versão distribuída só pelo GameModeHub. Duas telas, Menu HOME por console, botões extras, HDR por jogo, Wii U em pasta, robôs de fundos e de saves e teste de integridade da nuvem.
+
+Testes físicos pendentes da v1.8: HDR por jogo, Wii U, 3DS e DS com uma e duas telas conferindo o save, tela apagada ou virtual acesa só durante o jogo, Moonlight, gravação no G7 real e o Ultimate 2, nunca testado em um controle de verdade.
+
+## v1.7
+
+Nuvem de saves e dados do launcher no Google Drive e situação da Steam Cloud em cada jogo. Testada com um Drive simulado e, nos dois sentidos, com o motor original do GameModeSync. Login no Google e dados do launcher conferidos no Drive real. Falta testar de verdade: a pasta antiga mudar para `GameModeHub/Saves`, saves pelo Drive real, partida real e ida e volta com o Steam Deck.
+
+## v1.6
+
+Jogos de fora da Steam, biblioteca da Epic e da GOG, "Continuar" no RetroArch e todos os saves de uma vez. Leitura da Epic nova conferida com uma conta real. Falta testar de verdade: instalar e abrir pela Epic, GOG Galaxy (só dados fictícios), `-e` no RetroArch real e um jogo que pede administrador.
+
+## v1.5
+
+Pasta única de saves pronta e testada com arquivos fictícios e com cópias de saves reais. Falta abrir cada emulador real depois da mudança e conferir o save dentro do jogo. A regra do Ryujinx (`bis/user/save`) não foi conferida no código oficial, que não estava acessível.
+
+## v1.4
+
+Avatares, ícone novo, layouts e temas por modo, jogos não instalados, revistas e guias no Museu e montagem da caixa. Lista em PLAN.md.
+
+**Testes físicos pendentes da v1.4**
+
+- Vitrine e modo claro na TV, com controle, em retrato e com texto ampliado.
+- Instalar um jogo pela Biblioteca com a conta real. Epic e GOG não listam o que não está instalado.
+- Girar a caixa com o analógico direito real. "Continuar" com save states reais de cada emulador. GameModeSync abrindo junto.
+- Baixar revista, guia e manual, cancelar no meio e ler no Museu.
+
+## v1.3
+
+Os 19 pedidos do teste físico da v1.2.0 estão prontos (lista em PLAN.md): partida por cima da Steam e jogo congelado no menu do botão Home, Configurações em categorias, perfis por pessoa, música, acesso rápido em abas, Bluetooth, teclado no Discord, seletor e artes do Retrô e filtro de conquistas por DLC.
+
+**Testes físicos pendentes da v1.3**
+
+- Jogos reais: diálogo da Steam coberto, jogo vindo à frente, congelar e soltar no menu do botão Home (jogos online podem cair se ficarem parados muito tempo).
+- Parear e remover um controle e um fone Bluetooth, com e sem código; desligar e ligar o rádio.
+- Clicar em um campo do Discord real com o controle. Trocar de perfil com outra conta da Steam.
+- Busca de artes numa biblioteca retrô grande.
+
+## v1.1 e v1.2
+
+C1–C7, X1 e X2 prontas: Steam silenciosa, pop-up de conquistas, Discord, atalhos só na partida, escolhas do GameModeHub, nomes GameModeSync/GameModeOn, controle na Steam e teste do Guide, som ao entrar em cada console (`consoleSounds.ts`, `renderer/lib/consoleSound.ts`) e ajuda para desligar o pop-up da Steam (`SteamPopupHelp.tsx`). Discord ligado ao app GameModeLauncher; falta só subir a arte `logo` (Rich Presence → Art Assets) para o Retrô ter imagem. Detalhes em PLAN.md.
+
+## v1.0
+
+O GameModeLauncher gera instalador por usuário e edição portátil. O atualizador da edição instalada baixa em segundo plano e pede confirmação com os jogos fechados. O portátil mantém o perfil em `dados` e abre a página da nova versão. A primeira distribuição está configurada sem assinatura de código.
+
+O modo seguro abre com `--safe` ou pela consulta inicial de Shift e LB no Windows. As Configurações reúnem diagnóstico, exportação de logs redigidos e restauração com cópia anterior. A grade virtual, a estante 3D e o ciclo de vida das telas foram exercitados em perfis sintéticos.
+
+**Validação física e de distribuição pendente**
+
+- Instalar e desinstalar em um Windows limpo com conta padrão. Conferir o aviso do SmartScreen após um download e o perfil portátil em outra unidade.
+- Publicar duas versões acessíveis para exercitar consulta, download, confirmação, reversão NSIS e aviso da edição portátil. A publicação fica a cargo do dono do projeto.
+- Testar Shift e LB físicos ao abrir. Conferir teclado, mouse, Xbox, DualSense e Switch, incluindo troca de foco, vibração, Guide disputado pelo Steam Input e uso em retrato e em dois monitores.
+- Validar abertura, rolagem e estante com bibliotecas reais, discos externos ou rede e emuladores reais. Conferir retorno ao fechar, F11, saves, manuais, BIOS e modelos próprios. Medir a estabilidade durante partidas reais em janela, sem borda e tela cheia exclusiva.
+- Conferir resolução/HDR e reversão, planos de energia, início com o Windows, saída de áudio, Wi-Fi e Bluetooth reais. Exercitar armazenamento com arquivos descartáveis.
+- Conferir Epic/GOG, integrações externas, contas opcionais, estatísticas com histórico real e backup entre computadores contendo mídias e capturas. As seções anteriores preservam os casos específicos de cada versão.
+
+## v0.9
+
+O modo PC inclui Epic Games e GOG opcionais, com leitura local. O Perfil exibe amigos da Steam e atividade. O centro de notificações reúne notícias de jogos favoritos e recentes. Estatísticas e retrospectivas combinam sessões datadas de PC e Retrô e exibem as horas acumuladas da Steam à parte.
+
+Configurações exporta e importa pastas com sufixo `.launcher-backup`. A cópia inclui catálogo portátil, configurações, avatar, sons, artes do Retrô, manuais escolhidos e capturas quando solicitadas. Chaves, ROMs, BIOS e saves ficam fora. A importação exige revisão, cria um ponto de restauração em `userData/restore-points` e reinicia o launcher. Os caminhos de instalação, emuladores, saves e executáveis de integração continuam vinculados ao computador de destino.
+
+GameModeSync e GameModeOn podem ser abertos pela página do jogo e pelo painel rápido após a seleção de um executável nas Configurações. O contrato de comunicação entre os aplicativos continua pendente.
+
+**Testes físicos pendentes da v0.9**
+
+- Abrir jogos reais pela Epic e GOG. Conferir detecção de sessões, F11 e retorno do foco.
+- Conferir presença, lista privada e notícias com uma conta Steam real, incluindo anúncios de DLC.
+- Usar controle físico e históricos extensos reais nas estatísticas e retrospectivas.
+- Exportar e importar um perfil entre computadores, incluindo manual CBZ e muitas capturas. Conferir o reinício, a cópia anterior e o remapeamento de pastas locais do Retrô.
+- Abrir GameModeSync e GameModeOn reais pelas páginas PC e Retrô e pelo painel durante uma partida.
+
+## v0.8
+
+O modo console inicia com o Windows quando ativado. Sistema e Wi-Fi e Bluetooth ficam nas Configurações e no painel rápido. Mudanças no Windows exigem confirmação inicial em Cancelar. A prévia de tela volta ao estado anterior em 15 segundos. Saída de áudio e pareamento Bluetooth usam as Configurações do Windows.
+
+A tela Armazenamento mede os discos, separa o uso por categoria, mostra capturas e backups por jogo e ordena os instalados pelo tamanho informado pela Steam. O aviso da Home e do painel rápido usa `settings.diskWarning` (10% por padrão, 0 desliga). As limpezas dessa tela usam a Lixeira e preservam backups manuais, de pré-restauração e o automático mais recente. A desinstalação é confirmada pela Steam.
+
+**Testes físicos pendentes da v0.8**
+
+- Início em novo login do Windows, retorno ao encerrar um jogo e desligamento opcional pelo menu.
+- Trocar monitor, resolução, taxa, HDR e plano de energia. Verificar a reversão real com e sem foco, inclusive em duas telas. Conferir saídas de áudio.
+- Conectar e esquecer redes de teste, conferir WPA2/WPA3, cancelamento e falhas de permissão. Validar estado e pareamento Bluetooth com dispositivos reais.
+- Usar controle físico, disco removível e unidade de rede. Conferir alerta de pouco espaço, Lixeira e recuperação com arquivos descartáveis, falha com arquivo bloqueado e confirmação de desinstalação no cliente Steam.
+
+## v0.7
+
+O launcher tem menu de pause e painel lateral sobre jogos em janela ou sem borda, HUD compacto, modo mouse, teclado virtual e perfis de controle. Os perfis aplicam zona morta, repetição, troca Xbox/Nintendo, remapeamento e vibração nas ações do launcher. O jogo continua recebendo o controle segundo suas próprias configurações.
+
+**Testes físicos pendentes da v0.7**
+
+- Guide com e sem Steam aberta, incluindo possíveis capturas pelo Steam Input. Conferir atalhos customizados e restauração de foco em vários monitores.
+- Overlay em jogo em janela, sem borda e tela cheia exclusiva. Tela cheia exclusiva pode ocultar as janelas do launcher.
+- Fechar um jogo travado pelo fluxo de confirmação e conferir o retorno de foco. Validar também suspender e desligar.
+- Modo mouse no EA App e Ubisoft Connect. Teclado externo num campo de login de launcher e retorno da entrada ao jogo.
+- DualSense e controle de Switch. Sem XInput, esses controles dependem da janela focada e da Gamepad API. Validar Steam Input ou DS4Windows para uso externo.
+- Conferir P1 a P4, bateria de controle e PC, vibração real, HUD em partida, rede e discos removíveis.
+
+## v0.6
+
+O modo Retrô tem página por jogo, artes locais e ScreenScraper, manuais, capturas, agrupamento regional, ajustes por emulador e jogo, verificação de BIOS, backups de saves e progresso do RetroAchievements para cartuchos identificados por hash. A integração consulta o progresso. Desbloquear conquistas continua a cargo do emulador.
+
+**Testes físicos pendentes**
+
+- Credenciais reais do ScreenScraper e RetroAchievements, cotas, resultados e ícones reais.
+- Controle físico em toda a navegação, retorno do foco após fechar emuladores e F11 durante uma partida.
+- RetroArch com núcleos e shaders, saves/save states de emuladores reais, BIOS reais, manuais em PDF/CBZ e leitor padrão.
+- Biblioteca grande com hashing ativo durante o uso, disco externo ou rede, modelos `.glb` e ports reais. Testar interrupção da restauração e o comportamento em retrato num monitor físico.
+
+## v0.5
+
+Pronto: modo Retrô base — configuração de consoles/emuladores (presets, "Detectar", argumentos, pasta de trabalho), scanner incremental com monitoramento de pastas, lançamento pelo emulador com sessão e F11, estante do Museu com ficha do jogo (jogar, abrir com, favorito, abrir pasta, ocultar), lista simples sem WebGL, modelos .glb do usuário e Ports/Recomps com revisão obrigatória.
+**Teste físico pendente:** emuladores reais (e RetroArch com cores), foco ao fechar um emulador em tela cheia, fs.watch em disco externo/rede, estante com centenas de jogos (desempenho), .glb reais, analógico direito girando a caixa, ports reais; estante em retrato (a caixa na mão sai cortada à direita — layout do Museu supõe paisagem).
+
+## v0.4
+
+Pronto: tudo da v0.3 mais capturas no F11 com galeria, avatar próprio e painel de perfil, aba Detalhes, acessibilidade (texto, contraste, movimento, repetição), perfis de fluidez com pausa durante o jogo, escurecer/modo descanso/pixel shift, volume, sound packs (3 próprios + do usuário) e vibração do controle.
+**Teste físico pendente** (usuário fora de casa): controle real, JOGAR → fechar jogo → foco volta ao launcher, histórico da partida, tela cheia real, sons, chaves reais da Steam e da SteamGridDB; F11 durante um jogo real (toast, captura preta em tela cheia exclusiva), vibração no controle, diálogos de avatar e sound pack, um site real na aba Detalhes.

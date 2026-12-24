@@ -1,11 +1,30 @@
 # Roadmap por versões
 
 Divisão da [especificação](especificacao.md) em versões entregáveis. Os números entre parênteses apontam a seção da especificação.
-A versão em andamento é detalhada em `PLAN.md` (arquivo local, não versionado); ao concluir uma versão, marque-a aqui como ✅.
+A versão em andamento é detalhada em `PLAN.md` (arquivo local, não versionado); ao concluir uma versão, marque-a aqui como ✅. O que foi conferido em cada uma está no [histórico](historico.md).
 
 > A ordem segue as fases da seção 6 da especificação. Única mudança: o **modo Retrô básico** foi antecipado (v0.5), porque a estante de caixas é prioridade do dono. Reordenar é decisão do usuário.
 
 Regras que valem em **todas** as versões (seção 6, observação final): segurança, permissões, backups essenciais, arquitetura modular e desempenho desde o início, e não só no fim.
+
+---
+
+## O que falta (24/12/2026)
+
+**Testar no uso real, com a 1.8.1**
+- Conquistas da conta do RetroAchievements, filtro da família Steam e troca da pasta da nuvem no Google Drive.
+- Fechar o jogo pelo botão Home e HDR mostrado certo em TV e monitor.
+- Wii U, 3DS e DS com uma e duas telas, tela virtual e Moonlight.
+- Botões extras no G7 Pro e no 8BitDo Ultimate 2.
+- Saves de PS2 (cartão de memória) e ida e volta com o Steam Deck.
+- Os itens mais antigos estão em cada versão do [histórico](historico.md).
+
+**Pequenas pendências**
+- Enviar a imagem `logo` no painel do Discord (Rich Presence → Art Assets) para o Retrô ter imagem.
+- Conferir a regra de pasta do Ryujinx (`bis/user/save`) no código oficial.
+- O RetroAchievements não tem 3DS nem Wii U: não há o que buscar.
+
+**Ideias maiores:** ver "v1.x — Extensibilidade" no fim. Nada disso está decidido.
 
 ---
 
@@ -55,31 +74,52 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Metadados por fontes autorizadas (ScreenScraper com chave do usuário) e agrupamento de regiões, discos e duplicatas (4.17).
 - RetroAchievements para cartuchos com hash compatível, backups de saves/save states, referência a pastas de texturas, shaders do RetroArch, manuais e verificação local de BIOS (4.17).
 
-## v0.7 — Experiência console (Fase 3) — concluída, validação física pendente
+## ✅ v0.7 — Experiência console (Fase 3) — concluída, validação física pendente
 - Menu de pause e overlay pelo botão Home/Guide (4.11).
 - Painel lateral de acesso rápido: sensores, bateria, FPS, rede, armazenamento e ajustes (4.15).
 - Teclado virtual widescreen com presets de cores e modo mouse de resgate (4.12, 4.13).
 - Controles avançados: remapeamento, perfis, testador, zona morta, P1–P4 e vibração (4.19).
-- Validação física registrada em [CLAUDE.md](../CLAUDE.md#estado-anterior-v07--concluída-validação-física-pendente).
+- [Testes físicos pendentes da v0.7](historico.md#v07).
 
 ## ✅ v0.8 — Sistema e armazenamento (Fase 3) — concluída, validação física pendente
 - Modo console: iniciar com o Windows e central de Wi-Fi, Bluetooth, resolução, HDR, áudio e energia (4.18).
 - Discos, alerta configurável, jogos Steam por tamanho e limpeza pela Lixeira de cache, miniaturas, capturas e backups automáticos antigos (4.21).
-- [Testes físicos pendentes da v0.8](../CLAUDE.md#estado-anterior-v08--concluída-validação-física-pendente).
+- [Testes físicos pendentes da v0.8](historico.md#v08).
 
 ## ✅ v0.9 — Ecossistema (Fase 4) — concluída, validação física pendente
 - Epic e GOG opcionais (4.7).
 - Amigos, atividade e notificações de updates e DLCs com filtros (4.8, 4.9).
 - Estatísticas e retrospectivas mensais e anuais (4.16).
-- Atalhos para GameModeSync e GameModeOn. Contrato de integração pendente (4.20).
+- Atalhos para GameModeSync e GameModeOn (4.20). A conversa com o GameModeSync veio na v1.7 e na v1.8.1.
 - Backups, exportação/importação e portabilidade (4.23).
-- [Testes físicos pendentes da v0.9](../CLAUDE.md#estado-anterior-v09--concluída-validação-física-pendente).
+- [Testes físicos pendentes da v0.9](historico.md#v09).
 
-## ✅ v1.0 — Implementação concluída, publicação e validação física pendentes
-- Instalador e versão portátil; releases no GitHub com auto-update e opção de reverter (4.23).
+## ✅ v1.0 — Primeira versão publicada — validação física pendente
+- Instalador e versão portátil; releases no GitHub com auto-update e opção de reverter (4.23). Desde a v1.8, só pelo GameModeHub e sem portátil.
 - Modo seguro, logs sem segredos, diagnóstico e restauração de padrões (4.23).
 - Medição com bibliotecas sintéticas de 50, 2.000 e 10.000 jogos de PC e 5.000 entradas Retrô, além de ciclos de abertura e fechamento (6, 7).
-- [Validação física e de distribuição](../CLAUDE.md#estado-atual-v10--implementação-concluída).
+- [Validação física e de distribuição](historico.md#v10).
+
+## ✅ v1.1 a v1.3 — Conquistas, Discord e perfis
+- Pop-up e estante de conquistas (Steam, RetroAchievements e PS3), aba do Discord e Steam silenciosa.
+- DualSense e Switch Pro lidos direto, ajustes de controle por jogo.
+- Perfis por pessoa, Configurações em categorias, Bluetooth e jogo congelado no menu Home.
+
+## ✅ v1.4 — Visual e caixas
+- Vitrine e modo claro, caixas em 3D no Retrô, "Montar a caixa", avatares, revistas e manuais, "Continuar" pelo save state.
+
+## ✅ v1.5 — Pasta única de saves
+
+## ✅ v1.6 — Jogos de fora da Steam
+- Jogos adicionados à mão, biblioteca da Epic e da GOG e "Continuar" no RetroArch.
+
+## ✅ v1.7 — Nuvem
+- Saves e dados do launcher no Google Drive, no mesmo formato do GameModeSync.
+
+## ✅ v1.8 — GameModeHub e preparo do jogo
+- Instalação só pelo Hub, duas telas, Menu HOME por console, botões extras, HDR por jogo, Wii U em pasta e robôs de fundos e de saves.
+
+## ✅ v1.8.1 — Família Steam, conquistas da conta e troca da pasta da nuvem
 
 ## v1.x — Extensibilidade (Fase 6)
 - API e gerenciador de extensões: temas, Sound Packs, Animation Packs, lojas e emuladores (4.23).

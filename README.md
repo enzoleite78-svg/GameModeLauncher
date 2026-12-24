@@ -11,7 +11,7 @@ O launcher é instalado pelo GameModeHub. Baixe o **[GameModeHub.exe](https://gi
 - O Hub instala na sua conta do Windows, com as opções que você marcar. Quando sai uma versão nova, o launcher avisa e abre o Hub, que baixa e instala.
 - Os executáveis desta versão são distribuídos sem assinatura de código. O Windows pode mostrar um aviso do SmartScreen. Confira a origem do arquivo antes de decidir se quer continuar. [Documentação do Windows](https://support.microsoft.com/en-us/windows/security/information-about-the-attachment-manager-in-microsoft-windows)
 
-Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Configurações → Diagnóstico e restauração**, você pode exportar um relatório com logs redigidos ou restaurar os padrões por área com cópia anterior.
+Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Configurações → Sistema → Diagnóstico e restauração**, você pode exportar um relatório com logs redigidos ou restaurar os padrões por área com cópia anterior.
 
 ## Controles
 
@@ -24,6 +24,8 @@ Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Con
 | Buscar na Biblioteca | Y | F |
 | Alternar PC e Retrô | View | M |
 | Capturar uma partida detectada | — | F11 |
+| Abrir o menu durante o jogo | Home (Guide) | Ctrl+Shift+Home |
+| Abrir o acesso rápido durante o jogo | Home (Guide) + Y | Ctrl+Shift+End |
 
 ![Estante Retrô com jogos fictícios](docs/capturas/retro.png)
 
@@ -31,10 +33,10 @@ Para abrir em modo seguro, use `--safe` ou segure Shift ou LB ao abrir. Em **Con
 
 A biblioteca local da Steam funciona sem chave. O launcher guarda as credenciais informadas nas configurações com a proteção do Windows.
 
-- **Steam Web API** — Entre na sua conta e registre uma chave pessoal. No launcher, use o campo **Steam Web API** em Configurações para conquistas e recursos da conta. [Registrar a chave na Steam](https://steamcommunity.com/dev/apikey)
-- **SteamGridDB** — Entre na sua conta, gere a chave nas preferências da API e informe-a em **Configurações → SteamGridDB** para escolher capas, heróis e logos. [Preferências da API do SteamGridDB](https://www.steamgriddb.com/profile/preferences/api)
-- **ScreenScraper** — Crie sua conta. A documentação do serviço orienta solicitar as credenciais de desenvolvedor pelo fórum. Informe os dados autorizados em **Retrô → Consoles, Emuladores e Jogos → Fontes**. [Cadastro](https://www.screenscraper.fr/membreinscription.php) · [Documentação da API](https://www.screenscraper.fr/webapi2.php)
-- **RetroAchievements** — Obtenha a Web API Key nas configurações da sua conta. Informe usuário e chave em **Retrô → Consoles, Emuladores e Jogos → Fontes**. [Guia do RetroAchievements](https://api-docs.retroachievements.org/getting-started)
+- **Steam Web API** — Entre na sua conta e registre uma chave pessoal. No launcher, use o campo **Steam Web API** em **Configurações → Contas e chaves** para conquistas e recursos da conta. [Registrar a chave na Steam](https://steamcommunity.com/dev/apikey)
+- **SteamGridDB** — Entre na sua conta, gere a chave nas preferências da API e informe-a em **Configurações → Contas e chaves** para escolher capas, heróis e logos. [Preferências da API do SteamGridDB](https://www.steamgriddb.com/profile/preferences/api)
+- **ScreenScraper** — Crie sua conta. A documentação do serviço orienta solicitar as credenciais de desenvolvedor pelo fórum. Informe os dados autorizados em **Retrô → Consoles, Emuladores e Jogos → Fontes de artes e dados**. [Cadastro](https://www.screenscraper.fr/membreinscription.php) · [Documentação da API](https://www.screenscraper.fr/webapi2.php)
+- **RetroAchievements** — Obtenha a Web API Key nas configurações da sua conta. Informe usuário e chave em **Retrô → Consoles, Emuladores e Jogos → Fontes de artes e dados**. [Guia do RetroAchievements](https://api-docs.retroachievements.org/getting-started)
 
 Use suas próprias ROMs, BIOS e instalações de emuladores. O launcher não baixa esses arquivos.
 
@@ -59,7 +61,7 @@ node --test --test-concurrency=1 tests/*.cjs
 npm run dist
 ```
 
-`npm run dist` gera os dois executáveis e os metadados do atualizador em `release/`. Para capturar telas fora da área de trabalho, use `npm run capture`. Os resultados ficam em `.captures/`. Use `CAPTURE_PORTRAIT=1` para retrato.
+`npm run dist` gera o instalador em `release/`. Para capturar telas fora da área de trabalho, use `npm run capture`. Os resultados ficam em `.captures/`. Use `CAPTURE_PORTRAIT=1` para retrato.
 
 Depois do build, rode o ensaio de desempenho e os 50 ciclos de telas com PowerShell.
 
@@ -68,7 +70,7 @@ $env:PERF_VALIDATION = '1'
 node --test tests/performance.cjs
 ```
 
-[Arquitetura e testes físicos](CLAUDE.md) · [Especificação](docs/especificacao.md) · [Roadmap](docs/roadmap.md)
+[Comece por aqui](CLAUDE.md) · [Arquitetura](docs/arquitetura.md) · [Compilar, testar e publicar](docs/compilar-testar-publicar.md) · [Histórico](docs/historico.md) · [Especificação](docs/especificacao.md) · [Roadmap](docs/roadmap.md)
 
 ## CHANGELOG
 

@@ -22,3 +22,6 @@ Thumbs.db
 # Arquivos de trabalho entre agentes (não versionar)
 PLAN.md
 AUDIT.md
+
+# Escolhas do Claude Code só deste PC
+.claude/settings.local.json
