@@ -12,7 +12,7 @@ import { SaveDatabase, type Places } from './ludusavi';
 import type { Machine } from './saveLayouts';
 import type { SteamCloud } from './steamCloud';
 import type { Emulator } from '../shared/retro';
-import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudOption, CloudOverview, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
+import type { CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
 
 /** Um jogo como a nuvem precisa dele. */
 export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; emulator?: Emulator; note?: string }
@@ -53,6 +53,21 @@ export interface CloudServiceOptions {
 interface SyncGame { id: string; folder: string; name: string; steam: number; when: number; plain: boolean; /** Como estava na última vez que ele sincronizou. */ base: { number: number; files: CloudFile[] } | null }
 interface Account { key?: GoogleKey; token?: string; name?: string }
 const ALERT = new Set<CloudStatus>(['conflict', 'strange', 'empty', 'error', 'gone']);
+/** Pasta da nuvem com o nome do emulador e do mesmo tipo (saves ou save states). Na dúvida, nenhuma: a pessoa escolhe. */
+export function matchPlace(emu: Pick<Emulator, 'name' | 'preset'>, slug: string, label: string, games: CloudGame[]): string | null {
+  const words = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const name = words(`${emu.name} - ${label}`), exact = games.filter(g => words(g.name) === name);
+  if (exact.length === 1) return exact[0].id;
+  const names = [words(emu.name), words(emu.preset ?? '')].filter(n => n.length > 2), states = slug === 'states';
+  const found = games.filter(g => {
+    const n = words(g.name);
+    if (!names.some(x => (' ' + n + ' ').includes(' ' + x + ' ') || n.replaceAll(' ', '').includes(x.replaceAll(' ', '')))) return false;
+    if (/\b(save ?states?|states?|estados?)\b/.test(n) !== states) return false;
+    // O Dolphin tem duas pastas de saves: sem o nome do console não dá para saber qual é.
+    return !['gamecube', 'wii'].includes(slug) || (slug === 'wii' ? /\bwii\b/ : /\b(gamecube|gc)\b/).test(n);
+  });
+  return found.length === 1 ? found[0].id : null;
+}
 export const CONFLICT = 'Escolha qual save usar antes de jogar.';
 /** Situações em que a pessoa precisa decidir antes de jogar. */
 const ASK = new Set<CloudStatus>(['conflict', 'empty']);
@@ -269,7 +284,8 @@ export class CloudService {
     return { ...base, owner: 'launcher', ...this.sync.result(s.key), at: link.at, name: link.name };
   }
   private find(id: unknown) {
-    const t = typeof id === 'string' && id.length < 300 ? this.o.target(id) : null;
+    const emu = typeof id === 'string' && id.startsWith('emu:') ? this.o.emulators().find(e => 'emu:' + e.id === id) : undefined;
+    const t = emu ? { id: id as string, name: emu.name, emulator: emu } : typeof id === 'string' && id.length < 300 ? this.o.target(id) : null;
     if (!t) throw new Error('Jogo inválido.');
     return t;
   }
@@ -350,6 +366,36 @@ export class CloudService {
       if (!options.length) note = known ? 'Não conheço a pasta deste jogo. Escolha a pasta onde ele guarda os saves.' : 'Não consegui consultar o banco de pastas. Escolha a pasta de saves do jogo.';
     }
     return { name, options, games: await games, note };
+  }
+  /** Robô dos emuladores: tudo o que dá para ligar de uma vez. Só lê; ligar continua sendo `connect`, um por um. */
+  async plan(only?: unknown): Promise<CloudPlan> {
+    const wanted = Array.isArray(only) ? new Set(only.filter(x => typeof x === 'string')) : null, account = await this.state();
+    const out: CloudPlan = { account, places: [], games: [], done: [], notes: [] };
+    for (const [token, x] of this.tokens) if (Date.now() - x.at > 600_000) this.tokens.delete(token);
+    const found: { emu: Emulator; key: string; slug: string; label: string; folder: string }[] = [], seen: string[] = [];
+    for (const emu of this.o.emulators()) {
+      if (wanted && !wanted.has(emu.id)) continue;
+      this.placed.delete(emu.id); // a pasta pode ter nascido agora
+      const t: CloudTarget = { id: 'emu:' + emu.id, name: emu.name, emulator: emu }, { slots, note } = await this.slots(t);
+      if (!slots.length) { if (note) out.notes.push({ emulator: emu.name, text: note }); continue; }
+      for (const s of slots) {
+        const { owner } = await this.slot(t, s);
+        if (owner !== 'none') out.done.push({ emulator: emu.name, label: s.label, by: owner });
+        // Dois cadastros do mesmo emulador usam a mesma pasta: aparece uma vez.
+        else if (!seen.includes(s.folder!.toLowerCase())) { seen.push(s.folder!.toLowerCase()); found.push({ emu, key: s.key, slug: s.key.split(':').pop()!, label: s.label, folder: s.folder! }); }
+      }
+    }
+    if (account.state !== 'connected' || !found.length) return { ...out, places: found.map(f => ({ token: '', key: f.key, emulator: f.emu.name, label: f.label, path: f.folder, files: 0, bytes: 0, newest: 0, match: null })) };
+    // O que o GameModeSync deste PC já usa com outra pasta não pode ser ligado a uma segunda.
+    const taken = new Set((await this.syncGames()).map(g => g.id));
+    out.games = (await this.sync.games('', AbortSignal.timeout(30_000))).filter(g => !taken.has(g.id));
+    const used = new Set<string>();
+    for (const f of found) {
+      const o = await this.option('emu:' + f.emu.id, f.key, f.folder, 'emulator'), match = matchPlace(f.emu, f.slug, f.label, out.games.filter(g => !used.has(g.id)));
+      if (match) used.add(match);
+      out.places.push({ token: o.token, key: f.key, emulator: f.emu.name, label: f.label, path: o.path, files: o.files, bytes: o.bytes, newest: o.newest, problem: o.problem, match });
+    }
+    return out;
   }
   async picked(id: unknown, key: unknown, folder: string) { const { t, slot } = await this.pick(id, key); return this.option(t.id, slot.key, folder, 'picked'); }
   async connect(token: unknown, cloudId: unknown) {

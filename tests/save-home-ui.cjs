@@ -9,7 +9,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, press, pad, click, k
   // Pastas do console: o launcher acha as do emulador sozinho; "Esquecer" vale até a pessoa voltar atrás.
   await js("window.api.retroSetSystem('ps2', { emulator: 'emu-000pcsx2' })");
   await js("window.__debug.go('retro-setup-ps2')");
-  await until("!document.querySelector('[data-nav-key=rs-folder-saves-clear]')?.disabled", 'pasta preenchida sozinha');
+  await until("['saves', 'states'].every(k => document.querySelector(`[data-nav-key=rs-folder-${k}-clear]`)?.disabled === false)", 'pasta preenchida sozinha');
   const auto = (await js("window.api.retroState()")).data.systems.ps2;
   assert.equal(auto.saves, at('Documents/PCSX2/memcards')); assert.ok(auto.states, 'save states também');
   await click('rs-folder-states-clear'); await until("!!document.querySelector('[data-nav-key=rs-folder-states-use]')", 'save states esquecidos');

@@ -48,6 +48,7 @@ import { ScreenScraper } from './screenscraper';
 import { RetroHashes } from './retroHash';
 import { RetroArtStore } from './retroArt';
 import { BoxArt } from './boxArt';
+import { Backdrops } from './backdrops';
 import { GameFacts } from './gameFacts';
 import { Reading } from './reading';
 import { AvatarStore } from './avatar';
@@ -204,6 +205,7 @@ let watchAchievements: ((target: AchievementTarget | null) => void) | undefined;
 let trophyReader: Rpcs3Trophies | undefined;
 let images: ImageService;
 let refreshing: Promise<LibraryPayload> | undefined;
+let backdrops: Backdrops | undefined;
 let captures: Captures;
 let scanner: RetroScanner | undefined;
 
@@ -319,7 +321,11 @@ function refreshLibrary() {
       if(app)artApps.set(id,app);else artApps.delete(id);
     }
     setImmediate(()=>void cloud?.refreshSteam().catch(()=>{}));
-    return {...steam,games:[...steam.games.map(game=>({...game,store:'steam' as const})),...externalGames()]};
+    const games:Game[]=[...steam.games.map(game=>({...game,store:'steam' as const})),...externalGames()];
+    await backdrops?.attach(games);
+    // Só depois da entrega: a busca de fundos nunca segura a biblioteca.
+    setImmediate(()=>backdrops?.auto(games));
+    return {...steam,games};
   })().finally(() => { refreshing = undefined; });
 }
 
@@ -1102,9 +1108,58 @@ async function start() {
       const sample = process.env.BOXART_FIXTURE;
       if (!sample) throw new Error('Rede desligada nos testes.');
       if (url.startsWith('https://api.github.com/')) return Response.json({ tree: (process.env.BOXART_NAMES ?? '').split('|').map(n => ({ path: n + '.png' })) });
-      if (url.startsWith('https://raw.githubusercontent.com/')) return new Response(new Uint8Array(await fs.readFile(sample)));
+      if (/^https:\/\/(raw\.githubusercontent|images\.launchbox-app)\.com\//.test(url)) return new Response(new Uint8Array(await fs.readFile(sample)));
       throw new Error('Rede desligada nos testes.');
     },
+  });
+  // Fundos dos jogos do PC (v1.8). Nos testes, a imagem vem de BOXART_FIXTURE.
+  const picture = (bytes: Buffer) => { const image = nativeImage.createFromBuffer(bytes); return image.isEmpty() ? null : image; };
+  backdrops = captureDir || pcFixture ? undefined : new Backdrops(path.join(app.getPath('userData'), 'fundos-pc'), {
+    base: download => boxArt.pcBase(download && !isolated && !safeMode),
+    fetch: async (url, init) => {
+      if (!isolated) return net.fetch(url, init);
+      if (!process.env.BOXART_FIXTURE || !url.startsWith('https://images.launchbox-app.com/')) throw new Error('Rede desligada nos testes.');
+      return new Response(new Uint8Array(await fs.readFile(process.env.BOXART_FIXTURE)));
+    },
+    steam: async appId => { await discovery; const res = await images.handle(new Request(`gameimg://steam/${appId}/hero`)); return res.ok ? Buffer.from(await res.arrayBuffer()) : null; },
+    // O mesmo corte da tela: 16:9, preso no alto e no meio.
+    sample: bytes => {
+      const image = picture(bytes);
+      if (!image) return null;
+      const { width, height } = image.getSize(), w = Math.min(width, Math.round(height * 16 / 9)), h = Math.min(height, Math.round(width * 9 / 16));
+      const small = image.crop({ x: Math.round((width - w) / 2), y: 0, width: w, height: h }).resize({ width: 128, height: 72, quality: 'good' });
+      return { pixels: small.toBitmap(), w: 128, h: 72, height };
+    },
+    shrink: (bytes, width) => {
+      const image = picture(bytes);
+      if (!image) throw new Error('Imagem inválida.');
+      return (image.getSize().width > width ? image.resize({ width, quality: 'best' }) : image).toJPEG(88);
+    },
+    auto: () => catalog.settings.pcAutoArt && !safeMode && !isolated && !catalog.snapshot().readOnly,
+    playing: () => !!session || !!externalRunning || !!runningRetro?.runningId,
+    chosen: game => game.source === 'steam' && !!catalog.selection(game.appId, 'hero'),
+    changed: () => void Promise.resolve(refreshing).then(refreshLibrary).then(l => win?.webContents.send('library:updated', l)).catch(() => {}),
+  });
+  app.once('will-quit', () => backdrops?.stop());
+  const pcGame = async (id: unknown): Promise<Game> => {
+    await refreshing;
+    const steam = catalog.snapshot().library?.games.find(g => g.id === id);
+    if (steam) return steam;
+    const other = externalGames().find(g => g.id === id);
+    if (!other) throw new Error('Jogo inválido.');
+    return other;
+  };
+  const robot = () => { if (!backdrops) throw new Error('Indisponível.'); if (catalog.snapshot().readOnly) throw new Error('Catálogo em somente leitura.'); return backdrops; };
+  handle('backdrop:options', async (_, id, query) => robot().options(await pcGame(id), query));
+  const chose = async (game: Game) => { if (game.source === 'steam' && catalog.selection(game.appId, 'hero')) await catalog.saveArt(game.appId, 'hero', null); };
+  handle('backdrop:pick', async (_, id, token) => { const game = await pcGame(id); await robot().pick(game, token); await chose(game); });
+  handle('backdrop:own', async (_, id) => {
+    const game = await pcGame(id), store = robot();
+    const file = isolated ? process.env.RETRO_ART_TEST_FILE : (await dialog.showOpenDialog(win!, { title: 'Escolher fundo', properties: ['openFile', 'dontAddToRecent'], filters: [{ name: 'Imagens', extensions: ['png', 'jpg', 'jpeg', 'webp'] }] })).filePaths[0];
+    if (!file) return false;
+    if ((await fs.stat(file)).size > 25 * 1024 ** 2) throw new Error('A imagem passa de 25 MB.');
+    await store.own(game, await fs.readFile(file)); await chose(game);
+    return true;
   });
   // Informações dos jogos (v1.8). Nos testes, FACTS_FIXTURE responde no lugar do Wikidata e da Wikipédia.
   const facts = new GameFacts(path.join(app.getPath('userData'), 'boxart', 'informacoes.json'), {
@@ -1297,7 +1352,7 @@ async function start() {
     if (url.hostname === 'sound' && url.pathname.startsWith('/console/')) {
       return safeMode ? new Response(null, { status: 404 }) : consoleSounds.serve(url);
     }
-    const cover = await storeArt?.serve(url);
+    const cover = await storeArt?.serve(url) ?? await backdrops?.serve(url);
     if (cover) return cover;
     const shot = await screenArt.serve(url) ?? await captures.serve(url) ?? await avatars.serve(url) ?? await sounds.serve(url) ?? await retro.serve(url) ?? await models.serve(url);
     if (shot) return shot;
@@ -1543,6 +1598,7 @@ async function start() {
   handle('cloud:cancelEnter', () => clouds().cancelEnter());
   handle('cloud:leave', () => clouds().leave());
   handle('cloud:options', (_, id, key) => clouds().options(id, key));
+  handle('cloud:plan', (_, emulators) => clouds().plan(emulators));
   handle('cloud:pick', async (_, id, key) => {
     const picked = await dialog.showOpenDialog(needWin(), { title: 'Pasta de saves do jogo', properties: ['openDirectory', 'dontAddToRecent'] });
     return picked.canceled || !picked.filePaths[0] ? null : clouds().picked(id, key, picked.filePaths[0]);
@@ -2246,11 +2302,14 @@ async function start() {
     return saved;
   });
   handle('game:trailer', (_, id) => pcFixture ? null : details.trailer(id));
-  handle('catalog:get', () => {
+  handle('catalog:get', async () => {
     const snapshot = { ...catalog.snapshot(), consoleStartup:consoleStartup && !captureDir };
     if (simulated) return { ...snapshot, ...simulated, library:previewLibrary(), onboardingDone: true, migrated: true,
       settings:storeDemo?{...snapshot.settings,epicLibrary:true,gogLibrary:true}:snapshot.settings };
-    if (snapshot.library) snapshot.library = forPlayer(snapshot.library);
+    if (snapshot.library) {
+      snapshot.library = forPlayer(snapshot.library);
+      snapshot.library = { ...snapshot.library, games: await backdrops?.attach(snapshot.library.games.map(g => ({ ...g }))) ?? snapshot.library.games };
+    }
     return snapshot;
   });
   handle('catalog:motion', (_, enabled, migrate) => catalog.saveHomeMotion(enabled, migrate));

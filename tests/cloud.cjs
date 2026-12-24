@@ -5,7 +5,7 @@ const fs = require('node:fs'), http = require('node:http'), path = require('node
 const crypto = require('node:crypto');
 const { load, world } = require('./cloud-kit.cjs');
 const { SteamCloud, readAppInfo, CloudSync, decide, FolderStore, DriveStore, GoogleLogin, googleKey, CloudOffline, LoginExpired, writeZip, readZip, extract,
-  parseManifest, resolveRule, SaveDatabase, emulatorPlaces, CloudService, CONFLICT, CatalogStore, AccountSync, join, joinEntries, pick } = load(['catalog', 'accountData', 'steamCloud', 'cloudSync', 'cloudStore', 'zip', 'ludusavi', 'cloudPlaces', 'cloudService']);
+  parseManifest, resolveRule, SaveDatabase, emulatorPlaces, CloudService, matchPlace, CONFLICT, CatalogStore, AccountSync, join, joinEntries, pick } = load(['catalog', 'accountData', 'steamCloud', 'cloudSync', 'cloudStore', 'zip', 'ludusavi', 'cloudPlaces', 'cloudService']);
 const sha = data => crypto.createHash('sha256').update(data).digest('hex');
 const place = t => { const w = world(); t.after(w.end); return w; };
 
@@ -481,4 +481,35 @@ test('conta: corrida entre PCs tenta de novo e a mudança feita no meio não se 
   assert.deepEqual([...b.catalog.accountState.userData.favorites].sort(), ['steam:1', 'steam:2', 'steam:7', 'steam:8']);
   assert.equal(join({ a: 1, b: 2 }, { a: 1, b: 2 }, { a: 5 }).b, undefined); assert.equal(join({ a: 1 }, { a: 2 }, { a: 3 }).a, 2); assert.equal(join(undefined, { a: 2 }, { a: 3 }).a, 3);
   assert.ok(joinEntries(trophies(), trophies(0, 1, 2)).every(e => e.unlocked)); assert.equal(joinEntries(trophies(0), trophies())[0].unlocked, true);
+});
+
+test('robô dos emuladores: acha as pastas, sugere a da nuvem e não toca nas do GameModeSync', async t => {
+  const g = (id, name) => ({ id, name, same: false, when: 0, bytes: 0, device: '' }), ps2 = { name: 'PCSX2', preset: 'pcsx2' }, cube = { name: 'Dolphin', preset: 'dolphin' };
+  const cloud = [g('a', 'PCSX2 (memory cards)'), g('b', 'PCSX2 save states'), g('c', 'Dolphin GameCube'), g('d', 'Dolphin Wii'), g('e', 'Azahar')];
+  assert.equal(matchPlace(ps2, 'saves', 'Memory cards', cloud), 'a'); assert.equal(matchPlace(ps2, 'states', 'Save states', cloud), 'b');
+  assert.equal(matchPlace(cube, 'wii', 'Saves do Wii', cloud), 'd'); assert.equal(matchPlace(cube, 'gamecube', 'Saves do GameCube', cloud), 'c');
+  assert.equal(matchPlace(ps2, 'saves', 'x', [g('a', 'PCSX2 1'), g('b', 'PCSX2 2')]), null, 'duas possíveis: a pessoa escolhe');
+  assert.equal(matchPlace({ name: 'Snes9x', preset: 'snes9x' }, 'saves', 'Saves', cloud), null);
+
+  const w = place(t), dirs = { home: w.at('Home'), documents: w.at('Docs'), roaming: w.at('Roaming'), local: w.at('Local') };
+  w.put('A/snes9x.exe', ''); w.put('A/Saves/a.srm', 'daqui'); w.put('B/snes9x.exe', ''); w.put('B/Saves/b.srm', 'do sync'); w.put('C/snes9x.exe', '');
+  w.put('Roaming/GameModeSync/estado.json', JSON.stringify({ provedor: 'google', jogos: [{ id: 'ocupado', pasta: w.at('B/Saves'), nomeConhecido: 'Snes9x B', ultimaSyncUtc: '2026-01-01T00:00:00Z' }] }));
+  const other = new CloudSync({ file: w.at('deck/saves.json'), dir: w.at('deck'), deviceName: 'Deck', store: () => new FolderStore(w.at('Nuvem')), running: async () => null, foreign: async () => false, forbidden: () => [] });
+  w.put('deck-saves/a.srm', 'do Deck'); await other.connect('x', 'Snes9x', w.at('deck-saves'), null);
+  const list = ['A', 'B', 'C'].map(n => ({ id: 'emu-' + n, name: 'Snes9x', preset: 'snes9x', exe: w.at(n + '/snes9x.exe'), args: [], systems: ['snes'], workdir: null }));
+  const service = new CloudService({ dir: w.at('dados'), syncApp: w.at('Roaming/GameModeSync'), syncAppHere: async () => true, machine: dirs, places: dirs, forbidden: () => [], deviceName: 'PC', embeddedKey: '', protect: async s => s, unprotect: async s => s,
+    steam: new SteamCloud(() => null), steamAccount: () => null, target: () => null, targets: () => [], emulators: () => list, running: async () => null, auto: () => false, idle: () => true, openUrl: async () => {}, notify() {}, changed() {}, conflict() {},
+    launcher: { profile: () => 'Principal', catalog: () => ({}), update: async () => {}, achievements: async () => [], applied() {} }, fixture: w.at('Nuvem') });
+  let plan = await service.plan();
+  assert.equal(plan.account.state, 'signed-out'); assert.deepEqual(plan.places.map(p => [p.key, p.token]), [['emu:emu-A:saves', '']]); assert.deepEqual(plan.games, []);
+  await service.enter();
+  plan = await service.plan(['emu-A', 'emu-B', 'emu-C', 7]);
+  assert.deepEqual(plan.done, [{ emulator: 'Snes9x', label: plan.done[0].label, by: 'sync-app' }]);
+  assert.equal(plan.places.length, 1); assert.equal(plan.notes.length, 1, 'sem pasta ainda: explica');
+  assert.equal(plan.games.length, 1); assert.equal(plan.places[0].match, plan.games[0].id); assert.equal(plan.places[0].files, 1);
+  const r = await service.connect(plan.places[0].token, plan.places[0].match);
+  assert.equal(r.status, 'conflict', 'saves diferentes sempre perguntam'); assert.equal(w.read('A/Saves/a.srm'), 'daqui'); assert.equal(w.read('B/Saves/b.srm'), 'do sync');
+  plan = await service.plan();
+  assert.deepEqual([plan.places.length, plan.done.map(d => d.by).sort()], [0, ['launcher', 'sync-app']]);
+  service.stop();
 });

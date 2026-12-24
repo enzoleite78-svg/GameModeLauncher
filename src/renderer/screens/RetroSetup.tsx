@@ -16,6 +16,7 @@ import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime
 import { showSecondScreen } from '../components/SecondScreen';
 import { ArtEngine } from '../components/ArtFinder';
 import { SaveHomeAllModal, SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
+import { EmulatorCloudModal, EmulatorCloudPanel } from '../components/EmulatorCloud';
 import type { SaveHomeState } from '../../shared/saveHome';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
@@ -35,6 +36,7 @@ type ModalState =
   | { kind: 'cheevos'; id: string }
   | { kind: 'saves'; id: string; undo: boolean }
   | { kind: 'saves-all' }
+  | { kind: 'cloud'; ids?: string[]; back: string }
   | { kind: 'detect'; list: DetectCandidate[] }
   | { kind: 'remove'; id: string };
 
@@ -87,6 +89,11 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
   const { data, status } = state;
   const emus = data.emulators;
 
+  /** Emulador novo: se a conta já está ligada e há uma pasta fora da nuvem, a tela de ligar abre sozinha. */
+  async function offerCloud(ids: string[], back: string) {
+    const plan = ids.length && !window.api.safeMode ? await window.api.cloudPlan(ids).catch(() => null) : null;
+    if (plan?.account.state === 'connected' && plan.places.some(p => !p.problem)) setModal({ kind: 'cloud', ids, back });
+  }
   async function detect() {
     const list = await call(() => window.api.retroDetect());
     if (list === null || list === undefined) return;
@@ -133,6 +140,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
       ) : (
         view === 'sources' ? <div className="rs-emus"><ArtEngine toast={toast} /><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
           {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
+          <EmulatorCloudPanel emulators={emus.length} open={() => setModal({ kind: 'cloud', back: 'rs-cloud-open' })} />
           <SaveHomePanel home={home} toast={toast} changed={setHome} busy={busy} all={() => setModal({ kind: 'saves-all' })} />
           {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast} home={home} changed={setHome}
             saves={undo => setModal({ kind: 'saves', id: e.id, undo })}
@@ -145,7 +153,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
           const r = await call(() => window.api.retroAddEmulator(preset, modal.system));
           if (r === undefined) return;
           closeModal('rs-emu');
-          if (r) { sfx.accept(); toast(r.warning ?? (r.folders.length ? `Emulador cadastrado. Já encontrei: ${r.folders.join(' e ')}.` : 'Emulador cadastrado.'), r.warning ? 'warn' : 'ok'); setRetroState(r.state); }
+          if (r) { sfx.accept(); toast(r.warning ?? (r.folders.length ? `Emulador cadastrado. Já encontrei: ${r.folders.join(' e ')}.` : 'Emulador cadastrado.'), r.warning ? 'warn' : 'ok'); setRetroState(r.state); void offerCloud([r.id], 'rs-emu'); }
         }}
         detect={() => { setModal(null); void detect(); }} />}
       {modal?.kind === 'args' && <ArgsEditor emu={emus.find(e => e.id === modal.id)!} call={call}
@@ -158,7 +166,8 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
         close={() => { closeModal('rs-saves-' + modal.id); loadHome(); }} />}
       {modal?.kind === 'saves-all' && home && <SaveHomeAllModal home={home} names={new Map(emus.map(e => [e.id, e.name]))} toast={toast} changed={setHome}
         close={() => { closeModal('rs-home-open'); loadHome(); }} />}
-      {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} />}
+      {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} added={before => { closeModal('rs-detect'); void window.api.retroState().then(s => offerCloud(s.data.emulators.filter(e => !before.includes(e.id)).map(e => e.id), 'rs-detect')); }} known={emus.map(e => e.id)} />}
+      {modal?.kind === 'cloud' && <EmulatorCloudModal ids={modal.ids} toast={toast} close={() => closeModal(modal.back)} />}
       {modal?.kind === 'remove' && (() => {
         const emu = emus.find(e => e.id === modal.id)!;
         return <Modal initial="rs-remove-no" close={() => closeModal('rs-remove-' + modal.id)}>
@@ -547,7 +556,7 @@ function SystemsPicker({ emu, call, close }: { emu: Emulator; call: Call; close:
 }
 
 /** Resultado do "Detectar": marcar quais cadastrar. */
-function DetectList({ list, call, close }: { list: DetectCandidate[]; call: Call; close: () => void }) {
+function DetectList({ list, call, close, added, known }: { list: DetectCandidate[]; call: Call; close: () => void; added: (before: string[]) => void; known: string[] }) {
   const [chosen, setChosen] = useState(list.map(c => c.token));
   return <Modal initial="rs-found-0" close={close}>
     <h2 id="folder-title">Emuladores encontrados</h2>
@@ -559,7 +568,7 @@ function DetectList({ list, call, close }: { list: DetectCandidate[]; call: Call
     <footer>
       <button {...nav('rs-found-cancel')} onClick={close}>Cancelar</button>
       <button {...nav('rs-found-save')} className="folder-primary" disabled={!chosen.length}
-        onClick={async () => { if (await call(() => window.api.retroAddDetected(chosen), `${chosen.length} emulador(es) cadastrado(s).`)) close(); }}>Cadastrar</button>
+        onClick={async () => { if (await call(() => window.api.retroAddDetected(chosen), `${chosen.length} emulador(es) cadastrado(s).`)) added(known); }}>Cadastrar</button>
     </footer>
   </Modal>;
 }

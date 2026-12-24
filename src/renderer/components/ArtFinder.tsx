@@ -11,6 +11,8 @@ import { Modal, nav, TextPad } from './Modal';
 
 const NAMES: Record<FoundKind, string> = { front: 'Capa', media: 'Cartucho ou disco', back: 'Verso', spine: 'Lombada', logo: 'Logo', hero: 'Fundo' };
 
+export const SIMILAR = 'Não achei com esse nome exato. Estes são parecidos: escolha um ou procure por outro nome.';
+
 /** Estado da busca, consultado só enquanto a tela está aberta. */
 export function useStatus() {
   const [status, setStatus] = useState<BoxArtStatus>();
@@ -59,7 +61,8 @@ export function ArtEngine({ toast }: { toast: (t: string, tone?: 'info' | 'ok' |
 export function ArtFinder({ game, kinds = ['front'], close }: { game: RetroGame; kinds?: FoundKind[]; close: () => void }) {
   const [kind, setKind] = useState(kinds[0]);
   const [query, setQuery] = useState('');
-  const [pad, setPad] = useState(false);
+  const [pad, setPad] = useState(false), [typed, setTyped] = useState('');
+  const search = () => { setQuery(typed.trim()); setPad(false); requestAnimationFrame(() => focusByKey('found-query', false)); };
   const [result, setResult] = useState<BoxArtOptions>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -71,7 +74,7 @@ export function ArtFinder({ game, kinds = ['front'], close }: { game: RetroGame;
     let active = true;
     setResult(undefined); setError('');
     window.api.boxArtOptions(game.id, kind, query || undefined).then(r => { if (active) setResult(r); })
-      .catch(err => { if (active) { setResult({ items: [], base: true }); setError(ipcMessage(err, 'Não foi possível procurar agora.')); } });
+      .catch(err => { if (active) { setResult({ items: [], base: true, title: '' }); setError(ipcMessage(err, 'Não foi possível procurar agora.')); } });
     return () => { active = false; };
     // A base recém-baixada acrescenta opções.
   }, [game.id, kind, query, pad, status?.baseAt]);
@@ -84,17 +87,19 @@ export function ArtFinder({ game, kinds = ['front'], close }: { game: RetroGame;
   }
   return <Modal initial={pad ? 'key-0' : 'found-kind-' + kind} close={pad ? () => setPad(false) : close}>
     <h2 id="folder-title">{pad ? 'Procurar por título' : `Trocar arte · ${game.title}`}</h2>
-    {pad ? <TextPad value={query} change={text => setQuery(text.slice(0, 200))} cancel={() => { setPad(false); requestAnimationFrame(() => focusByKey('found-query', false)); }} /> : <div className="art-finder">
+    {pad ? <TextPad value={typed} change={text => setTyped(text.slice(0, 200))} cancel={search} /> : <div className="art-finder">
       <div className="rs-tabs">
         {kinds.map(k => <button key={k} {...nav('found-kind-' + k)} aria-current={k === kind ? 'page' : undefined} onClick={() => setKind(k)}>{NAMES[k]}</button>)}
-        <button {...nav('found-query')} onClick={() => setPad(true)}>{query ? `Busca: ${query}` : 'Procurar outro título'}</button>
+        <button {...nav('found-query')} onClick={() => { setTyped(query || result?.title || game.title); setPad(true); }}>{query ? `Busca: ${query}` : 'Procurar pelo nome'}</button>
+        {query && <button {...nav('found-query-clear')} onClick={() => { setQuery(''); focusByKey('found-query', false); }}>Voltar ao nome do jogo</button>}
       </div>
       {error && <p role="alert">{error}</p>}
+      {result?.similar && <p role="status">{SIMILAR}</p>}
       {!result ? <p role="status">Procurando…</p> : result.items.length ? <div className={'found-grid scroll ' + kind}>
         {result.items.map((o, i) => <button key={o.token} {...nav('found-' + i)} disabled={busy || catalogReadOnly} onClick={() => void pick(o.token)}>
           <img src={'gameimg://boxart/' + o.token} alt="" loading="lazy" /><span>{o.label}</span><small>{o.source}</small>
         </button>)}
-      </div> : <p role="status">{result.message ?? 'Nada encontrado com este título.'}</p>}
+      </div> : <p role="status">{result.message ?? 'Nada encontrado com este nome. Procure por uma parte dele, de preferência em inglês.'}</p>}
       {result && !result.base && !running && status?.message && <p role="alert">{status.message}</p>}
       {result && !result.base && <div className="rs-tabs">
         <button {...nav('found-base')} disabled={running} onClick={() => void window.api.boxArtStart('base').then(reload, err => setError(ipcMessage(err, 'Não foi possível baixar.')))}>

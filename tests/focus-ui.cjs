@@ -39,6 +39,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, press, capture }) =>
     }
   }
   for (let i = 0; i < 6 && await js("!!document.querySelector('dialog[open], [data-nav-layer]')"); i++) { await press('Escape'); await wait(150); }
+  // O contorno do perfil não encosta no menu, nem com nome comprido.
+  await js("window.__debug.settings({ pcLayout: 'vitrine', menuPlace: 'top' })"); await js("window.__debug.go('home')"); await wait(300);
+  const gap = await js(`(() => { const name = document.querySelector('.profile-text strong'); name.textContent = 'Um nome de jogador comprido demais para caber aqui em cima'; const p = document.querySelector('button.profile').getBoundingClientRect(), n = document.querySelector('.topnav').getBoundingClientRect(); return n.left - p.right; })()`);
+  assert.ok(gap >= 6, 'perfil longe do menu: ' + gap);
   await js("window.__debug.settings({ retroTheme: 'light', retroLayout: 'classic' })"); await js("window.__debug.go('retro-setup-snes')"); await wait(400);
   await js("document.querySelector('[data-nav-key=rs-add-emu]').focus()"); await wait(200); await capture('foco-consoles-claro');
   console.log('itens conferidos: ' + seen + ' · ' + count.join(', '));

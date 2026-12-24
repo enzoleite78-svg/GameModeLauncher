@@ -244,7 +244,7 @@ test('#8 imagem volta após reescaneamento, limpeza ou dez minutos', async () =>
 
 test('#11 IPC exige janela, frame principal e URL exatos', async () => {
   const { handlers, event } = await main();
-  assert.ok(handlers['catalog:get'](event).userData);
+  assert.ok((await handlers['catalog:get'](event)).userData);
   for (const handler of Object.values(handlers)) {
     assert.throws(() => handler({ ...event, senderFrame: null }), /Origem/);
     assert.throws(() => handler({ ...event, senderFrame: { ...event.senderFrame } }), /Origem/);

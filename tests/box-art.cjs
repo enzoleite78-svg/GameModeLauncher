@@ -13,7 +13,7 @@ function load(entry) {
     write: false, external: ['electron'] }).outputFiles[0].text)(mod, id => id === 'electron' ? {} : require(id));
   return mod.exports;
 }
-const { BoxArt, norm } = load('src/main/boxArt.ts');
+const { BoxArt, cleanName, likeness, norm } = load('src/main/boxArt.ts');
 const { RetroArtStore } = load('src/main/retroArt.ts');
 const { CatalogStore } = load('src/main/catalog.ts');
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jMhkAAAAASUVORK5CYII=', 'base64');
@@ -35,7 +35,7 @@ function zip(files) {
 const image = (id, file, type, region = 'North America') => `<GameImage><DatabaseID>${id}</DatabaseID><FileName>${file}</FileName><Type>${type}</Type><Region>${region}</Region></GameImage>`;
 const game = (id, name, platform) => `<Game><Name>${name}</Name><DatabaseID>${id}</DatabaseID><Platform>${platform}</Platform></Game>`;
 const base = zip({
-  'Metadata.xml': '<?xml version="1.0"?><LaunchBox>' + game(1, 'Vale &amp; Torre', 'Super Nintendo Entertainment System') + game(2, 'Outro', '3DO') + game(3, 'Nave Azul', 'Arcade') +
+  'Metadata.xml': '<?xml version="1.0"?><LaunchBox>' + game(1, 'Vale &amp; Torre', 'Super Nintendo Entertainment System') + game(2, 'Outro', '3DO') + game(3, 'Nave Azul', 'Arcade') + game(4, 'Vale &amp; Torre', 'Windows').replace('</Game>', '<SteamAppId>77</SteamAppId></Game>') + game(5, 'Sem Imagem', 'Windows') + image(4, 'fundo-vale.jpg', 'Fanart - Background') + image(4, 'caixa-vale.jpg', 'Box - Front') + image(4, 'caixa-2.jpg', 'Box - Front') +
     '<GameAlternateName><AlternateName>Torre do Vale</AlternateName><DatabaseID>1</DatabaseID></GameAlternateName>' +
     image(1, 'vale-cart.png', 'Cart - Front') + image(1, 'vale-jp.png', 'Cart - Front', 'Japan') + image(1, '../fora.png', 'Clear Logo') + image(2, 'x.png', 'Disc') + image(3, 'nave.png', 'Box - Front') + '</LaunchBox>',
   'Mame.xml': '<LaunchBox><MameFile><FileName>navaz</FileName><Name>Nave Azul</Name></MameFile></LaunchBox>',
@@ -69,6 +69,10 @@ async function setup(t, names, roms) {
 test('títulos comparáveis: acento, artigo, "&" e algarismo romano', () => {
   assert.equal(norm('The Légend & Co. III'), norm('legend and co 3'));
   assert.equal(norm('Mega Man X'), 'mega man x');
+  assert.equal(norm("Torre Jr.'s"), norm('Torre Jrs'));
+  for (const [name, system, clean] of [['Vale 2 (USA) (En,Fr) - Copia', 'n3ds', 'Vale 2'], ['Vale - Cópia (2)', 'ps2', 'Vale'], ['Cópia de Vale', 'ps2', 'Vale'], ['Copy of Vale - Copy', 'ps2', 'Vale'],
+    ['Vale (x)3ds', 'n3ds', 'Vale'], ['Vale (Europe) Decrypted', 'n3ds', 'Vale'], ['Vale 3ds', 'ps2', 'Vale 3ds'], ['Vale 3D', 'n3ds', 'Vale 3D'], ['Copia', 'ps2', 'Copia'], ['3DS', 'n3ds', '3DS'], ['Photocopy', 'ps2', 'Photocopy']])
+    assert.equal(cleanName(name, system), clean, name);
 });
 
 test('capas automáticas: região do arquivo, subtítulo único, atalhos e lugares ocupados', async t => {
@@ -93,6 +97,43 @@ test('capas automáticas: região do arquivo, subtítulo único, atalhos e lugar
   await db.patchRetroArt(games[3].id, 'front', undefined, false);
   engine.auto([games[3]]); await engine.idle();
   assert.equal(db.retro.art[games[3].id].front.source, 'auto', 'atalho do repositório é seguido');
+});
+
+test('nome com "- Copia", console grudado ou só o subtítulo encontra a capa certa', async t => {
+  const { db, engine, calls, games } = await setup(t, ['Vale _ Torre (USA)', 'Vale _ Torre 2 (USA)', 'Saga do Vale - Canto do Rio 3D (USA)', 'Lua - Noite Fria (USA)', 'Sol - Noite Fria (USA)', 'Mar - Origem (USA)', 'Praia - Copy (USA)'], [
+    ['n3ds', 'Vale & Torre 2 (USA) (En,Fr) - Copia.3ds'], ['n3ds', 'Canto do Rio (teste)3ds.3ds'], ['n3ds', 'Noite Fria.3ds'], ['n3ds', 'Origem.3ds'], ['n3ds', 'Praia - Copy.3ds'],
+  ]);
+  engine.auto(games); await engine.idle();
+  const got = calls.filter(u => u.includes('/Named_Boxarts/')).map(u => decodeURIComponent(u).split('/').pop());
+  assert.deepEqual(got.sort(), ['Praia - Copy (USA).png', 'Saga do Vale - Canto do Rio 3D (USA).png', 'Vale _ Torre 2 (USA).png']);
+  assert.equal(db.retro.art[games[2].id]?.front, undefined, 'dois jogos com o mesmo subtítulo: não adivinha');
+  assert.equal(db.retro.art[games[3].id]?.front, undefined, 'uma palavra só não identifica o jogo');
+});
+
+test('busca de quem escolhe: parecidos quando o nome exato não existe, e iniciais com número', async t => {
+  assert.ok(likeness('bower inside story', norm("Mario & Luigi: Bowser's Inside Story")) > .7, 'pedaço do nome com erro de digitação');
+  assert.equal(likeness('kirby', 'mario kart 7'), 0);
+  const { db, engine, games } = await setup(t, ['Vale da Torre Azul - Volume Sete (USA)', 'Rio Fundo (USA)', 'Saga Lunar 3D Noite (USA)'], [['n3ds', 'Vale Torre Azul Antiga.3ds'], ['n3ds', 'SL3DN-EUR.cxi'], ['n3ds', 'Nada Igual.3ds']]);
+  const near = await engine.options(games[0].id, 'front');
+  assert.equal(near.similar, true); assert.equal(near.title, 'Vale Torre Azul Antiga'); assert.match(near.items[0].label, /^Vale da Torre Azul/);
+  engine.auto([games[0]]); await engine.idle();
+  assert.equal(db.retro.art[games[0].id]?.front, undefined, 'parecido é só para a pessoa: o robô não adivinha');
+  await engine.pick(games[0].id, 'front', near.items[0].token);
+  assert.equal(db.retro.art[games[0].id].front.source, 'manual');
+  const initials = await engine.options(games[1].id, 'front');
+  assert.equal(initials.similar, undefined); assert.match(initials.items[0].label, /^Saga Lunar/);
+  const typo = await engine.options(games[2].id, 'front', 'rio fumdo');
+  assert.equal(typo.similar, true); assert.match(typo.items[0].label, /^Rio Fundo/);
+  assert.equal((await engine.options(games[2].id, 'front', 'xyzw')).items.length, 0);
+});
+
+test('fundos do PC: a mesma base, baixada uma vez e só a pedido', async t => {
+  const { engine, calls, state } = await setup(t, [], []);
+  assert.equal(await engine.pcBase(false), null); assert.equal(calls.length, 0);
+  state.auto = false;
+  assert.deepEqual(await engine.pcBase(true), [{ s: 77, t: 'Vale & Torre', n: ['vale and torre'], i: ['fundo-vale.jpg'], c: 'caixa-vale.jpg' }]);
+  await engine.pcBase(true);
+  assert.equal(calls.filter(u => u.endsWith('Metadata.zip')).length, 1);
 });
 
 test('base: cartuchos, nomes do arcade, tokens e escolha travada', async t => {

@@ -7,6 +7,7 @@ import { GameControlPanel } from '../components/GameControls';
 import { EditLocalGame } from '../components/AddGame';
 import { CloudChip, CloudPanel } from '../components/CloudSaves';
 import { ArtPicker } from '../components/ArtPicker';
+import { BackdropPicker } from '../components/BackdropPicker';
 import type { Game } from '../../shared/types';
 import { useOrganization } from '../lib/organization';
 import { GameEditor } from '../components/Organization';
@@ -42,7 +43,7 @@ export function GamePage({
   onToast: (t: string, tone?: 'info' | 'ok' | 'warn') => void;
 }) {
   const user = useUserData();
-  const [picking, setPicking] = useState(false);
+  const [picking, setPicking] = useState(false), [backdrop, setBackdrop] = useState(false);
   const [editing, setEditing] = useState(false);
   const [local, setLocal] = useState(false);
   const { data } = useOrganization();
@@ -65,6 +66,7 @@ export function GamePage({
         if (art.capsule !== game.artwork?.capsule) invalidateColor(game.id);
         onArtwork(art);
       }} />}
+      {backdrop && <BackdropPicker game={game} toast={onToast} close={() => setBackdrop(false)} done={() => { if (game.artwork?.hero) { const { hero: _, ...rest } = game.artwork; onArtwork(rest); } }} />}
       {local && <EditLocalGame game={game} close={() => setLocal(false)} removed={onRemoved} toast={onToast} />}
       {editing && <GameEditor game={game} close={() => setEditing(false)} />}
       {choosing && <Membership game={game} close={() => setChoosing(false)} />}
@@ -73,8 +75,10 @@ export function GamePage({
         <div className="gp-info">
           <GameLogo game={game} className="gp-logo" />
           <div className="gp-meta">
-            {steam&&<button className="art-link" data-nav disabled={catalogReadOnly} data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play"
+            {steam&&<button className="art-link" data-nav disabled={catalogReadOnly} data-nav-key="game-art" data-nav-up="tab-home" data-nav-down="game-play" data-nav-right="game-backdrop"
               onClick={() => setPicking(true)} onMouseEnter={hoverFocus}>Personalizar arte</button>}
+            <button className="art-link" data-nav disabled={catalogReadOnly} data-nav-key="game-backdrop" data-nav-up="tab-home" data-nav-down="game-play" data-nav-left={steam ? 'game-art' : undefined}
+              onClick={() => setBackdrop(true)} onMouseEnter={hoverFocus}>Trocar fundo</button>
             <span className="store-badge small">
               {steam&&<SteamIcon />} {storeNames[game.source]}
             </span>
@@ -89,7 +93,7 @@ export function GamePage({
               className={`btn-play big${isRunning ? ' is-running' : ''}`}
               data-nav
               data-nav-group="gp-actions"
-              data-nav-key="game-play" data-nav-up="game-art"
+              data-nav-key="game-play" data-nav-up={steam ? 'game-art' : 'game-backdrop'}
               data-nav-default
               onClick={() => onPlay(game)}
               onMouseEnter={hoverFocus}

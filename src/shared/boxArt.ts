@@ -17,4 +17,4 @@ export interface BoxArtStatus {
   message?: string;
 }
 export interface BoxArtOption { token: string; label: string; source: 'libretro' | 'LaunchBox' | 'GameTDB' }
-export interface BoxArtOptions { items: BoxArtOption[]; base: boolean; message?: string }
+export interface BoxArtOptions { items: BoxArtOption[]; base: boolean; message?: string; /** Nome usado na busca, para corrigir em vez de escrever do zero. */ title: string; /** Nada com o nome exato: são títulos parecidos. */ similar?: boolean }

@@ -47,7 +47,8 @@ function Case({ view }: { view: PickerView }) {
       <span className="rp-face is-back">{back ? <img src={back} alt="" loading="lazy" draggable={false} onError={() => fail(back)} />
         : <span className="rp-blurb"><b>{view.title}</b><span>{view.desc ?? view.facts.slice(1).join(' · ')}</span><small>{view.platform}</small></span>}</span>
       <span className="rp-face is-spine">{side}</span>
-      <span className="rp-face is-spine is-far">{side}</span>
+      {/* A lombada fica só na esquerda. Do outro lado o estojo abre; caixa de papelão (borda fina) é lisa. */}
+      <span className={'rp-face is-open' + (shape.edge > .012 ? '' : ' is-card')} />
       <span className="rp-face is-top" />
       <span className="rp-face is-bottom" />
     </span>

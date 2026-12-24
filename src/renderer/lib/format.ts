@@ -35,7 +35,8 @@ export function size(bytes: number) {
 /** Jogos de outras lojas mostram arte quando têm capa própria ou um igual na Steam. */
 export const hasArt = (game: Pick<Game, 'source' | 'cover' | 'artAppId'>) => game.source === 'steam' || !!game.cover || !!game.artAppId;
 
-export function img(game: Pick<Game, 'appId' | 'artwork'> & Partial<Pick<Game,'source' | 'cover' | 'artAppId'>>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
+export function img(game: Pick<Game, 'appId' | 'artwork'> & Partial<Pick<Game,'source' | 'cover' | 'artAppId' | 'backdrop'>>, kind: 'capsule' | 'hero' | 'logo' | 'header') {
+  if (kind === 'hero' && game.backdrop && !game.artwork?.hero) return game.backdrop;
   if(game.source && game.source!=='steam'){
     if(game.cover && (kind==='capsule' || kind==='header' && !game.artAppId))return game.cover;
     return game.artAppId ? `gameimg://steam/${game.artAppId}/${kind}` : 'gameimg://local/placeholder';

@@ -25,6 +25,8 @@
 .folder-dialog .cloud-options { display: grid; gap: .5rem; }
 .folder-dialog .cloud-options button { display: grid; gap: .2rem; height: auto; min-height: 3.2rem; padding: .7rem 1rem; text-align: left; border: 2px solid transparent; }
 .folder-dialog .cloud-options button[aria-pressed=true] { border-color: var(--accent); }
+.folder-dialog .cloud-options.scroll { max-height: 46vh; overflow-y: auto; padding: .2rem; }
+.folder-dialog .cloud-options .ec-choice { color: var(--accent); font-weight: 600; }
 .cloud-options b { font-size: 1.02rem; overflow-wrap: anywhere; }
 .cloud-options span { font-size: .92rem; color: var(--muted); }
 .cloud-sides { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1.2rem 0; }

@@ -35,6 +35,25 @@ export function Keyboard({value,change,cancel,pad='name',masked,native,external,
    return ()=>{window.removeEventListener('keyboard-action',handler);off?.();};
  });
  useLayoutEffect(()=>{focusByKey('key-0',false);},[]);
+ // Teclado do PC: escreve direto. As setas continuam andando pelas teclas da tela e, depois delas, Enter aperta a escolhida.
+ const typed=useRef(false);
+ useLayoutEffect(()=>{
+   if(external||native)return;
+   const down=(e:KeyboardEvent)=>{
+     if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='v'){
+       e.preventDefault();e.stopImmediatePropagation();
+       void navigator.clipboard?.readText().then(t=>{const text=t.replace(/[\x00-\x1f]+/g,' ').trim();if(text)insert(text);}).catch(()=>{});return;
+     }
+     if(e.metaKey||e.ctrlKey!==e.altKey)return;
+     if(e.key.startsWith('Arrow')){typed.current=false;return;}
+     if([...e.key].length===1){if(pad==='hex'&&!/^[0-9a-f]$/i.test(e.key))return;insert(pad==='hex'?e.key.toUpperCase():e.key);}
+     else if(e.key==='Backspace')erase();
+     else if(e.key==='Enter'&&typed.current){e.preventDefault();e.stopImmediatePropagation();cancel();return;}
+     else return;
+     typed.current=true;e.preventDefault();e.stopImmediatePropagation();
+   };
+   window.addEventListener('keydown',down,true);return()=>window.removeEventListener('keydown',down,true);
+ });
  const rows=pad==='hex'?['0123456789','ABCDEF']:symbols?['!@#$%&*()','[]{}<>/\\|','.,:;?_=+-','´~^`"\'']:['1234567890','QWERTYUIOP','ASDFGHJKLÇ','ZXCVBNM´~^`.'];
  const button=(id:string,label:string,click:()=>void)=><button key={id} {...nav(id)} onClick={click}>{label}</button>;
  return <section className="wide-keys" data-theme={theme??settings.keyboardTheme}>

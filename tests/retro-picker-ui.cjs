@@ -37,6 +37,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   const stick = (x, y) => js(`navigator.getGamepads = () => [{ index: 0, id: 'Xbox', connected: true, axes: [0, 0, ${x}, ${y}], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) }]; window.dispatchEvent(new Event('focus'))`);
   const pose = () => js("document.querySelector('.rp-item[aria-current] .rp-case').style.transform");
   assert.equal(await js("document.querySelectorAll('.rp-item[aria-current] .rp-face').length"), 6);
+  assert.deepEqual(await js("['.is-spine', '.is-open'].map(s => document.querySelectorAll('.rp-item[aria-current] ' + s).length)"), [1, 1], 'lombada de um lado, abertura do outro');
   await capture('retro-box-rest');
   await stick(1, 0); await wait(900);
   await stick(0, 0); await wait(80);

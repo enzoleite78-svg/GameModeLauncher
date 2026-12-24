@@ -185,7 +185,8 @@ export function SettingsScreen(p: SettingsProps) {
     nuvem: () => <CloudSettings toast={toast} />,
     aparencia: () => <>
       <Group title="Jogos do PC" note="Layout e cores. A Vitrine põe o jogo em destaque e as caixas numa fileira."><LookSettings mode="pc" toast={toast} />
-        <Toggle k="pcBox3d" label="Caixas em 3D na Vitrine do PC" toast={toast} /></Group>
+        <Toggle k="pcBox3d" label="Caixas em 3D na Vitrine do PC" toast={toast} />
+        <Toggle k="pcAutoArt" label="Procurar fundos mais bonitos sozinho" hint="Steam, Epic, GOG e jogos adicionados. Só troca quando a imagem achada é melhor e nunca mexe no que você escolheu. Na primeira vez baixa uma lista de 112 MB." toast={toast} /></Group>
       <Group title="Retrô"><LookSettings mode="retro" toast={toast} />
         <Cycle k="retroBox" label="Tamanho das caixas" hint="Na fileira e na grade do Retrô." values={options.retroBox} names={{ small: 'Pequeno', medium: 'Médio', large: 'Grande' }} toast={toast} />
         <Cycle k="menuPlace" label="Menu da Vitrine" hint="Vale para o PC e o Retrô." values={options.menuPlace} names={{ top: 'Em cima', side: 'Na lateral' }} toast={toast} /></Group>

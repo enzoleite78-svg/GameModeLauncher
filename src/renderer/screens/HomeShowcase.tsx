@@ -41,7 +41,7 @@ export function HomeShowcase({ games, folders, runningId, busy, onOpen, onPlay }
     const steam = g.source === 'steam', running = runningId === (steam ? g.appId : g.id);
     return {
       title: cleanName(g.name), platform: storeNames[g.source], hue: hue(g.id), favorite: favorites.has(g.id),
-      cover: hasArt(g) ? img(g, 'capsule') : undefined, hero: steam || g.artAppId ? img(g, 'hero') : undefined,
+      cover: hasArt(g) ? img(g, 'capsule') : undefined, hero: steam || g.artAppId || g.backdrop ? img(g, 'hero') : undefined,
       logo: (steam || g.artAppId) && (!g.originalName || g.artwork?.logo) ? img(g, 'logo') : undefined,
       facts: [storeNames[g.source], playtime(g), ...(g.lastPlayed ? ['Última sessão: ' + lastPlayed(g)] : [])],
       cloud: g.id,

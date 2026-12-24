@@ -61,12 +61,51 @@ const ROMAN: Record<string, number> = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 
 const ROMAN_RE = new RegExp('\\b(' + Object.keys(ROMAN).sort((a, b) => b.length - a.length).join('|') + ')\\b', 'g');
 /** Título comparável: sem acento, artigo, pontuação nem algarismo romano. */
 export function norm(s: string) {
-  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/['’]/g, '')
+  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/\.?['’]/g, '')
     .replace(/[^a-z0-9]+/g, ' ').replace(/\b(the|a|an)\b/g, ' ').replace(ROMAN_RE, r => String(ROMAN[r])).replace(/\s+/g, ' ').trim();
 }
 export const bare = (s: string) => s.replace(/\s*[([][^)\]]*[)\]]/g, '').trim();
 /** "Jogo 2 - Subtítulo" → "jogo 2". Vazio quando não há subtítulo. */
 const short = (s: string) => { const at = bare(s).search(/ - |: /); return at > 0 ? norm(bare(s).slice(0, at)) : ''; };
+/** "Série - Subtítulo 3D" → "subtitulo". Só com duas palavras ou mais: uma sozinha é comum demais para identificar o jogo. */
+const tail = (s: string) => {
+  const found = /(?: - |: )(.+)$/.exec(bare(s)), name = found ? norm(found[1]).replace(/ 3d$/, '') : '';
+  return name.includes(' ') ? name : '';
+};
+/** Console escrito no fim do nome do arquivo, solto ou grudado ("Jogo3ds"). */
+const SUFFIX: Record<string, string> = { n3ds: '3ds|cia|cci', nds: 'nds', gba: 'gba', gbc: 'gbc', n64: 'n64', snes: 'snes', wiiu: 'wiiu', switch: 'nsw', ps1: 'psx|ps1', ps2: 'ps2', ps3: 'ps3', psp: 'psp' };
+/** Nome sem o que o Windows e os programas de cópia acrescentam: "- Copia", "Copy of", "Decrypted" e o console no fim. */
+export function cleanName(name: string, system: string) {
+  const ends = ['\\s+-\\s*(copia|cópia|copy)(\\s*\\d+)?', '[\\s_-]+(decrypted|encrypted|descriptografad[oa]|trimmed)', ...SUFFIX[system] ? ['[\\s_.-]*(' + SUFFIX[system] + ')'] : []];
+  const end = new RegExp('(' + ends.join('|') + ')$', 'i');
+  let out = bare(name.normalize('NFC')).replace(/^(c[oó]pia de|copy of)\s+/i, ''), before;
+  do { before = out; out = out.replace(end, '').trim(); } while (out !== before);
+  return out || bare(name);
+}
+/** Quanto dois títulos se parecem (0 a 1), pelas palavras em comum. "bower" e "bowser" contam como quase iguais. */
+export function likeness(a: string, b: string) {
+  const x = a.split(' ').filter(Boolean), y = b.split(' ').filter(Boolean);
+  if (!x.length || !y.length) return 0;
+  const near = (p: string, q: string) => {
+    if (p === q) return 1;
+    if (Math.min(p.length, q.length) < 4) return 0;
+    if (p.startsWith(q) || q.startsWith(p)) return .8;
+    p = p.replace(/s$/, ''); q = q.replace(/s$/, '');
+    if (Math.abs(p.length - q.length) > 1) return 0;
+    let i = 0, j = 0;
+    while (p[i] !== undefined && p[i] === q[i]) i++;
+    while (j < Math.min(p.length, q.length) - i && p.at(-1 - j) === q.at(-1 - j)) j++;
+    return Math.max(p.length, q.length) - i - j <= 1 ? .8 : 0;
+  };
+  // Palavras curtas e números pesam menos: "2" ou "of" não identificam um jogo.
+  const weight = (w: string) => w.length > 3 ? 2 : 1, sum = (l: string[]) => l.reduce((n, w) => n + weight(w), 0);
+  const met = (from: string[], to: string[]) => from.reduce((n, w) => n + weight(w) * Math.max(...to.map(v => near(w, v))), 0);
+  // Um pedaço do nome (duas palavras ou mais) vale quase tanto quanto o nome inteiro.
+  const part = x.length > 1 ? met(x, y) / sum(x) * .9 : 0, letters = initials(b);
+  return Math.max((met(x, y) + met(y, x)) / (sum(x) + sum(y)), part > .7 ? part : 0, letters.length > 3 && x.includes(letters) ? .95 : 0);
+}
+/** "super mario 3d land" → "sm3dl". Vazio com menos de quatro palavras. */
+const initials = (name: string) => { const words = name.split(' '); return words.length < 4 ? '' : words.map(w => /\d/.test(w) ? w : w[0]).join(''); };
 const safeName = (s: string) => s.replace(/[&*/:`<>?\\|"]/g, '_');
 
 type Region = 'us' | 'world' | 'eu' | 'br' | 'jp' | 'other';
@@ -85,6 +124,8 @@ const rank = (own: Region, r: Region) => r === own && own !== 'other' ? -1 : ORD
 
 /** Base resumida de um console: títulos comparáveis e imagens [tipo, região, arquivo]. */
 interface Entry { t: string; n: string[]; i: [FoundKind, string, string][] }
+/** Jogo do PC na base: código da Steam (0 = sem), título, nomes comparáveis, fundos e frente da caixa. */
+export interface PcEntry { s: number; t: string; n: string[]; i: string[]; c?: string }
 interface Found { label: string; source: BoxArtOption['source']; url: string; /** Parte da capa inteira do GameTDB (verso | lombada | frente). */ cut?: 'back' | 'spine' }
 
 const XML: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -172,6 +213,7 @@ export class BoxArt {
   private run?: Promise<void>;
   private stop = false;
   private queued = new Map<string, RetroGame>();
+  private pc?: Promise<PcEntry[] | null>;
   private lists = new Map<string, Promise<Map<string, string[]> | null>>();
   private bases = new Map<string, Promise<Entry[]>>();
   private tokens = new Map<string, { id: string; kind: FoundKind; url: string; cut?: Found['cut']; bytes?: Promise<Buffer> }>();
@@ -193,6 +235,27 @@ export class BoxArt {
     } catch { return undefined; }
   }
 
+  /** Fundos do PC, do mesmo pacote. `download` baixa a base uma vez se ela faltar (com nova tentativa só depois de 3 horas). */
+  async pcBase(download: boolean): Promise<PcEntry[] | null> {
+    const read = () => this.pc ??= readLimited(path.join(this.root, 'base-pc.json'), 60e6).then(b => JSON.parse(b.toString()) as PcEntry[]).catch(() => { this.pc = undefined; return null; });
+    let list = await read();
+    if (list || !download) return list;
+    while (this.run) await this.run;
+    if (list = await read()) return list;
+    if (Date.now() < this.baseAfter) return null;
+    this.baseAfter = Date.now() + 3 * 3600e3;
+    this.work(async () => {
+      while (this.io.playing() && !this.stop) await new Promise(r => setTimeout(r, 3000).unref());
+      if (this.stop) return '';
+      await this.buildBase();
+      if (this.io.auto()) await this.fill(this.io.catalog.retro.games);
+      return '';
+    });
+    await this.run;
+    return read();
+  }
+  private hasPc = () => fs.access(path.join(this.root, 'base-pc.json')).then(() => true, () => false);
+
   // ---- rodadas ----
 
   /** Pedido da pessoa: baixa a base se faltar (ou se tiver mais de 90 dias) e completa todos os jogos. */
@@ -203,7 +266,7 @@ export class BoxArt {
     this.work(async () => {
       const info = await this.baseInfo();
       let warning = '';
-      if (!info || Date.now() - info.at > 90 * DAY) try { await this.buildBase(); }
+      if (!info || Date.now() - info.at > 90 * DAY || !await this.hasPc()) try { await this.buildBase(); }
       catch (e) {
         if (this.stop) throw e;
         if (!info) warning = e instanceof Error && e.message === OFFLINE ? OFFLINE : 'A base de cartuchos e discos não pôde ser baixada. Só as capas foram buscadas.';
@@ -309,19 +372,47 @@ export class BoxArt {
       const real = (await this.arcade())[stem.toLowerCase()];
       if (real) all.unshift(real);
     }
-    return { stem, // O libretro grava "_" no lugar de "&" e afins: vale também o título sem esses sinais.
-      keys: [...new Set(all.flatMap(n => [norm(bare(n)), norm(safeName(bare(n)))]).filter(Boolean))], own: region([stem, ...game.tags].join(' ')) };
+    // O libretro grava "_" no lugar de "&" e afins: vale também o título sem esses sinais.
+    const keys = (names: string[]) => [...new Set(names.flatMap(n => [norm(n), norm(safeName(n))]).filter(Boolean))];
+    return { stem, keys: keys(all.map(bare)), clean: keys(all.map(n => cleanName(n, this.system(game)))), own: region([stem, ...game.tags].join(' ')) };
+  }
+
+  /** Só para a pessoa escolher: títulos parecidos com o do jogo (ou com o que ela escreveu), do mais ao menos parecido. */
+  private async similar(game: RetroGame, kind: FoundKind, query?: string): Promise<Found[]> {
+    const system = this.system(game), wanted = query ? [norm(query)] : (await this.names(game)).clean;
+    const near = (names: string[]) => Math.max(0, ...names.flatMap(n => wanted.map(w => likeness(w, n))));
+    const covers = kind === 'front' ? await this.list(system) : null, out: (Found & { rank: number })[] = [];
+    for (const [key, names] of covers ?? []) { const s = near([key]); if (s >= .5) for (const name of names) out.push({ label: name, source: 'libretro', rank: -s, url: this.thumb(SOURCES[system][0]!, name) }); }
+    if (await this.baseInfo()) for (const e of await this.base(system)) {
+      const files = e.i.filter(i => i[0] === kind), s = files.length ? near(e.n) : 0;
+      if (s >= .5) for (const [, where, file] of files) out.push({ label: e.t + (LABEL[region(where)] ? ' · ' + LABEL[region(where)] : ''), source: 'LaunchBox', rank: -s, url: 'https://images.launchbox-app.com/' + encodeURIComponent(file) });
+    }
+    return out.sort((a, b) => a.rank - b.rank).slice(0, 24);
   }
 
   private async find(game: RetroGame, kind: FoundKind, query?: string): Promise<Found[]> {
-    const system = this.system(game), { stem, keys: exact, own } = await this.names(game);
+    const system = this.system(game), { stem, keys: exact, clean, own } = await this.names(game);
     const covers = kind === 'front' || !query ? await this.list(system) : null, entries = await this.baseInfo() ? await this.base(system) : [];
     let keys = exact;
-    // Arquivo sem o subtítulo: vale só se um único jogo do console começar com aquele nome.
-    if (!query && !exact.some(k => covers?.has(k)) && !entries.some(e => e.n.some(n => exact.includes(n)))) {
-      const names = new Set([...[...covers ?? []].flatMap(([k, [name]]) => exact.includes(short(name)) ? [k] : []),
-        ...entries.flatMap(e => exact.includes(short(e.t)) ? [e.n[0]] : [])]);
-      if (names.size === 1) keys = [...names];
+    const known = (list: string[]) => list.some(k => covers?.has(k)) || entries.some(e => e.n.some(n => list.includes(n)));
+    if (!query && !known(exact)) {
+      // Nome incompleto: vale só se um único jogo do console começar com ele ou, senão, tiver esse subtítulo.
+      const partial = (part: (s: string) => string) => {
+        const wanted = new Set([...exact, ...clean, ...part === tail ? clean.map(k => k.replace(/ 3d$/, '')) : []]);
+        return [...new Set([...[...covers ?? []].flatMap(([k, [name]]) => wanted.has(part(name)) ? [k] : []),
+          ...entries.flatMap(e => wanted.has(part(e.t)) ? [e.n[0]] : [])])];
+      };
+      if (known(clean)) keys = clean;
+      else {
+        let names = partial(short);
+        if (!names.length) names = partial(tail);
+        if (!names.length) {
+          // Só as iniciais ("SM3DL"): com número no meio, para não confundir com uma palavra.
+          const short = new Set(clean.flatMap(k => k.split(' ')).filter(w => w.length > 3 && /\d/.test(w) && /[a-z].*[a-z]/.test(w)));
+          if (short.size) names = [...new Set([...covers?.keys() ?? [], ...entries.map(e => e.n[0])].filter(n => short.has(initials(n))))];
+        }
+        if (names.length === 1) keys = names;
+      }
     }
     const words = query ? norm(query).split(' ').filter(Boolean) : [];
     const fits = (names: string[]) => query ? names.some(n => words.every(w => (' ' + n).includes(' ' + w))) : names.some(n => keys.includes(n));
@@ -470,16 +561,29 @@ export class BoxArt {
       const zip = await zipEntries(file), data = zip.get('Metadata.xml'), mame = zip.get('Mame.xml');
       if (!data) throw new Error('Base em formato inesperado.');
       const systems = new Map(Object.entries(SOURCES).map(([id, [, platform]]) => [platform, id]));
-      const games = new Map<string, Entry>(), found = new Map<string, Entry[]>();
+      const games = new Map<string, Entry>(), found = new Map<string, Entry[]>(), windows = new Map<string, PcEntry>();
       await blocks(file, data, ['Game', 'GameAlternateName', 'GameImage'], (name, block) => {
         const id = field(block, 'DatabaseID');
         if (name === 'Game') {
-          const system = systems.get(field(block, 'Platform')), title = field(block, 'Name');
+          const platform = field(block, 'Platform'), system = systems.get(platform), title = field(block, 'Name');
+          if (platform === 'Windows' && id && title) {
+            const steam = Number(field(block, 'SteamAppId'));
+            windows.set(id, { s: Number.isInteger(steam) && steam > 0 && steam <= 0xffffffff ? steam : 0, t: title.slice(0, 160), n: [norm(bare(title))], i: [] });
+          }
           if (!system || !id || !title) return;
           const entry: Entry = { t: title.slice(0, 160), n: [norm(bare(title))], i: [] };
           games.set(id, entry);
           const list = found.get(system);
           if (list) list.push(entry); else found.set(system, [entry]);
+          return;
+        }
+        const pc = windows.get(id);
+        if (pc) {
+          const image = field(block, 'FileName'), type = field(block, 'Type');
+          if (name === 'GameAlternateName') { const other = norm(bare(field(block, 'AlternateName'))); if (other && pc.n.length < 12 && !pc.n.includes(other)) pc.n.push(other); }
+          else if (!/^[\w-]{1,80}\.(png|jpe?g|webp)$/i.test(image)) return;
+          else if (type === 'Fanart - Background' && pc.i.length < 10) pc.i.push(image);
+          else if (type === 'Box - Front') pc.c ??= image;
           return;
         }
         const entry = games.get(id);
@@ -502,6 +606,8 @@ export class BoxArt {
       }, () => {}, () => this.stop);
       for (const [system, list] of found) await this.write(path.join(this.root, 'base-' + system + '.json'), list.filter(e => e.i.length));
       await this.write(path.join(this.root, 'base-mame.json'), arcade);
+      await this.write(path.join(this.root, 'base-pc.json'), [...windows.values()].filter(e => e.i.length || e.c));
+      this.pc = undefined;
       await this.write(path.join(this.root, 'base.json'), { v: VERSION, at: Date.now() });
       this.bases.clear();
       this.arcadeNames = undefined;
@@ -521,8 +627,10 @@ export class BoxArt {
     if (!FOUND_KINDS.includes(kind as FoundKind)) throw new Error('Tipo de arte inválido.');
     if (query !== undefined && (typeof query !== 'string' || query.length > 200)) throw new Error('Busca inválida.');
     const base = !!await this.baseInfo();
-    if (!SOURCES[this.system(game)]) return { items: [], base, message: 'Este console não tem busca de artes.' };
-    const all = (await this.find(game, kind as FoundKind, query?.trim() || undefined)).slice(0, 48);
+    if (!SOURCES[this.system(game)]) return { items: [], base, title: '', message: 'Este console não tem busca de artes.' };
+    const words = query?.trim() || undefined, title = words ?? cleanName(displayTitle(this.io.catalog.retro, game), this.system(game));
+    let all = (await this.find(game, kind as FoundKind, words)).slice(0, 48), similar = false;
+    if (!all.length) { all = await this.similar(game, kind as FoundKind, words); similar = all.length > 0; }
     // Os endereços do GameTDB são montados: só aparece o que existe mesmo.
     const ready = new Map<Found, Buffer>();
     await Promise.all(all.filter(f => f.source === 'GameTDB').map(async f => { const b = await this.image(f.url, f.cut).catch(() => null); if (b) ready.set(f, b); }));
@@ -534,7 +642,7 @@ export class BoxArt {
     });
     while (this.tokens.size > 200) this.tokens.delete(this.tokens.keys().next().value!);
     const offline = kind === 'front' && SOURCES[this.system(game)][0] && !await this.list(this.system(game));
-    return { items, base, message: items.length ? undefined : offline ? 'Não foi possível consultar as capas agora. Confira a conexão.' :
+    return { items, base, title, similar: similar && items.length > 0 || undefined, message: items.length ? undefined : offline ? 'Não foi possível consultar as capas agora. Confira a conexão.' :
       !base && kind !== 'front' ? 'Verso, lombada, disco, logo e fundo vêm de uma base que ainda não foi baixada neste PC. Baixe uma vez e ela vale para todos os jogos.' : undefined };
   }
 

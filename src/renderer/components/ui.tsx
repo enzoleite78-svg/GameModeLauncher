@@ -85,13 +85,13 @@ export function Backdrop({ game, blur = false }: { game: Game | null; blur?: boo
   const counter = useRef(0);
 
   useEffect(() => {
-    if (!game || !hasArt(game)) { setLayers([]); return; }
+    if (!game || !hasArt(game) && !game.backdrop) { setLayers([]); return; }
     const t = setTimeout(() => {
       const id = ++counter.current;
       setLayers((ls) => [...ls.slice(-1), { id, srcs: [img(game, 'hero'), img(game, 'header')] }]);
     }, 70); // debounce: segurar o direcional não carrega todos os heróis
     return () => clearTimeout(t);
-  }, [game?.id, game?.artwork?.hero, game?.cover, game?.artAppId]);
+  }, [game?.id, game?.artwork?.hero, game?.cover, game?.artAppId, game?.backdrop]);
 
   return (
     <div className={`backdrop${blur ? ' backdrop-blur' : ''}`} aria-hidden>

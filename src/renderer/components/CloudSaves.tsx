@@ -10,9 +10,9 @@ import { Toggle } from './SettingRows';
 import './cloud.css';
 
 type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
-const size = (n: number) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1).replace('.', ',') + ' GB' : n >= 2 ** 20 ? (n / 2 ** 20).toFixed(1).replace('.', ',') + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1024)) + ' KB';
-const files = (n: number) => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'arquivo' : 'arquivos'}`;
-const date = (t: number) => t ? new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'sem data';
+export const size = (n: number) => n >= 2 ** 30 ? (n / 2 ** 30).toFixed(1).replace('.', ',') + ' GB' : n >= 2 ** 20 ? (n / 2 ** 20).toFixed(1).replace('.', ',') + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1024)) + ' KB';
+export const files = (n: number) => `${n.toLocaleString('pt-BR')} ${n === 1 ? 'arquivo' : 'arquivos'}`;
+export const date = (t: number) => t ? new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'sem data';
 export function ago(t: number) {
   const min = Math.floor((Date.now() - t) / 60_000);
   return min < 1 ? 'agora há pouco' : min < 60 ? `há ${min} min` : min < 1440 ? `há ${Math.floor(min / 60)} h` : date(t);
@@ -56,7 +56,7 @@ function useAccount(toast: Toast) {
   return { busy, enter: () => act(() => window.api.cloudEnter(), 'Google Drive conectado.'), key: () => act(() => window.api.cloudKey(), 'Chave guardada. Agora entre no Google.'), leave: () => act(() => window.api.cloudLeave(), 'Conta desconectada. Os saves continuam onde estão.'), act };
 }
 
-function AccountButtons({ account, toast }: { account: CloudAccount; toast: Toast }) {
+export function AccountButtons({ account, toast }: { account: CloudAccount; toast: Toast }) {
   const { busy, enter, key } = useAccount(toast);
   if (account.state === 'connected') return null;
   if (account.state === 'signing-in') return <><p>Termine o login na página do Google que abriu no navegador.</p>

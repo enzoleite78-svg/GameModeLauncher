@@ -32,6 +32,8 @@ export interface Game {
   cover?: string;
   /** Jogo da Steam com o mesmo nome, só para usar as artes dele. */
   artAppId?: number;
+  /** Fundo achado pelo robô ou escolhido pela pessoa (`gameimg://fundo/...`). */
+  backdrop?: string;
 }
 
 /** Jogos da conta Steam, instalados ou não. */
@@ -256,6 +258,8 @@ export interface LauncherApi {
   cloudCancelEnter(): Promise<void>;
   cloudLeave(): Promise<import('./cloud').CloudAccount>;
   cloudOptions(id: string, key: string): Promise<import('./cloud').CloudConnect>;
+  /** Pastas dos emuladores cadastrados (ou de alguns) que ainda não estão na nuvem. Só lê. */
+  cloudPlan(emulators?: string[]): Promise<import('./cloud').CloudPlan>;
   cloudPick(id: string, key: string): Promise<import('./cloud').CloudOption | null>;
   cloudConnect(token: string, cloudId: string | null): Promise<import('./cloud').CloudResult>;
   cloudDisconnect(key: string): Promise<void>;
@@ -365,6 +369,11 @@ export interface LauncherApi {
   /** `all`: base + artes de todos os jogos. `base`: só a base de cartuchos e discos. */
   boxArtStart(mode: 'all' | 'base'): Promise<void>;
   boxArtCancel(): Promise<void>;
+  backdropOptions(id: string, query?: string): Promise<import('./backdrops').BackdropOptions>;
+  /** null = arte original; 'auto' = o robô escolhe. */
+  backdropPick(id: string, token: string | null): Promise<void>;
+  /** Imagem da pessoa. false = desistiu. */
+  backdropOwn(id: string): Promise<boolean>;
   boxArtOptions(id: string, kind: import('./boxArt').FoundKind, query?: string): Promise<import('./boxArt').BoxArtOptions>;
   boxArtPick(id: string, kind: import('./boxArt').FoundKind, token: string): Promise<RetroState>;
   music(): Promise<import('./settings').MusicTrack | null>;

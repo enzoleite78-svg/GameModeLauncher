@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
-import { bare, norm } from './boxArt';
+import { bare, cleanName, norm } from './boxArt';
 import { displayTitle, validMetaValue, type MetaField, type RetroGame, type RetroMeta } from '../shared/retro';
 
 /** Consoles no Wikidata. */
@@ -133,6 +133,7 @@ export class GameFacts {
   private names(game: RetroGame) {
     const all = [displayTitle(this.io.catalog.retro, game), game.title];
     if (game.kind === 'rom') all.push(path.parse(game.path).name);
+    all.push(...all.map(n => cleanName(n, game.origin ?? game.system)));
     return [...new Set(all.map(n => bare(n).replace(/["\\]/g, ' ').trim().slice(0, 120)).filter(n => norm(n)))];
   }
 

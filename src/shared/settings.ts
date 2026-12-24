@@ -43,6 +43,8 @@ export interface Settings {
   launchOnTop: boolean;
   // v1.3: capas do Retrô buscadas sozinhas para jogos novos.
   retroAutoArt: boolean;
+  /** Robô de fundos dos jogos do PC. */
+  pcAutoArt: boolean;
   // v1.2: aba do Discord no topo do modo PC.
   discordTab: boolean;
   // v1.2: DualSense e Switch Pro lidos por HID (com giroscópio). Desligado: nenhum handle aberto.
@@ -109,7 +111,7 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
-  autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, pauseFreeze:true, launchOnTop:true, retroAutoArt:true, hidDirect:false, achievementPopup:true, achievementCorner:'bottom-right',
+  autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, pauseFreeze:true, launchOnTop:true, retroAutoArt:true, pcAutoArt:true, hidDirect:false, achievementPopup:true, achievementCorner:'bottom-right',
   cloudAuto:true, epicLibrary:false, gogLibrary:false,
   returnAfterGame:true, shutdownOnMenuExit:false,
   diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
@@ -134,7 +136,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['autoHdr','twoScreens','extraButtons','playModeStart','playModeExit','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['pcAutoArt','autoHdr','twoScreens','extraButtons','playModeStart','playModeExit','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {

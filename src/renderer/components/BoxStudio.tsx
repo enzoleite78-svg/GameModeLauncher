@@ -11,7 +11,7 @@ import { ipcMessage, setRetroState } from '../lib/retro';
 import { sfx } from '../lib/sound';
 import { catalogReadOnly } from '../lib/store';
 import { coverUrl } from '../screens/RetroPicker';
-import { progressText, useStatus } from './ArtFinder';
+import { progressText, SIMILAR, useStatus } from './ArtFinder';
 import { Modal, nav, TextPad } from './Modal';
 import { ReadingProgress, ReadingResults, useReadingStatus } from './ReadingRoom';
 import { ImageReader } from './RetroMedia';
@@ -26,7 +26,8 @@ export function BoxStudio({ game, state, close }: { game: RetroGame; state: Retr
   const [part, setPart] = useState<Part>('front');
   const [side, setSide] = useState<typeof VIEWS[number]>('front');
   const [query, setQuery] = useState('');
-  const [pad, setPad] = useState(false);
+  const [pad, setPad] = useState(false), [typed, setTyped] = useState('');
+  const search = () => { setQuery(typed.trim()); setPad(false); requestAnimationFrame(() => focusByKey('found-query', false)); };
   const [options, setOptions] = useState<BoxArtOptions>();
   const [manuals, setManuals] = useState<{ items: ReadingResult[]; message?: string }>();
   const [parts, setParts] = useState<ReadingResult[]>();
@@ -51,7 +52,7 @@ export function BoxStudio({ game, state, close }: { game: RetroGame; state: Retr
     if (pad) return;
     const now = ++turn.current;
     setOptions(undefined); setManuals(undefined); setParts(undefined);
-    const fail = (err: unknown) => { if (now === turn.current) { setOptions({ items: [], base: true }); setManuals({ items: [] }); setMessage(ipcMessage(err, 'Não foi possível procurar agora.')); } };
+    const fail = (err: unknown) => { if (now === turn.current) { setOptions({ items: [], base: true, title: '' }); setManuals({ items: [] }); setMessage(ipcMessage(err, 'Não foi possível procurar agora.')); } };
     if (part === 'manual') window.api.readingManuals(game.id, query || undefined).then(r => { if (now === turn.current) setManuals(r); }, fail);
     else window.api.boxArtOptions(game.id, part, query || undefined).then(r => { if (now === turn.current) setOptions(r); }, fail);
     return () => { turn.current++; };
@@ -68,7 +69,7 @@ export function BoxStudio({ game, state, close }: { game: RetroGame; state: Retr
     catch (err) { sfx.error(); setMessage(ipcMessage(err, failed)); }
     finally { setBusy(false); }
   }
-  const pick = (token: string) => act(async () => { setRetroState(await window.api.boxArtPick(game.id, part as FoundKind, token)); }, 'Não foi possível baixar esta imagem. Tente outra.');
+  const pick = (token: string) => act(async () => { setRetroState(await window.api.boxArtPick(game.id, part as FoundKind, token)); return 'Pronto, trocada.'; }, 'Não foi possível baixar esta imagem. Tente outra.');
   const own = () => act(async () => {
     if (part === 'manual') setManual(await window.api.retroManualChoose(game.id, false));
     else setRetroState(await window.api.retroArtChoose(game.id, part));
@@ -92,7 +93,7 @@ export function BoxStudio({ game, state, close }: { game: RetroGame; state: Retr
 
   if (pad) return <Modal initial="key-0" close={() => setPad(false)}>
     <h2 id="folder-title">Procurar por título</h2>
-    <TextPad value={query} change={text => setQuery(text.slice(0, 120))} cancel={() => { setPad(false); requestAnimationFrame(() => focusByKey('found-query', false)); }} />
+    <TextPad value={typed} change={text => setTyped(text.slice(0, 120))} cancel={search} />
   </Modal>;
   return <Modal initial="found-kind-front" close={parts ? () => setParts(undefined) : close}><div className="box-studio art-finder" style={{ '--hue': hue } as CSSProperties}>
     <h2 id="folder-title">Montar a caixa · {title}</h2>
@@ -115,20 +116,22 @@ export function BoxStudio({ game, state, close }: { game: RetroGame; state: Retr
       <div className="rs-tabs">{PARTS.map(([p, name]) => <button key={p} {...nav('found-kind-' + p)} aria-current={p === part ? 'page' : undefined} onClick={() => open(p)}>
         <span className={'studio-dot' + (have(p) ? ' ok' : '')} aria-label={have(p) ? 'Pronto' : 'Falta'} />{name}</button>)}</div>
       <div className="rs-tabs">
-        <button {...nav('found-query')} onClick={() => setPad(true)}>{query ? `Busca: ${query}` : 'Procurar outro título'}</button>
+        <button {...nav('found-query')} onClick={() => { setTyped(query || options?.title || title); setPad(true); }}>{query ? `Busca: ${query}` : 'Procurar pelo nome'}</button>
+        {query && <button {...nav('found-query-clear')} onClick={() => { setQuery(''); focusByKey('found-query', false); }}>Voltar ao nome do jogo</button>}
         <button {...nav('studio-own')} disabled={busy || catalogReadOnly} onClick={() => void own()}>{part === 'manual' ? 'Usar PDF ou CBZ meu' : 'Usar imagem minha'}</button>
         {part !== 'manual' && have(part) && <button {...nav('studio-clear')} disabled={busy || catalogReadOnly} onClick={() => void clear()}>Remover</button>}
         {part === 'manual' && manual && <button {...nav('studio-read')} onClick={() => manual.kind === 'pages' ? setReader(true) : void window.api.retroManualPdf(game.id).catch(err => setMessage(ipcMessage(err, 'Não foi possível abrir.')))}>Ler o livrinho</button>}
       </div>
       {part === 'manual' && <ReadingProgress status={reading} />}
       {message && <p role="status">{message}</p>}
+      {part !== 'manual' && options?.similar && <p role="status">{SIMILAR}</p>}
       {part === 'manual' ? !manuals ? <p role="status">Procurando manuais…</p>
         : (parts ?? manuals.items).length ? <ReadingResults key={parts ? 'parts' : 'all'} items={parts ?? manuals.items} prefix="manual" pick={item => void download(item)} /> : <p role="status">{manuals.message ?? 'Nenhum manual encontrado.'}</p>
         : !options ? <p role="status">Procurando…</p> : options.items.length ? <div className={'found-grid scroll ' + part}>
           {options.items.map((o, i) => <button key={o.token} {...nav('found-' + i)} disabled={busy || catalogReadOnly} onClick={() => void pick(o.token)}>
             <img src={'gameimg://boxart/' + o.token} alt="" loading="lazy" /><span>{o.label}</span><small>{o.source}</small>
           </button>)}
-        </div> : <p role="status">{options.message ?? 'Nada encontrado com este título.'}</p>}
+        </div> : <p role="status">{options.message ?? 'Nada encontrado com este nome. Procure por uma parte dele, de preferência em inglês.'}</p>}
       {part !== 'manual' && options && !options.base && <div className="rs-tabs">
         <button {...nav('found-base')} disabled={searching} onClick={() => void window.api.boxArtStart('base').then(reload, err => setMessage(ipcMessage(err, 'Não foi possível baixar.')))}>
           {searching ? progressText(status) : 'Baixar base de versos, lombadas e discos (112 MB)'}</button>
