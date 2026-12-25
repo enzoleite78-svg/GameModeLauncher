@@ -12,7 +12,7 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 - A escolha foi o ajuste `Shell` só deste usuário, que vale uma entrada e se desfaz sozinho. Diferente do modo da Microsoft, os serviços do Windows não são tocados.
 - A Microsoft não publica número de memória nesse guia; "1 a 2 GB" vem de guia de terceiros. O launcher não promete ganho: mede memória e processos neste PC, com e sem a área de trabalho, e mostra a diferença mesmo quando é pior.
 
-**Conferido:** 29 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs`. Revisado duas vezes.
+**Conferido:** 33 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs`. Revisado duas vezes antes do commit `feff2f0` e de novo na revisão final, que mudou o que conta como entrada boa no "sempre" e pôs a emergência na tela antes de ativar.
 
 **Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta-24122026).
 
@@ -22,7 +22,7 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 - O login da nuvem dos saves só enxerga o que o próprio launcher criou (`drive.file`), então não serve para ROMs que já estavam no Drive. Ler essas pastas exige `drive.readonly`, que dá acesso de leitura ao Drive inteiro.
 - O dono escolheu uma ligação **separada**, com a chave de cada pessoa. O login dos saves continua com a permissão pequena, e a chave publicada nunca pede acesso ao Drive inteiro.
 
-**Conferido** só com um Drive de mentira neste PC: 33 testes em `tests/drive-roms.cjs` (console, conjuntos, quedas e retomada, recusas do Google, discos, conflitos, desinstalação e 20 mil jogos na lista) e os de interface em `tests/drive-roms-ui.cjs`.
+**Conferido** só com um Drive de mentira neste PC: 48 testes em `tests/drive-roms.cjs` (console, conjuntos, quedas e retomada, recusas do Google, discos, conflitos, desinstalação e 20 mil jogos na lista) e os de interface em `tests/drive-roms-ui.cjs`. Revisado antes do commit `f2cf89a` e de novo na revisão final, que passou a reconhecer outro pendrive na mesma letra, avisa da API desligada logo após o login e trouxe a ajuda da chave para dentro do launcher. A troca de pendrive também foi testada só com números de mentira.
 
 **Testes físicos pendentes:** todos, com conta, discos e Lixeira reais. A lista e os limites estão no [roadmap](roadmap.md#o-que-falta-24122026).
 

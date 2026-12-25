@@ -16,6 +16,7 @@ npm run dist       # instalador em release/
 - `npm run capture` aceita `CAPTURE_STEPS=home,library,game,retro,move-down-right` e `CAPTURE_PORTRAIT=1` (1080×1920).
 - A captura usa um perfil temporário, mas mostra os **jogos reais da Steam deste PC**. Para imagem pública, use sempre `CAPTURE_LARGE=1` (ou `CAPTURE_PC_COUNT`), que põe jogos fictícios. `CAPTURE_REAL=1` abre o perfil verdadeiro: não use em testes.
 - `npm run dist` aceita `LAUNCHER_SAIDA` (muda a pasta) e exige `LAUNCHER_GOOGLE_KEY` com o caminho da chave do Google. `npm run dist -- --sem-chave` gera sem ela, só para teste: a versão publicada sempre leva a chave. O arquivo fica fora do repositório; nunca mostre nem copie o conteúdo.
+- Instalador de teste local, com o `npm run build` já feito: `LAUNCHER_SAIDA=release/teste-<nome> node scripts/distribution.mjs --sem-chave`. Ele empacota o `dist/` que está pronto, então compile antes. Sem a chave, "Entrar no Google" da nuvem dos saves pede o arquivo; as ROMs do Drive não dependem dela.
 
 ## Testar
 - `tests/` — `node --test --test-concurrency=1 tests/*.cjs` (tudo, inclusive interface; em paralelo os testes de interface disputam a instância única); após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
@@ -47,7 +48,7 @@ Na prática:
 Nenhum teste pode mexer nos saves, telas, HDR, som, energia, controles, Bluetooth ou programas reais do dono. Para testar junto com o GameModeSync, use o .exe dele com `GMS_DADOS` apontando para uma pasta temporária e `GMS_RUN_TESTE=1`, numa cópia com outro nome.
 
 ## Chave do Google para as ROMs do Drive
-Guia para quem usa. Quando a função for publicada, leve-o para o README. A chave é grátis, fica só no PC da pessoa e **não** é a `LAUNCHER_GOOGLE_KEY` da nuvem dos saves.
+Guia para quem usa. Um resumo já está no launcher, em **Como criar essa chave**: mudou um, mude o outro. Quando a função for publicada, leve-o para o README. A chave é grátis, fica só no PC da pessoa e **não** é a `LAUNCHER_GOOGLE_KEY` da nuvem dos saves.
 
 1. Entre no [Google Cloud](https://console.cloud.google.com/) com a conta que tem as ROMs e crie um **projeto novo**, só para isto.
 2. Em **APIs e serviços → Biblioteca**, procure **Google Drive API** e clique em **Ativar**.

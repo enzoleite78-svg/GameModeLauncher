@@ -19,44 +19,58 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Saves de PS2 (cartão de memória) e ida e volta com o Steam Deck.
 - Os itens mais antigos estão em cada versão do [histórico](historico.md).
 
-**Testar o Modo Console** (sem versão; nada disso tem prova ainda)
+**Roteiro de teste do Modo Console e das ROMs do Drive** (sem versão; nada disso tem prova no uso real)
 
-Salve tudo e deixe um teclado por perto. Nesta ordem:
-1. "Sair da conta e entrar", com o "Sempre iniciar assim" **desligado**. Conferir se o Windows 11 (26300) aceita o ajuste por usuário, a aparência da janela preta do guardião e a reação do antivírus. Depois, "Voltar à área de trabalho": a barra e os programas de início precisam voltar.
-2. Entrar de novo e encerrar o launcher pelo Gerenciador de Tarefas: a área de trabalho deve voltar sozinha.
-3. "Reiniciar no Modo Console". Desligar e reiniciar por dentro dele: a área de trabalho não pode abrir no caminho.
-4. Suspender e retomar, com e sem jogo.
-5. Só então ligar o "sempre" e reiniciar duas vezes.
+Use sempre o instalador de teste **mais novo** que o chefe entregar. A 1.8.1 não tem estas funções.
 
-Conferir também: jogos da loja da Microsoft/Xbox sem a área de trabalho, e cancelar pelo modo seguro, que usa outros comandos (`reg.exe`).
+**Antes:** salve tudo, deixe um teclado por perto e tire uma foto desta parte com o celular.
 
-Se a tela ficar vazia:
-1. Ctrl+Shift+Esc, finalizar **GameModeLauncher** e esperar. Com o launcher travado, pode levar cerca de dois minutos.
-2. Se não voltar: Executar nova tarefa → `explorer`.
-3. Se abrir só uma pasta: Executar nova tarefa → `cmd`, rodar o comando abaixo e reiniciar o PC.
+Se a tela ficar vazia no Modo Console:
+1. Ctrl+Shift+Esc, escolha **GameModeLauncher** e **Finalizar tarefa**. A área de trabalho volta em segundos. Só esperar também funciona, mas pode levar até 2 minutos.
+2. **Não feche a janela preta "Modo Console"**: é ela que traz a área de trabalho de volta.
+3. Não voltou? Na mesma janela, **Executar nova tarefa** → `explorer`.
+4. Abriu só uma pasta? **Executar nova tarefa** de novo, com a linha abaixo inteira. Uma janela pisca e fecha: é normal. Depois reinicie o PC por Ctrl+Alt+Del, no botão de energia.
+5. **Sem teclado:** segure o botão de ligar até o PC desligar. Se o modo foi usado uma vez só, a próxima entrada é a normal. Com o "sempre" ligado, pode ser preciso desligar assim duas vezes.
 
 ```
 reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f
 ```
 
-**Testar as ROMs do Google Drive** (sem versão; até aqui, só com um Drive de mentira)
-- Criar a chave seguindo o [guia](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive), entrar com uma conta real e conferir se o login dura mais de 7 dias no modo Pessoal.
-- Cota do Google com jogos grandes, velocidade e tempo mostrados, e queda da internet no meio.
-- Disco interno, externo e FAT32: tirar o disco durante o download, encher o disco.
-- Suspender o PC e fechar o launcher com um download pela metade.
-- Desinstalar pela Lixeira de verdade, inclusive num disco externo, e instalar de novo.
-- Abrir um jogo instalado em cada emulador e conferir a pausa do download durante a partida.
+**Parte 1: Modo Console**, com o "Sempre iniciar assim" **desligado** até o passo 7
+1. **Sair da conta e entrar.** O launcher abre sozinho? Se o Windows 11 (26300) não aceitar o ajuste, abre a área de trabalho normal. Repare na janela preta e em algum aviso do antivírus.
+2. **Voltar à área de trabalho.** A barra e os programas de início precisam voltar.
+3. Entrar de novo e finalizar o launcher pelo Ctrl+Shift+Esc. A área de trabalho deve voltar sozinha.
+4. **Reiniciar no Modo Console.** Depois, desligar por dentro do launcher: a área de trabalho não pode abrir no caminho.
+5. Abrir um jogo da Steam, um emulador e um jogo da loja da Microsoft/Xbox, que pode não abrir sem a área de trabalho.
+6. Suspender e retomar, com e sem jogo.
+7. Só então ligar o "sempre" e reiniciar duas vezes: uma pelo launcher e outra pelo Ctrl+Alt+Del. Depois desligar o "sempre" e reiniciar: a entrada deve ser normal.
+8. Por último, ligar o "sempre" e desligá-lo com o launcher aberto em modo seguro, que usa outros comandos (`reg.exe`). A entrada seguinte deve ser normal.
 
-Limites conhecidos:
+Antes de voltar para a 1.8.1, desligue o "sempre" e cancele o modo. Ela não conhece o Modo Console: com ele armado, a área de trabalho só volta depois de cerca de 90 segundos.
+
+**Parte 2: ROMs do Google Drive**
+1. Criar a chave pela ajuda do launcher (o [guia](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive) tem mais detalhes) e entrar com a conta real. Anote os botões que tiverem outro nome.
+2. Escolher uma pasta pequena. Conferir consoles, capas, "Qual é o console?" e "Com aviso".
+3. Instalar um jogo pequeno e abrir no emulador. Depois, um de vários discos ou arquivos.
+4. Instalar um jogo grande: velocidade, tempo que falta e limite do Google. No meio, desligar a internet e ligar de novo.
+5. Com um download pela metade: fechar e abrir o launcher, suspender o PC e abrir um jogo (ele deve pausar).
+6. Desinstalar e ver os arquivos na Lixeira. Instalar de novo.
+7. **Dois pendrives de verdade**, sem nada importante neles: instalar no primeiro, trocar pelo segundo na mesma letra (nada pode ser gravado nele) e voltar ao primeiro. Tirar o pendrive no meio de um download. Tentar um jogo de 4 GB ou mais num FAT32. Desinstalar no pendrive, que pode não ter Lixeira: aí nada é apagado.
+8. Depois de 7 dias, conferir se o login continua valendo no modo Pessoal.
+
+Limites conhecidos das ROMs do Drive:
 - PS3 e Xbox 360 em pasta aparecem com aviso e não são instalados.
 - Drives compartilhados de empresa não aparecem na escolha; só "Meu Drive" e "Compartilhados comigo".
 - O Museu 3D mostra só jogos instalados.
 - Jogo de vários discos em `.cue`, sem um `.m3u`, é baixado junto, mas vira dois jogos na biblioteca. É a regra antiga do scanner.
 - `neogeo.zip` é tratado como BIOS e fica fora da lista.
+- Pendrive que volta com outra letra: os jogos dele continuam como "em um disco que não está ligado".
+- Disco que trocou de número e ainda tem os jogos: abrir o Desinstalar pela primeira vez demora em jogo grande, porque o launcher confere o conteúdo inteiro.
 
 Ao publicar: levar o guia da chave para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
 
 **Pequenas pendências**
+- Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.
 - Enviar a imagem `logo` no painel do Discord (Rich Presence → Art Assets) para o Retrô ter imagem.
 - Conferir a regra de pasta do Ryujinx (`bis/user/save`) no código oficial.
 - O RetroAchievements não tem 3DS nem Wii U: não há o que buscar.
