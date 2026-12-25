@@ -13,6 +13,16 @@ import './drive.css';
 type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
 type Open = { kind: 'browse' } | { kind: 'leave' } | { kind: 'help' } | { kind: 'folder'; folder: DriveFolder };
 
+/** Os nomes entre aspas são os das páginas do Google. */
+const KEY_STEPS = [
+  ['Crie um projeto novo', 'No navegador, abra console.cloud.google.com com a conta que tem as ROMs. É de graça.'],
+  ['Ative a Google Drive API', 'Em “APIs e serviços”, abra “Biblioteca”, procure “Google Drive API” e clique em “Ativar”.'],
+  ['Escolha o público “Pessoal”', 'Em “Google Auth Platform”, clique em começar e preencha o nome e o seu e-mail. Se só der para usar “Externo”, abra “Público” e ponha o seu e-mail em “Usuários de teste”. Nesse caso o login vence a cada 7 dias, e é só entrar de novo.'],
+  ['Crie o cliente', 'Em “Clientes”, “Criar cliente”, escolha o tipo “App para computador”.'],
+  ['Baixe o arquivo na hora', 'O Google só entrega o arquivo .json completo nessa hora. Se perder, crie outro cliente. Não mande esse arquivo para ninguém.'],
+  ['Escolha o arquivo aqui', 'Volte ao launcher e use “Escolher a sua chave do Google”. Depois entre no Google e marque a permissão do Drive.'],
+];
+
 export function DriveSetup({ toast }: { toast: Toast }) {
   const { view, error } = useDrive(), { busy, act } = useDriveAct(toast), [open, setOpen] = useState<Open>();
   const root = useRef<HTMLDivElement>(null);
@@ -38,15 +48,17 @@ export function DriveSetup({ toast }: { toast: Toast }) {
       {!view ? <p className="setting-note" role="status">{error || 'Carregando…'}</p> : <>
         {state !== 'connected' && <p className="setting-note">Guarda ROMs no Google Drive? O launcher mostra esses jogos no Retrô e baixa os que você mandar instalar.</p>}
         {state === 'no-key' && <>
-          <button {...nav('drive-key')} className="setup-line" aria-busy={busy === 'key'} onClick={key}><div className="row-text">Escolher a sua chave do Google<small>Um arquivo .json, guardado cifrado neste PC.</small></div> <span>›</span></button>
-          <button {...nav('drive-help')} className="setup-line" onClick={() => setOpen({ kind: 'help' })}>O que é essa chave? <span>›</span></button></>}
+          <button {...nav('drive-key')} className="setup-line" aria-busy={busy === 'key'} onClick={key}><div className="row-text">Escolher a sua chave do Google<small>Um arquivo .json, guardado cifrado neste PC.</small></div> <span>›</span></button></>}
         {(state === 'signed-out' || state === 'expired') && <>
           {state === 'expired' && <p className="setting-note cloud-problem" role="alert">O login do Google venceu. Entre de novo para continuar.</p>}
           <button {...nav('drive-enter')} className="setup-line" aria-busy={busy === 'enter'} onClick={enter}><div className="row-text">Entrar no Google<small>A senha é digitada na página do Google, no navegador.</small></div> <span>›</span></button>
           <button {...nav('drive-key')} className="setup-line" aria-busy={busy === 'key'} onClick={key}>Trocar a chave <span>Arquivo .json</span></button></>}
         {state === 'signing-in' && <><p className="setting-note" role="status">Termine o login na página do Google que abriu no navegador.</p>
+          <p className="setting-note">Se o Google disser que o acesso foi bloqueado, abra “Google Auth Platform”, “Público”, ponha o seu e-mail em “Usuários de teste”, cancele e tente de novo.</p>
           <button {...nav('drive-enter-cancel')} className="setup-line" onClick={() => void window.api.driveRomsCancelEnter().catch(() => {})}>Cancelar o login</button></>}
+        {state !== 'connected' && <button {...nav('drive-help')} className="setup-line" onClick={() => setOpen({ kind: 'help' })}>Como criar essa chave <span>›</span></button>}
         {state === 'connected' && <p className="setting-note">Ligado{view.account.name ? ` como ${view.account.name}` : ''}.</p>}
+        {state === 'connected' && !view.folders.length && scan?.message && <p className="setting-note cloud-problem" role="alert">{scan.message}</p>}
       </>}
     </section>
 
@@ -78,12 +90,11 @@ export function DriveSetup({ toast }: { toast: Toast }) {
 
     {open?.kind === 'browse' && <Browser toast={toast} close={close} />}
     {open?.kind === 'folder' && <FolderDialog folder={open.folder} toast={toast} close={close} />}
-    {open?.kind === 'help' && <Modal initial="drive-help-ok" close={close}>
-      <h2 id="folder-title">A chave do Google</h2>
-      <p>É um arquivo que você cria de graça no site Google Cloud, com a sua conta. Ele permite que só o seu launcher leia o seu Drive.</p>
-      <p>Na criação, confira duas coisas: o tipo da chave é “App para computador”, e a “Google Drive API” está ativada no projeto.</p>
-      <p>No fim, o Google entrega um arquivo .json. É ele que você escolhe aqui.</p>
-      <p>Com o projeto em “Teste”, o login vence a cada 7 dias e é preciso entrar de novo. Para não vencer, escolha o público “Pessoal” (Personal) ao configurar um projeto novo. Se ele for “Externo”, use “Publicar app”.</p>
+    {open?.kind === 'help' && <Modal initial="dh-0" close={close} className="folder-dialog drive-dialog">
+      <h2 id="folder-title">Como criar a chave do Google</h2>
+      <p>Ela permite que só o seu launcher leia o seu Drive. Faça uma vez, neste ou em outro computador.</p>
+      {/* Cada passo recebe o foco: com texto grande, é assim que o controle rola a janela. */}
+      <ol className="drive-steps">{KEY_STEPS.map(([title, text], i) => <li key={i} {...nav('dh-' + i)} tabIndex={-1}><b>{title}</b><span>{text}</span></li>)}</ol>
       <footer><button {...nav('drive-help-ok')} className="folder-primary" onClick={close}>Entendi</button></footer></Modal>}
     {open?.kind === 'leave' && <Modal initial="drive-leave-no" close={close}>
       <h2 id="folder-title">Desligar do Google Drive?</h2>

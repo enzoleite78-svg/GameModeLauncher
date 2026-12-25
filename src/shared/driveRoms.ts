@@ -101,7 +101,7 @@ export const DRIVE_TEXT = {
   busy: 'O Google Drive está ocupado. O launcher tenta de novo sozinho.',
   login: 'O login do Google venceu. Entre de novo para continuar.',
   scope: 'O Google não liberou a leitura do Drive. Entre de novo e marque a permissão para ver os arquivos.',
-  'api-off': 'Falta ativar a Google Drive API no projeto da sua chave.',
+  'api-off': 'Falta ativar a Google Drive API no projeto da sua chave. No Google Cloud, abra “APIs e serviços”, “Biblioteca”, procure “Google Drive API” e clique em “Ativar”. Pode levar alguns minutos para valer.',
   limit: 'O limite diário da sua chave do Google acabou. Tente de novo amanhã.',
   quota: 'O Google limitou os downloads deste arquivo por enquanto. Costuma liberar em até um dia.',
   abusive: 'O Google marcou este arquivo como perigoso e não deixa baixar.',

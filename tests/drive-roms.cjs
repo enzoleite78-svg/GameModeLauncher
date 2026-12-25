@@ -448,6 +448,87 @@ test('disco que sai bem na hora de mudar um arquivo: a mudança continua anotada
   await s.open(); const j = await gone(c); assert.equal(n, 1); s.saved(); s.on(); await c.roms.install.act(j.id, 'resume'); await complete(c, s);
 });
 
+/** Dois pendrives de mentira na mesma letra. `plug('b')` tira o que está e põe o outro; `serial` é o que o Windows responde. */
+function drives(t, c) {
+  const real = fs.promises.stat, root = c.w.at('disco'), d = { now: 'a', serial: { a: 111n, b: 222n } };
+  fs.promises.stat = async (f, o) => { const st = await real(f, o); if (o?.bigint && f === root) st.dev = d.serial[d.now]; return st; };
+  t.after(() => { fs.promises.stat = real; });
+  fs.mkdirSync(c.w.at('pen-b'));
+  d.plug = to => { if (to === d.now) return; fs.renameSync(root, c.w.at('pen-' + d.now)); fs.renameSync(c.w.at('pen-' + to), root); d.now = to; };
+  return d;
+}
+const oneGame = async t => { const c = await setup(t), d = drives(t, c); c.g.file(c.g.folder('GBA'), 'Azul.gba', big(400_000)); await c.choose('GBA'); return { c, d }; };
+const registry = c => JSON.parse(c.w.read('roms-drive/instalados.json')).games;
+
+test('outro pendrive na mesma letra: o download espera o certo e não grava nada no errado', async t => {
+  const { c, d } = await oneGame(t); c.g.state.slow = 40; await c.start('Azul'); await c.phase('Azul', 'downloading'); let j = await c.job('Azul'); await c.roms.install.act(j.id, 'pause'); c.g.state.slow = 0;
+  d.plug('b'); await c.roms.install.act(j.id, 'resume'); j = await c.phase('Azul', 'error', 'done'); assert.equal(j.code, 'disk-gone'); assert.deepEqual(fs.readdirSync(c.w.at('disco')), []);
+  await c.roms.stop(); c.open(); await c.roms.start(); await c.roms.install.act(j.id, 'resume'); assert.equal((await c.phase('Azul', 'error', 'done')).code, 'disk-gone', 'também depois de reabrir');
+  d.plug('a'); await c.roms.install.act(j.id, 'resume'); await c.phase('Azul', 'done'); assert.equal(registry(c)[0].vol, '111');
+});
+
+test('outro pendrive na mesma letra: mudança de pasta pela metade fica anotada', async t => {
+  const s = await halfway(t), { c } = s, d = drives(t, c);
+  for (const [n, k] of [['fila', 'jobs'], ['instalados', 'games']]) { const v = JSON.parse(c.w.read('roms-drive/' + n + '.json')); v[k][0].vol = '111'; c.w.put('roms-drive/' + n + '.json', JSON.stringify(v)); }
+  d.plug('b'); await s.open(); const j = await gone(c); s.saved(); await assert.rejects(c.roms.install.act(j.id, 'cancel'), /Ligue o disco/); s.saved(); assert.deepEqual(fs.readdirSync(c.w.at('disco')), []);
+  d.plug('a'); await c.roms.install.act(j.id, 'resume'); await complete(c, s);
+});
+
+test('outro pendrive na mesma letra: o jogo instalado aparece como fora daqui e continua podendo ser desinstalado', async t => {
+  const { c, d } = await oneGame(t), id = await c.start('Azul'); await c.phase('Azul', 'done');
+  const [picked] = await c.roms.disks(id), { token } = await c.roms.review(id); d.plug('b'); await assert.rejects(c.roms.uninstall(token), /não está disponível/); await assert.rejects(c.roms.review(id), /não está disponível/); assert.ok(picked); assert.equal(registry(c).length, 1); assert.deepEqual(c.trash, []);
+  await c.scan('gba'); assert.equal((await c.rom('Azul')).status, 'new', 'dá para instalar neste também'); assert.deepEqual((await c.view()).installed, []); assert.equal(registry(c).length, 1);
+  fs.renameSync(c.w.at('disco'), c.w.at('fora')); assert.equal((await c.rom('Azul')).status, 'away'); fs.renameSync(c.w.at('fora'), c.w.at('disco'));
+  d.plug('a'); await c.scan('gba'); assert.equal((await c.rom('Azul')).status, 'installed');
+  // Windows sem resposta, ou registro de antes: vale só a letra, como sempre foi.
+  d.serial.a = 0n; assert.equal((await c.roms.review(id)).files, 1); d.serial.a = 111n;
+  await c.roms.stop(); const old = registry(c); delete old[0].vol; c.w.put('roms-drive/instalados.json', JSON.stringify({ games: old })); c.open(); await c.roms.uninstall((await c.roms.review(id)).token); assert.equal(c.trash.length, 1); assert.deepEqual(registry(c), []);
+});
+
+test('o mesmo jogo em dois pendrives da mesma letra: cada um com o seu registro', async t => {
+  const { c, d } = await oneGame(t), id = await c.start('Azul'); await c.phase('Azul', 'done'); d.plug('b'); await c.scan('gba'); await c.start('Azul'); await c.phase('Azul', 'done'); assert.deepEqual(registry(c).map(g => g.vol), ['111', '222']);
+  // Só o que está ligado vale, e é dele que o Desinstalar cuida.
+  let v = await c.view(); assert.equal(v.installed.length, 1); assert.equal(v.roms[0].status, 'installed'); await c.roms.uninstall((await c.roms.review(id)).token); assert.deepEqual(registry(c).map(g => g.vol), ['111']); assert.equal(c.trash.length, 1);
+  await c.scan('gba'); d.plug('a'); await c.scan('gba'); v = await c.view(); assert.equal(v.installed.length, 1); assert.equal((await c.roms.review(id)).files, 1);
+});
+
+test('dois jogos no mesmo caminho, em pendrives diferentes: só o do disco ligado é o instalado', async t => {
+  const { c, d } = await oneGame(t), id = await c.start('Azul'); await c.phase('Azul', 'done'); await c.roms.stop();
+  const [mine] = registry(c); c.w.put('roms-drive/instalados.json', JSON.stringify({ games: [{ ...mine, rom: 'd000000000000', vol: '222' }, mine] })); c.open();
+  assert.deepEqual((await c.view()).installed.map(i => i.rom), [id]); assert.ok(d);
+});
+
+test('disco com número novo e os mesmos arquivos: é aceito depois de conferir; arquivo diferente nunca', async t => {
+  const { c, d } = await oneGame(t), id = await c.start('Azul'); await c.phase('Azul', 'done'); d.serial.a = 999n;
+  assert.equal((await c.rom('Azul')).status, 'installed', 'sem ficar preso'); const file = registry(c)[0].files[0].path, good = fs.readFileSync(file);
+  fs.writeFileSync(file, Buffer.alloc(good.length)); await assert.rejects(c.roms.review(id), /não está disponível/); assert.equal(registry(c).length, 1); assert.ok(fs.existsSync(file));
+  fs.writeFileSync(file, good); assert.equal((await c.roms.review(id)).files, 1); assert.deepEqual(registry(c).map(g => g.vol), ['111', '999']);
+});
+
+test('disco formatado, com número novo: dá para instalar de novo', async t => {
+  const { c, d } = await oneGame(t), id = await c.start('Azul'); await c.phase('Azul', 'done'); d.serial.a = 999n; fs.rmSync(c.w.at('disco/GameModeLauncher'), { recursive: true }); await c.scan('gba');
+  assert.equal((await c.rom('Azul')).status, 'new'); await c.start('Azul'); await c.phase('Azul', 'done'); assert.equal((await c.roms.review(id)).files, 1); assert.equal(c.trash.length, 0);
+});
+
+test('pendrive trocado depois de escolher o disco: pede de novo', async t => {
+  const { c, d } = await oneGame(t), r = await c.rom('Azul'), [disk] = await c.roms.disks(r.id); d.plug('b'); await assert.rejects(c.roms.begin(r.id, disk.token), /não está disponível/); assert.equal(await c.job('Azul'), undefined);
+});
+
+test('cancelar com o arquivo de dois nomes: não sobra jogo sem registro; uma cópia da pessoa fica', async t => {
+  for (const mine of [true, false]) {
+    const c = await setup(t), body = Buffer.from('original'); c.g.file(c.g.folder('GBA'), 'Azul.gba', body); await c.choose('GBA');
+    const s = await crashed(c, 'Azul', [{ rel: 'Azul.gba', body }]), to = path.join(s.dest, 'Azul.gba'), from = path.join(s.work, 'Azul.gba'); fs.writeFileSync(from, body); if (mine) fs.linkSync(from, to); else fs.writeFileSync(to, body);
+    const q = JSON.parse(c.w.read('roms-drive/fila.json')); q.jobs[0].phase = 'paused'; c.w.put('roms-drive/fila.json', JSON.stringify(q)); await s.open();
+    await c.roms.install.act(s.id, 'cancel'); assert.equal(fs.existsSync(to), !mine); assert.ok(!fs.existsSync(s.work)); assert.deepEqual(registry(c), []);
+  }
+});
+
+test('API desligada: avisa logo depois do login, e o aviso some quando ela responde', async t => {
+  const c = await setup(t, { enter: false }); c.w.put('chave.json', JSON.stringify(KEY)); await c.roms.useKey(c.w.at('chave.json')); c.g.state.fail.push([403, 'accessNotConfigured']);
+  await assert.rejects(c.roms.enter(), /Biblioteca[^]*alguns minutos/); let v = await c.view(); assert.equal(v.account.state, 'connected'); assert.match(v.scan.message, /Google Drive API/);
+  await c.roms.browse((await c.roms.browse(null)).folders[0].token); v = await c.view(); assert.equal(v.scan.message, undefined);
+});
+
 test('baixado mas fora da biblioteca: a tela sabe, e tirar da lista não apaga o jogo', async t => {
   const c = await setup(t); c.g.file(c.g.folder('GBA'), 'Azul.gba', 'azul'); await c.choose('GBA'); await c.roms.stop(); c.scan = async () => {}; c.open(); await c.view();
   await c.start('Azul'); const j = await c.phase('Azul', 'error'); assert.equal(j.code, 'library'); assert.equal(j.placed, true);
@@ -465,9 +546,11 @@ test('8. jogo em pasta entra na fila na hora, em "Conferindo", e pode ser cancel
 
 test('9. capas: a mais recente primeiro, três por vez, antigas descartadas, falha tenta de novo', async t => {
   const c = await setup(t), f = c.g.folder('GBA'); for (let i = 0; i < 140; i++) c.g.file(f, `Jogo ${String(i).padStart(3, '0')}.gba`, 'j' + i); await c.choose('GBA');
-  const roms = (await c.view()).roms.sort((a, b) => a.title.localeCompare(b.title)), order = []; let now = 0, top = 0; const png = Buffer.from([0x89, 1]), all = new Promise(r => setTimeout(r, 400)); // as três primeiras esperam todos os pedidos chegarem
-  c.cover = async g => { order.push(g.title); top = Math.max(top, ++now); await all; await new Promise(r => setTimeout(r, 5)); now--; return png; };
-  const got = await Promise.all(roms.map(r => c.roms.serve(new URL(r.cover)))); assert.equal(top, 3); assert.ok(Number(order[3].slice(5)) >= 130, order[3]); assert.equal(got.filter(r => r.status === 503).length, 17, 'só as que já passaram ficam para depois'); assert.equal(got.at(-1).status, 200);
+  const roms = (await c.view()).roms.sort((a, b) => a.title.localeCompare(b.title)), order = []; let now = 0, top = 0; const png = Buffer.from([0x89, 1]), draw = c.roms.draw.bind(c.roms); let came = 0, last, open; const all = new Promise(r => open = r);
+  // As três primeiras esperam todos os pedidos chegarem. A ordem de chegada depende do disco: vale a que aconteceu.
+  c.roms.draw = (key, g) => { const run = draw(key, g); last = g.title; if (++came === roms.length) open(); return run; };
+  c.cover = async g => { order.push(g.title); top = Math.max(top, ++now); await all; now--; return png; };
+  const got = await Promise.all(roms.map(r => c.roms.serve(new URL(r.cover)))); assert.equal(top, 3); assert.equal(order[3], last, 'a mais recente primeiro'); assert.equal(got.filter(r => r.status === 503).length, 17, 'só as que já passaram ficam para depois'); assert.equal(got[roms.findIndex(r => r.title === last)].status, 200);
   // Falhou é diferente de não existe.
   const a = roms[got.findIndex(r => r.status === 503)], b = roms[got.findLastIndex(r => r.status === 503)], real = Date.now; let n = 0; c.cover = async () => { n++; throw new Error('sem rede'); };
   assert.equal((await c.roms.serve(new URL(a.cover))).status, 503, 'sem rede: a tela tenta de novo'); await c.roms.serve(new URL(a.cover)); assert.equal(n, 1, 'não insiste sem parar'); Date.now = () => real() + 60_000; t.after(() => Date.now = real); c.cover = async () => { n++; return png; }; assert.equal((await c.roms.serve(new URL(a.cover))).status, 200);

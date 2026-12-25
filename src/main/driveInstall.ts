@@ -22,6 +22,8 @@ const FAT_LIMIT = 4 * 1024 ** 3 - 1;
 
 interface Job {
   id: string; rom: string; title: string; system: string; root: string; disk: string;
+  /** Qual disco é (volumeOf). Falta nos pedidos antigos e quando o Windows não diz. */
+  vol?: string;
   /** Pasta do jogo dentro da do console. null = um arquivo só, solto na pasta do console. */
   folder: string | null;
   /** Vazio enquanto a pasta de um jogo do Wii U não foi listada. */
@@ -35,7 +37,7 @@ interface Job {
   placed?: boolean;
 }
 export interface InstalledFile { path: string; size: number; md5: string; mtime: number }
-export interface Installed { rom: string; title: string; system: string; root: string; /** Pasta própria do jogo. */ folder: string | null; files: InstalledFile[]; at: number }
+export interface Installed { rom: string; title: string; system: string; root: string; /** Como em Job. */ vol?: string; /** Pasta própria do jogo. */ folder: string | null; files: InstalledFile[]; at: number }
 export interface Volume { root: string; label: string; /** 'FAT32', 'NTFS'… vazio = não se sabe. */ system: string; removable: boolean }
 
 export interface DriveInstallOptions {
@@ -62,11 +64,23 @@ const yieldNow = () => new Promise<void>(resolve => setImmediate(resolve));
 /** Pausa pedida pelo próprio launcher, porque um jogo abriu. */
 class Playing extends Error {}
 
-const present = async (root: string) => { if (!(await fs.stat(root).catch(() => null))?.isDirectory()) throw new DriveProblem('disk-gone'); };
+/**
+ * Número de série do volume: a letra sozinha não basta, porque outro pendrive pode ganhar a mesma. Só os 32 bits de baixo,
+ * que são iguais nas duas formas em que o Windows o informa. '' = não se sabe, e aí vale só a letra.
+ */
+const volumeOf = (st: { dev: bigint } | null) => { const n = BigInt.asUintN(32, st?.dev ?? 0n); return n ? String(n) : ''; };
+interface Place { root: string; vol?: string }
+/** 'on' = o mesmo disco de quando o jogo foi pedido. 'other' = a letra existe, com outro número: outro pendrive, ou o mesmo formatado. */
+export type DiskState = 'on' | 'other' | 'off';
+export async function diskState({ root, vol }: Place): Promise<DiskState> {
+  const st = await fs.stat(root, { bigint: true }).catch(() => null), now = volumeOf(st);
+  return !st?.isDirectory() ? 'off' : !vol || !now || vol === now ? 'on' : 'other';
+}
+const present = async (at: Place) => { if (await diskState(at) !== 'on') throw new DriveProblem('disk-gone'); };
 /** Cria cada pasta que falta e recusa atalhos: uma junção no caminho levaria o jogo para outro lugar. */
-async function makeDir(root: string, parts: string[]) {
-  await present(root);
-  let at = root;
+async function makeDir(disk: Place, parts: string[]) {
+  await present(disk);
+  let at = disk.root;
   for (const part of parts) {
     at = path.join(at, part);
     await fs.mkdir(at).catch((err: NodeJS.ErrnoException) => { if (err.code !== 'EEXIST') throw err; });
@@ -75,6 +89,11 @@ async function makeDir(root: string, parts: string[]) {
   }
   if (!await noLinks(at)) throw new DriveProblem('write');
   return at;
+}
+/** O mesmo arquivo com dois nomes, e não dois arquivos iguais. */
+async function twoNames(a: string, b: string) {
+  const [x, y] = await Promise.all([a, b].map(f => fs.lstat(f, { bigint: true }).catch(() => null)));
+  return !!x?.isFile() && !!y?.isFile() && x.ino > 0n && x.ino === y.ino && x.dev === y.dev;
 }
 /** Muda o nome sem nunca trocar o que já existe. O rename do Windows trocaria sem avisar. */
 async function moveNew(from: string, to: string) {
@@ -103,9 +122,10 @@ const BIG = 8 * MB;
 
 const goodRel = (rel: unknown) => typeof rel === 'string' && rel.length < 400 && !PROGRAM.test(rel) && rel.split('\\').every(p => !!p && safeName(p) === p);
 const goodFile = (f: FoundFile) => !!f && typeof f.id === 'string' && /^[\w-]{1,200}$/.test(f.id) && goodRel(f.rel) && Number.isSafeInteger(f.size) && f.size >= 0 && /^[a-f0-9]{32}$/.test(f.md5);
-const goodJob = (j: Job) => !!j && /^[0-9a-f]{12}$/.test(j.id) && typeof j.rom === 'string' && typeof j.title === 'string' && validSystem(j.system) && absPath(j.root) && typeof j.disk === 'string' &&
+const goodVol = (v: unknown) => v === undefined || typeof v === 'string' && /^\d{1,10}$/.test(v);
+const goodJob = (j: Job) => !!j && /^[0-9a-f]{12}$/.test(j.id) && typeof j.rom === 'string' && typeof j.title === 'string' && validSystem(j.system) && absPath(j.root) && typeof j.disk === 'string' && goodVol(j.vol) &&
   (j.folder === null || goodRel(j.folder) && !j.folder.includes('\\')) && (j.unit === undefined || typeof j.unit === 'string' && /^[\w-]{1,200}$/.test(j.unit) && j.folder !== null && Number.isSafeInteger(j.size)) && Array.isArray(j.files) && (j.files.length > 0 || !!j.unit) && j.files.every(goodFile);
-const goodInstalled = (g: Installed) => !!g && typeof g.rom === 'string' && typeof g.title === 'string' && validSystem(g.system) && absPath(g.root) && (g.folder === null || goodRel(g.folder)) &&
+const goodInstalled = (g: Installed) => !!g && typeof g.rom === 'string' && typeof g.title === 'string' && validSystem(g.system) && absPath(g.root) && goodVol(g.vol) && (g.folder === null || goodRel(g.folder)) &&
   Array.isArray(g.files) && g.files.length > 0 && g.files.every(f => absPath(f?.path) && inside(consoleDir(g.root, g.system), f.path) && Number.isSafeInteger(f.size) && /^[a-f0-9]{32}$/.test(f.md5));
 
 const consoleParts = (system: string) => [HOME, 'roms', familyOf(system), safeName(systemById(system)!.name)];
@@ -125,7 +145,7 @@ export class DriveInstaller {
   private speed = 0; private mark = { at: 0, bytes: 0 };
   private told = 0;
   private enabled = false;
-  private tokens = new Map<string, Volume>();
+  private tokens = new Map<string, Volume & Place>();
   private removal?: { token: string; until: number; game: Installed; same: InstalledFile[] };
   private lastDisk = '';
   /** Um arquivo de estado estava ilegível: o que aconteceu com ele. */
@@ -196,7 +216,8 @@ export class DriveInstaller {
       const st = await Promise.race([fs.statfs(v.root).catch(() => null), sleep(3000).then(() => null)]);
       if (!st?.blocks) continue;
       const token = randomUUID(), free = Math.max(0, st.bavail * st.bsize - this.pending(v.root));
-      this.tokens.set(token, v);
+      const vol = await Promise.race([fs.stat(v.root, { bigint: true }).then(volumeOf, () => ''), sleep(3000).then(() => '')]);
+      this.tokens.set(token, { ...v, ...(vol && { vol }) });
       out.push({ token, label: v.label, free, total: st.blocks * st.bsize, suggested: false,
         ...(free < size + this.t.spare ? { problem: 'Não cabe neste disco.' } : /^FAT/i.test(v.system) && biggest > FAT_LIMIT && { problem: 'Este disco é FAT32 e não aceita arquivos de 4 GB ou mais.' }),
         ...(v.removable && { warning: 'Disco removível: o jogo só abre com ele ligado.' }) });
@@ -218,6 +239,7 @@ export class DriveInstaller {
     if (!volume) throw new Error('A lista de discos mudou. Escolha o disco de novo.');
     if (this.busy(rom.id)) throw new Error('Este jogo já está na fila.');
     if (this.jobs.length >= 200) throw new Error('A fila está cheia. Espere alguns downloads terminarem.');
+    await present(volume);
     if (!rom.unit && !rom.files.length || !rom.files.every(goodFile)) throw new DriveProblem('name');
     const size = sizeOf(rom), st = await fs.statfs(volume.root).catch(() => null);
     if (!st) throw new DriveProblem('disk-gone');
@@ -225,7 +247,7 @@ export class DriveInstaller {
     if (/^FAT/i.test(volume.system) && rom.files.some(f => f.size > FAT_LIMIT)) throw new Error('Este disco é FAT32 e não aceita arquivos de 4 GB ou mais. Escolha outro.');
     // Vários arquivos vão numa pasta própria: "track01.bin" existe em muitos jogos.
     const folder = rom.unit || rom.files.length > 1 ? safeName(rom.title, 80) || 'Jogo' : null;
-    const job: Job = { id: randomBytes(6).toString('hex'), rom: rom.id, title: rom.title.slice(0, 200), system: rom.system, root: volume.root, disk: volume.label, folder, files: rom.files, ...(rom.unit && { unit: rom.unit, size: rom.size }), phase: 'queued', received: 0 };
+    const job: Job = { id: randomBytes(6).toString('hex'), rom: rom.id, title: rom.title.slice(0, 200), system: rom.system, root: volume.root, disk: volume.label, ...(volume.vol && { vol: volume.vol }), folder, files: rom.files, ...(rom.unit && { unit: rom.unit, size: rom.size }), phase: 'queued', received: 0 };
     const refused = this.o.accepts(job.system, consoleDir(job.root, job.system), folder !== null);
     if (refused) throw new Error(refused);
     if (this.targets(job).some(t => t.length > 255)) throw new DriveProblem('name');
@@ -302,6 +324,7 @@ export class DriveInstaller {
     for (;;) {
       try {
         await this.quiet(job, signal);
+        await present(job);
         if (job.unit && (!job.files.length || job.stale)) await this.listUnit(job, signal);
         if (!job.placing || !await this.moved(job)) {
           this.set(job, 'checking');
@@ -354,7 +377,7 @@ export class DriveInstaller {
   private async explain(job: Job, err: unknown): Promise<DriveProblem> {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOSPC') return new DriveProblem('disk-full');
-    if (typeof code === 'string' && /^E[A-Z]+$/.test(code)) return new DriveProblem(await fs.stat(job.root).then(() => 'write' as const, () => 'disk-gone' as const));
+    if (typeof code === 'string' && /^E[A-Z]+$/.test(code)) return new DriveProblem(await diskState(job) === 'on' ? 'write' : 'disk-gone');
     return problemOf(err);
   }
   /** Espera o jogo aberto fechar. */
@@ -365,12 +388,13 @@ export class DriveInstaller {
   // ---- download ----
   private workDir = (job: Job) => path.join(job.root, HOME, 'baixando', job.id);
   private async space(job: Job, need: number) {
+    await present(job);
     const st = await fs.statfs(job.root).catch(() => null);
     if (!st) throw new DriveProblem('disk-gone');
     if (st.bavail * st.bsize < need + this.t.spare) throw new DriveProblem('disk-full');
   }
   private async fetchAll(job: Job, signal: AbortSignal) {
-    const work = await makeDir(job.root, [HOME, 'baixando', job.id]);
+    const work = await makeDir(job, [HOME, 'baixando', job.id]);
     const got = new Map<string, number>();
     for (const [i, f] of job.files.entries()) {
       if (i % 200 === 199) await yieldNow();
@@ -399,7 +423,7 @@ export class DriveInstaller {
     const ready = path.join(work, f.rel), part = ready + PART;
     if ((await exists(ready))?.size === f.size) { this.got.set(f.rel, f.size); return; }
     const sub = path.dirname(f.rel);
-    if (sub !== '.') await makeDir(work, sub.split('\\'));
+    if (sub !== '.') await makeDir({ root: work }, sub.split('\\'));
     const old = await exists(part);
     if (old && !old.isFile()) throw new DriveProblem('write');
     let at = old?.size ?? 0;
@@ -518,7 +542,7 @@ export class DriveInstaller {
   }
   /** Retomada no meio da mudança: cada arquivo ou já chegou, ou ainda está pronto na pasta de trabalho. */
   private async moved(job: Job) {
-    await present(job.root);
+    await present(job);
     const targets = this.targets(job), work = this.workDir(job);
     for (const [i, f] of job.files.entries()) if ((await exists(path.join(work, f.rel)))?.size !== f.size && (await exists(targets[i]))?.size !== f.size) { await this.undo(job); return false; }
     return true;
@@ -528,15 +552,18 @@ export class DriveInstaller {
     const dir = consoleDir(job.root, job.system), targets = this.targets(job), work = this.workDir(job);
     if (ours) {
       const resumed = !!job.placing;
-      await makeDir(job.root, consoleParts(job.system));
+      await makeDir(job, consoleParts(job.system));
       if (!job.placing) {
         for (const t of targets) if (await exists(t)) throw new DriveProblem('exists');
         job.placing = true;
         this.save();
       }
       // Data zero = não foi este pedido que pôs o arquivo lá agora: desinstalar vai conferir o conteúdo.
-      const game: Installed = { rom: job.rom, title: job.title, system: job.system, root: job.root, folder: job.folder, at: Date.now(), files: targets.map((t, i) => ({ path: t, size: job.files[i].size, md5: job.files[i].md5, mtime: 0 })) };
-      this.games = [...this.games.filter(g => g.rom !== job.rom && !g.files.some(f => targets.includes(f.path))), game];
+      const game: Installed = { rom: job.rom, title: job.title, system: job.system, root: job.root, ...(job.vol && { vol: job.vol }), folder: job.folder, at: Date.now(), files: targets.map((t, i) => ({ path: t, size: job.files[i].size, md5: job.files[i].md5, mtime: 0 })) };
+      // O registro de um disco que não é este fica: o jogo continua lá, e pode ser desinstalado quando ele voltar.
+      const old = this.games.filter(g => g.rom === job.rom || g.files.some(f => targets.includes(f.path))), gone = new Set<Installed>();
+      for (const g of old) if (await diskState(g) === 'on') gone.add(g);
+      this.games = [...this.games.filter(g => !gone.has(g)), game];
       this.saveGames();
       // O arquivo que o emulador abre chega por último: a leitura das pastas nunca vê o jogo pela metade.
       for (const [i, f] of [...job.files.entries()].reverse()) {
@@ -546,11 +573,11 @@ export class DriveInstaller {
         if (!ready) {
           if (await exists(targets[i])) continue;
           // Nem lá, nem cá: o disco saiu no meio, ou alguém apagou o arquivo.
-          await present(job.root);
+          await present(job);
           throw new DriveProblem('write');
         }
         const sub = [...job.folder ? [job.folder] : [], ...f.rel.split('\\').slice(0, -1)];
-        if (sub.length) await makeDir(dir, sub);
+        if (sub.length) await makeDir({ root: dir }, sub);
         try { await moveNew(from, targets[i]); } catch (err) {
           if (!(err instanceof DriveProblem) || err.code !== 'exists') throw err;
           // A energia caiu entre criar o nome novo e tirar o antigo: é o mesmo arquivo, com dois nomes.
@@ -562,7 +589,7 @@ export class DriveInstaller {
         game.files[i].mtime = Math.floor(ready.mtimeMs);
       }
       this.saveGames();
-      await present(job.root);
+      await present(job);
       await this.clean(job);
       job.placing = undefined;
       this.save();
@@ -579,16 +606,18 @@ export class DriveInstaller {
   /** Devolve à pasta de trabalho o que este pedido já tinha mudado de lugar, e só o que ainda está igual. */
   private async undo(job: Job) {
     // Com o disco desligado, tudo parece ter sumido. Nada muda no registro sem ele, nem se ele sair no meio.
-    await present(job.root);
-    const targets = this.targets(job), work = this.workDir(job), dir = consoleDir(job.root, job.system), mine = this.games.find(g => g.rom === job.rom && g.files[0]?.path === targets[0]);
+    await present(job);
+    const targets = this.targets(job), work = this.workDir(job), dir = consoleDir(job.root, job.system), mine = this.games.find(g => g.rom === job.rom && g.vol === job.vol && g.files[0]?.path === targets[0]);
     if (mine) for (const [i, f] of job.files.entries()) {
       const back = path.join(work, f.rel), st = await exists(targets[i]);
+      // O disco saiu entre dar o nome novo e tirar o antigo: sai o novo. Só com certeza: uma cópia da pessoa, mesmo igual, fica.
+      if (st && await twoNames(targets[i], back)) { await fs.unlink(targets[i]); continue; }
       if (!st || await exists(back) || !(mine.files[i]?.mtime && Math.floor(st.mtimeMs) === mine.files[i].mtime && st.size === f.size) && !await sameFile(targets[i], f)) continue;
-      await makeDir(job.root, [HOME, 'baixando', job.id, ...f.rel.split('\\').slice(0, -1)]);
+      await makeDir(job, [HOME, 'baixando', job.id, ...f.rel.split('\\').slice(0, -1)]);
       await moveNew(targets[i], back);
     }
     if (job.folder) await this.sweep(path.join(dir, job.folder), targets);
-    await present(job.root);
+    await present(job);
     this.games = this.games.filter(g => g !== mine);
     this.saveGames();
     job.placing = undefined;
@@ -634,10 +663,9 @@ export class DriveInstaller {
   // ---- desinstalar ----
   async review(rom: string): Promise<DriveRemoval> {
     this.removal = undefined;
-    const game = this.games.find(g => g.rom === rom);
-    if (!game) throw new Error('Este jogo não foi instalado por aqui.');
+    if (!this.games.some(g => g.rom === rom)) throw new Error('Este jogo não foi instalado por aqui.');
     if (this.o.playing()) throw new Error('Feche o jogo antes de desinstalar.');
-    if (!await exists(game.root).catch(() => null)) throw new DriveProblem('disk-gone');
+    const game = await this.record(rom);
     const same: InstalledFile[] = [];
     let kept = 0;
     for (const f of game.files) if (await this.untouched(f)) same.push(f); else if (await exists(f.path)) kept++;
@@ -652,12 +680,35 @@ export class DriveInstaller {
     return f.mtime > 0 && Math.floor(st.mtimeMs) === f.mtime || sameFile(f.path, f);
   }
   /** Vai para a Lixeira. Saves e qualquer outro arquivo ao lado ficam onde estão. */
+  /** O registro que vale nos discos ligados agora. O mesmo jogo pode estar em dois pendrives. */
+  private async record(rom: string): Promise<Installed> {
+    const all = await Promise.all(this.games.filter(g => g.rom === rom).map(async g => ({ g, state: await diskState(g) }))), on = all.filter(x => x.state === 'on').map(x => x.g);
+    for (const g of on) for (const f of g.files) if (await exists(f.path)) return g;
+    // Outro número na mesma letra: só é aceito com todos os arquivos iguais. O registro antigo fica, porque pode ser de outro pendrive.
+    next: for (const { g } of all.filter(x => x.state === 'other')) {
+      const vol = volumeOf(await fs.stat(g.root, { bigint: true }).catch(() => null)), files: InstalledFile[] = [];
+      for (const f of g.files) {
+        const st = await exists(f.path);
+        if (!st || !await noLinks(f.path) || !await sameFile(f.path, f)) continue next;
+        files.push({ ...f, mtime: Math.floor(st.mtimeMs) });
+      }
+      const mine = { ...g, vol, files };
+      // Trocado durante a conferência: não vale.
+      await present(mine);
+      this.games = [...this.games, mine];
+      this.saveGames();
+      return mine;
+    }
+    if (on[0]) return on[0];
+    throw new DriveProblem('disk-gone');
+  }
   async remove(token: unknown) {
     const r = this.removal;
     this.removal = undefined;
     if (!r || r.token !== token || Date.now() > r.until) throw new Error('A confirmação venceu. Tente de novo.');
     if (this.o.playing()) throw new Error('Feche o jogo antes de desinstalar.');
     const { game, same } = r, dir = consoleDir(game.root, game.system), own = game.folder && path.join(dir, game.folder);
+    await present(game);
     let whole = !!own && same.length === game.files.length && await this.onlyThese(own, same);
     if (whole) {
       for (const f of same) if (!await this.untouched(f)) throw new Error('Os arquivos mudaram. Tente de novo.');
@@ -666,6 +717,8 @@ export class DriveInstaller {
     }
     if (whole) await this.discard(own!); else for (const f of same) if (await this.untouched(f)) await this.discard(f.path);
     if (own) await this.sweep(own, same.map(f => f.path));
+    // Saiu no meio: o registro fica, para terminar com ele de volta.
+    await present(game);
     this.games = this.games.filter(g => g !== game);
     this.saveGames();
     this.done = this.done.filter(d => d.rom !== game.rom);

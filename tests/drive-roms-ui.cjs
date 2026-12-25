@@ -31,8 +31,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   // Sem nenhum jogo, o convite do Retrô já leva ao Google Drive.
   await js("window.__debug.go('retro')"); await until(has('retro-drive'), 'convite'); await shots('convite', false);
   await click('retro-drive'); await until(has('drive-key'), 'conta'); assert.equal(await key(), 'drive-tab-setup'); await shots('sem-chave');
-  await click('drive-help'); await until(on('drive-help-ok'), 'ajuda da chave'); assert.match(await text('dialog[open]'), /vence a cada 7 dias/); await shots('ajuda', false); await press('Escape'); await until(on('drive-help'), 'foco de volta na ajuda');
-  await click('drive-key'); await until(on('drive-enter'), 'chave aceita, foco no próximo passo'); await capture('drive-entrar');
+  await click('drive-help'); await until(on('dh-0'), 'ajuda da chave'); assert.match(await text('dialog[open]'), /projeto novo[^]*Ativar[^]*Pessoal[^]*vence a cada 7 dias[^]*App para computador[^]*na hora[^]*Escolha o arquivo aqui/i); await shots('ajuda');
+  // Com texto grande, descer passo a passo mostra tudo, até o botão.
+  await look({ textScale: 130 }); for (const k of ['dh-1', 'dh-2', 'dh-3', 'dh-4', 'dh-5', 'drive-help-ok']) { await press('Down'); assert.equal(await key(), k); await wait(350); assert.ok(await js("(() => { const a = document.activeElement.getBoundingClientRect(), d = document.querySelector('dialog[open]').getBoundingClientRect(); return a.top >= d.top - 1 && a.bottom <= d.bottom + 1; })()"), k + ' inteiro na tela'); } await capture('drive-ajuda-grande-fim'); await look({ textScale: 100 }); await press('Escape'); await until(on('drive-help'), 'foco de volta na ajuda');
+  await click('drive-key'); await until(on('drive-enter'), 'chave aceita, foco no próximo passo'); await capture('drive-entrar'); assert.ok(await js(has('drive-help')), 'a ajuda continua à mão depois da chave');
   await click('drive-enter'); await until(has('drive-add'), 'ligado'); await until("document.activeElement !== document.body", 'foco depois do login');
   assert.match(await text('.drive-setup'), /Ligado como teste@exemplo/);
 

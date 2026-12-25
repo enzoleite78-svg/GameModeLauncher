@@ -29,6 +29,12 @@
 .folder-dialog.drive-dialog { width: min(62rem, 94vw); }
 .drive-dialog p { margin: .4rem 0; }
 .drive-dialog footer { flex-wrap: wrap; }
+.drive-steps { display: grid; gap: .3rem; margin: 1rem 0 0; padding: 0; list-style: none; counter-reset: passo; }
+.drive-steps li { display: grid; grid-template-columns: 2.4rem minmax(0, 1fr); gap: .1rem 1rem; padding: .6rem 1rem; border-radius: .9rem; outline: none; counter-increment: passo; scroll-margin: 1.5rem; }
+.drive-steps li:first-child { scroll-margin-top: 12rem; }
+.drive-steps li::before { content: counter(passo); grid-row: span 2; display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; background: #5ce4ff22; color: var(--accent); font-size: 1.2rem; font-weight: 700; }
+.drive-steps b { font-size: 1.25rem; }
+.drive-steps span { font-size: 1.15rem; line-height: 1.4; opacity: .82; }
 .drive-game { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; align-items: start; }
 .drive-game h2 { font-size: 2.3rem; line-height: 1.1; margin: 0; overflow-wrap: anywhere; }
 .folder-dialog .drive-sub { margin: .5rem 0 1.2rem; color: hsl(var(--hue) 70% 78%); font-weight: 600; }

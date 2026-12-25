@@ -7,8 +7,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogStore } from './catalog';
 import { GoogleLogin, googleKey, HOSTS, type GoogleHosts, type GoogleKey } from './cloudStore';
-import { DRIVE_READ, DriveReader, problemOf } from './driveApi';
-import { DriveInstaller, type DriveInstallOptions } from './driveInstall';
+import { DRIVE_READ, DriveProblem, DriveReader, problemOf } from './driveApi';
+import { diskState, DriveInstaller, type DiskState, type DriveInstallOptions } from './driveInstall';
 import { findRoms, leave, readUnit, shortId, type FoundFile, type FoundList, type FoundRom, type Left } from './driveScan';
 import { ImageCache } from './imageCache';
 import { readJson, writeJson } from './jsonFile';
@@ -16,6 +16,8 @@ import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, type DriveAccoun
 import { LIMITS, type RetroGame } from '../shared/retro';
 import { groupKey, type RetroDigests } from '../shared/retroVersions';
 
+/** A letra e o volume: outro pendrive na mesma letra é outro disco. */
+const diskKey = (d: { root: string; vol?: string }) => d.root + '|' + (d.vol ?? '');
 interface Account { key?: GoogleKey; token?: string; name?: string }
 interface Choices { folders: { id: string; name: string }[]; /** Console por pasta (id do Drive) e por jogo. */ byFolder: Record<string, string>; byRom: Record<string, string>; whilePlaying: boolean }
 interface Place { id: string | null; name: string; page: string; up: string | null; /** Só pastas de verdade podem ser escolhidas. */ real: boolean }
@@ -166,14 +168,18 @@ export class DriveRoms {
     if (this.signing) throw new Error('O login já está aberto no navegador.');
     const cancel = this.signing = new AbortController();
     this.touch();
+    let off = false;
     try {
       await this.login.enter(this.o.openUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]));
       this.expired = false;
       this.message = undefined;
-      await this.reader.owner(AbortSignal.timeout(20_000)).then(name => this.save({ name }), () => { /* só enfeite */ });
+      await this.reader.owner(AbortSignal.timeout(20_000)).then(name => this.save({ name }), err => { off = problemOf(err).code === 'api-off'; /* o nome é só enfeite */ });
+      if (off) this.message = DRIVE_TEXT['api-off'];
     } finally { this.signing = undefined; this.touch(); }
     this.install.start();
     this.install.signedIn();
+    // Entrou, mas nada vai abrir antes disso: melhor saber já.
+    if (off) throw new DriveProblem('api-off');
     if (this.choices.folders.length) void this.refresh().catch(() => {});
     return this.state();
   }
@@ -214,6 +220,8 @@ export class DriveRoms {
     const at = typeof token === 'string' ? this.places.get(token) : undefined;
     if (!at) throw new Error('A lista mudou. Abra as pastas de novo.');
     const { folders, next } = await this.reader.folders(at.id, at.page, AbortSignal.timeout(60_000)), chosen = new Set(this.choices.folders.map(f => f.id));
+    // Abriu: a API que faltava já vale.
+    if (this.message === DRIVE_TEXT['api-off']) { this.message = undefined; this.touch(); }
     // A página seguinte aponta para o mesmo lugar: "voltar" continua subindo um nível.
     const self = at.page ? this.place({ ...at, page: '' }) : token as string;
     return { title: at.name, up: at.up, choose: at.real ? self : null, chosen: !!at.id && chosen.has(at.id), more: next ? this.place({ ...at, page: next }) : null,
@@ -304,8 +312,8 @@ export class DriveRoms {
   }
   /** A lista pronta, refeita só quando muda algo de que ela depende. */
   private async list(): Promise<Built> {
-    const roots = new Map<string, boolean>();
-    for (const g of this.install.installed) if (!roots.has(g.root)) roots.set(g.root, await Promise.race([fs.stat(g.root).then(() => true, () => false), new Promise<boolean>(r => setTimeout(() => r(false), 3000).unref())]));
+    const roots = new Map<string, DiskState>();
+    for (const g of this.install.installed) if (!roots.has(diskKey(g))) roots.set(diskKey(g), await Promise.race([diskState(g), new Promise<DiskState>(r => setTimeout(() => r('off'), 3000).unref())]));
     const { games, meta, versions } = this.o.catalog.retro;
     const key = [this.found, this.choices.byFolder, this.choices.byRom, this.install.installed, games.length ? games : null, meta, versions, this.o.digestRevision(), [...roots].join()];
     if (this.built && key.every((k, i) => k === this.built!.key[i])) return this.built.run;
@@ -315,7 +323,7 @@ export class DriveRoms {
     return run;
   }
   /** Com milhares de jogos, cede a vez entre um pedaço e outro: nada aqui pode travar a navegação. */
-  private async build(roots: Map<string, boolean>, version: number): Promise<Built> {
+  private async build(roots: Map<string, DiskState>, version: number): Promise<Built> {
     const retro = this.o.catalog.retro, digests = this.o.digests(), found = this.found, reg = this.install.installed;
     const byPath = new Map<string, RetroGame>(), bySum = new Map<string, RetroGame>(), byName = new Map<string, RetroGame[]>(), byTitle = new Map<string, RetroGame>();
     let n = 0;
@@ -346,7 +354,15 @@ export class DriveRoms {
       }
       return { all: !!hit && need.every(f => have.has(f)), near: hit ?? near };
     };
-    const here = new Map(reg.map(g => [g.rom, g])), roms: DriveRom[] = [], left: Left = structuredClone(found?.left ?? {});
+    // De qual registro é cada jogo da biblioteca. Vale primeiro o disco certo. Com outro disco na mesma letra, basta aqui o que a
+    // biblioteca já viu no lugar; o conteúdo só é conferido na hora de desinstalar.
+    const home = new Map<string, { rom: string; game: RetroGame }>(), places = new Map<string, DiskState[]>();
+    for (const want of ['on', 'other'] as const) for (const g of reg) {
+      const game = roots.get(diskKey(g)) === want && g.files.map(f => byPath.get(f.path.toLowerCase())).find(Boolean);
+      if (game && !home.has(game.id) && (want === 'on' || g.files.length > 1 || game.size === g.files[0].size)) home.set(game.id, { rom: g.rom, game });
+    }
+    for (const g of reg) places.set(g.rom, [...places.get(g.rom) ?? [], roots.get(diskKey(g)) ?? 'off']);
+    const here = new Map([...home.values()].map(h => [h.rom, h.game])), roms: DriveRom[] = [], left: Left = structuredClone(found?.left ?? {});
     for (const r of found?.roms ?? []) {
       if (++n % 250 === 0) await tick();
       const { system, options, reason } = { reason: undefined, ...this.system(r) };
@@ -358,9 +374,9 @@ export class DriveRoms {
       const rom: DriveRom = { id: r.id, title: r.title, tags: r.tags, system, options, size: r.size, files: r.count, status: 'new', ...(r.maybe && { maybe: true }),
         folders: r.folders.map(f => ({ id: shortId('p', f.id), name: f.name })), cover: 'gameimg://drive/' + r.id };
       roms.push(rom);
-      const mine = here.get(r.id), game = mine?.files.map(f => byPath.get(f.path.toLowerCase())).find(Boolean);
+      const game = here.get(r.id);
       if (game) { rom.status = 'installed'; rom.match = match(game); continue; }
-      if (mine && !roots.get(mine.root)) { rom.status = 'away'; rom.note = 'Instalado em um disco que não está ligado agora.'; continue; }
+      if (places.get(r.id)?.every(p => p === 'off')) { rom.status = 'away'; rom.note = 'Instalado em um disco que não está ligado agora.'; continue; }
       if (system) {
         const { all, near } = owned(r, system), alike = near ?? byTitle.get(groupKey(retro, this.pretend(r, system)));
         if (alike) rom.match = match(alike);
@@ -373,7 +389,7 @@ export class DriveRoms {
     }
     const known = new Set(found?.roms.map(r => r.id));
     const order = Object.keys(LEFT), place = (why: string) => why.startsWith('.') ? 1.5 : order.indexOf(why);
-    return { version, roms, installed: reg.flatMap(g => { const game = g.files.map(f => byPath.get(f.path.toLowerCase())).find(Boolean); return game ? [{ rom: g.rom, game: game.id, again: known.has(g.rom) }] : []; }),
+    return { version, roms, installed: [...home.values()].map(h => ({ rom: h.rom, game: h.game.id, again: known.has(h.rom) })),
       skipped: Object.values(left).reduce((t, l) => t + l.count, 0),
       left: Object.entries(left).sort((x, y) => place(x[0]) - place(y[0]) || y[1].count - x[1].count).map(([why, l]) => ({ why: LEFT[why] ?? `Arquivos ${why}: o launcher não abre este formato.`, count: l.count, names: [...new Set(l.names)] })) };
   }
