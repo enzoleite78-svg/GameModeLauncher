@@ -2,7 +2,7 @@ import type { PauseInfo } from './pause';
 
 // A ordem inclui os módulos ocultos, para preservar sua posição quando voltarem.
 export const quickNames = { summary:'Resumo', system:'Sistema', pads:'Controles', battery:'Bateria do PC',
-  console:'Modo console', display:'Tela', power:'Energia', audio:'Áudio', wireless:'Wi-Fi e Bluetooth',
+  console:'Início e saída', display:'Tela', power:'Energia', audio:'Áudio', wireless:'Wi-Fi e Bluetooth',
   network:'Rede', storage:'Armazenamento', actions:'Ajustes rápidos', cloud:'Saves na nuvem' } as const;
 export type QuickModule = keyof typeof quickNames;
 export const quickOrder: QuickModule[] = ['summary','system','actions','pads','battery','network','storage','console','display','power','audio','wireless','cloud'];

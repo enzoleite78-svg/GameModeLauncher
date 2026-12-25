@@ -2,7 +2,7 @@
 export interface ScreenMode { id:string; width:number; height:number; hz:number }
 export interface SystemMonitor { id:string; label:string; current:ScreenMode; modes:ScreenMode[]; hdr:boolean|null }
 export interface PowerPlan { id:string; name:string; active:boolean }
-export interface SystemState { demo?:boolean; monitors:SystemMonitor[]; plans:PowerPlan[]; startup:boolean|null; returnAfterGame:boolean; shutdownOnMenuExit:boolean }
+export interface SystemState { demo?:boolean; monitors:SystemMonitor[]; plans:PowerPlan[]; startup:boolean|null; returnAfterGame:boolean; shutdownOnMenuExit:boolean; /** Modo Console: a área de trabalho está fechada. */ desktopless?:boolean }
 export type SystemChange =
   | { kind:'mode'; monitor:string; mode:string }
   | { kind:'hdr'; monitor:string; enabled:boolean }

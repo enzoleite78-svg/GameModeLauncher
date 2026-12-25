@@ -23,6 +23,7 @@ import type { Action } from '../lib/input';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { sfx } from '../lib/sound';
 import { catalogReadOnly } from '../lib/store';
+import { ConsoleModePage } from './ConsoleMode';
 import { SteamPopupHelp } from './SteamPopupHelp';
 import './settings.css';
 
@@ -112,8 +113,10 @@ function settingsHandler(next: (action: Action) => boolean) {
 export function SettingsScreen(p: SettingsProps) {
   const { toast } = p;
   const [category, setCategory] = useState(last);
-  const [help, setHelp] = useState(false);
-  const helped = useRef(false);
+  // Páginas abertas por cima das categorias; ao fechar, o foco volta para a linha que abriu.
+  const [inner, setInner] = useState<'set-steam-popup-help' | 'set-console-mode'>();
+  const left = useRef<string>(undefined);
+  const leaveInner = () => { sfx.back(); left.current = inner; setInner(undefined); };
   const pane = useRef<HTMLDivElement>(null);
   const inPane = () => !!pane.current?.contains(document.activeElement);
 
@@ -129,18 +132,18 @@ export function SettingsScreen(p: SettingsProps) {
     return () => window.removeEventListener('settings-category', pick);
   }, []);
   useLayoutEffect(() => {
-    if (help) return;
-    const key = helped.current ? 'set-steam-popup-help' : p.restore();
-    helped.current = false;
+    if (inner) return;
+    const key = left.current ?? p.restore();
+    left.current = undefined;
     enterScreen('settings', 'cat-' + last);
     if (key) focusByKey(key, false);
     else focusByKey('cat-' + last, false);
-  }, [help]);
+  }, [inner]);
   // O App consulta este tratador antes das ações gerais (o dele é registrado por último e venceria).
   useLayoutEffect(() => settingsHandler(action => {
-    if (help) {
+    if (inner) {
       if (action !== 'back') return false;
-      sfx.back(); helped.current = true; setHelp(false);
+      leaveInner();
       return true;
     }
     // Voltar sobe um nível: da opção para as categorias, das categorias para fora.
@@ -156,9 +159,10 @@ export function SettingsScreen(p: SettingsProps) {
       if (first?.dataset.navKey) { sfx.accept(); focusByKey(first.dataset.navKey, false); return true; }
     }
     return false;
-  }), [help]);
+  }), [inner]);
 
-  if (help) return <SteamPopupHelp back={() => { sfx.back(); helped.current = true; setHelp(false); }} />;
+  if (inner === 'set-console-mode') return <ConsoleModePage back={leaveInner} />;
+  if (inner) return <SteamPopupHelp back={leaveInner} />;
 
   const level = { low: 'Baixo', normal: 'Normal', high: 'Alto' };
   const body: Record<SettingsCategory, () => ReactNode> = {
@@ -235,7 +239,7 @@ export function SettingsScreen(p: SettingsProps) {
         <Toggle k="achievementPopup" label="Aviso de conquista durante o jogo" toast={toast} />
         <Cycle k="achievementCorner" label="Canto do aviso" values={options.achievementCorner} toast={toast}
           names={{ 'bottom-right': 'Inferior direito', 'bottom-left': 'Inferior esquerdo', 'top-right': 'Superior direito', 'top-left': 'Superior esquerdo' }} />
-        <Go k="set-steam-popup-help" label="Desligar o aviso da Steam" open={() => setHelp(true)} />
+        <Go k="set-steam-popup-help" label="Desligar o aviso da Steam" open={() => setInner('set-steam-popup-help')} />
       </Group>
       <Group title="Discord">
         <Toggle k="discordPresence" label="Mostrar no Discord o que estou jogando" toast={toast} />
@@ -253,6 +257,7 @@ export function SettingsScreen(p: SettingsProps) {
     sistema: () => <>
       <Group title="Este computador">
         <Go k="set-system" label="Sistema" info="Tela, energia, áudio e início" open={() => window.dispatchEvent(new Event('show-system'))} />
+        <Go k="set-console-mode" label="Modo Console" info="Ligar o PC direto no launcher" open={() => setInner('set-console-mode')} />
         <CacheSettings toast={toast} openStorage={p.openStorage} />
         <CaptureFolder toast={toast} />
         <Go k="set-maintenance" label="Diagnóstico e restauração" open={p.openMaintenance} />

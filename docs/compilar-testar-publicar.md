@@ -31,6 +31,7 @@ Variáveis só de teste, sempre com perfil temporário:
 | `UI_PROFILE`, `UI_PAD_CLICK` | Perfil temporário e clique simulado; o apoio dos testes preenche |
 | `SAVE_HOME_SANDBOX` | Saves, nuvem e lojas numa pasta de mentira |
 | `CLOUD_FIXTURE`, `BOXART_FIXTURE`, `FACTS_FIXTURE`, `READING_FIXTURE`, `RETRO_ART_TEST_FILE` | Respostas prontas no lugar da internet ou de arquivos escolhidos |
+| `CONSOLE_FIXTURE=1` | Telas como se a entrada fosse pelo Modo Console, sem mexer no Windows |
 | `SECOND_FIXTURE` | Segunda tela de mentira |
 | `RETRO_STABLE_MS` | Encurta a espera por arquivo ainda sendo copiado |
 | `CAPTURE_STORES`, `CAPTURE_SOCIAL`, `CAPTURE_STATS`, `CAPTURE_SS`, `CAPTURE_RA`, `CAPTURE_BACKUP`, `CAPTURE_GRID` (com `=1`) | Dados de demonstração nas capturas. `STORES`, `STATS` e `BACKUP` só valem junto com `CAPTURE_LARGE=1` ou `CAPTURE_PC_COUNT` |

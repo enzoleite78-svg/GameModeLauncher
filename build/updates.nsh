@@ -34,3 +34,30 @@
   Pop $1
   Pop $0
 !macroend
+
+; Modo Console: ao desinstalar, a próxima entrada no Windows volta a ser a normal. Só apaga o valor que é nosso.
+; Numa atualização fica como está: o guardião não depende do launcher instalado.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    Push $0
+    Push $1
+    Push $2
+    Push $3
+    ReadRegStr $0 HKCU "Software\Microsoft\Windows NT\CurrentVersion\Winlogon" "Shell"
+    StrLen $3 "\preparo\gml.cmd"
+    StrCpy $1 0
+    gmlProcura:
+      StrCpy $2 $0 $3 $1
+      StrCmp $2 "" gmlFim
+      StrCmp $2 "\preparo\gml.cmd" gmlNosso
+      IntOp $1 $1 + 1
+      Goto gmlProcura
+    gmlNosso:
+      DeleteRegValue HKCU "Software\Microsoft\Windows NT\CurrentVersion\Winlogon" "Shell"
+    gmlFim:
+    Pop $3
+    Pop $2
+    Pop $1
+    Pop $0
+  ${endIf}
+!macroend

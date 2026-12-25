@@ -111,6 +111,7 @@ const api: LauncherApi = {
   cloudRestore: (key, version) => ipcRenderer.invoke('cloud:restore', key, version),
   cloudForever: (key, version, on) => ipcRenderer.invoke('cloud:forever', key, version, on),
   cloudFolder: (key, copies) => ipcRenderer.invoke('cloud:folder', key, copies),
+  consoleMode: change => ipcRenderer.invoke('console:mode', change),
   gameplayOptions: id => ipcRenderer.invoke('gameplay:options', id),
   setGameplay: (id, key, choice) => ipcRenderer.invoke('gameplay:set', id, key, choice),
   modeOnOpen: () => ipcRenderer.invoke('gameplay:modeOn'),

@@ -9,10 +9,11 @@ interface Sources {
   plans():Promise<PowerPlan[]>;
   plan(id:string):Promise<boolean>;
   screen(monitor:string,kind:'mode'|'hdr',value:string|boolean):{apply():DisplayTrial|undefined}|undefined;
-  consoleState():Pick<SystemState,'startup'|'returnAfterGame'|'shutdownOnMenuExit'|'demo'>;
+  consoleState():Pick<SystemState,'startup'|'returnAfterGame'|'shutdownOnMenuExit'|'demo'|'desktopless'>;
   preference(kind:'startup'|'returnAfterGame'|'shutdownOnMenuExit',value:boolean):Promise<boolean>;
   exit(shutdown:boolean):Promise<boolean>;
-  desktop():void;
+  /** Devolve o que deu errado, se algo deu. */
+  desktop():Promise<string|void>;
   open(link:Link):Promise<void>;
   report(owner:number,error:string):void;
 }
@@ -105,7 +106,7 @@ export class SystemService {
       const shutdown=this.io.consoleState().shutdownOnMenuExit;
       return ask(shutdown?'Sair do launcher e desligar o PC?':'Sair do launcher?',async()=>await this.io.exit(shutdown)?{}:unavailable);
     }
-    if(item.kind==='desktop')return ask('Voltar à área de trabalho?',async()=>{this.io.desktop();return {};});
+    if(item.kind==='desktop')return ask('Voltar à área de trabalho?',async()=>{const error=await this.io.desktop();return error?{error}:{};});
     if(Object.hasOwn(systemLinks,item.kind)){
       await this.io.open(item.kind as Link);
       return {};

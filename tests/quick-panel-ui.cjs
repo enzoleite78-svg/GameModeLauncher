@@ -2,6 +2,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const {EventEmitter}=require('node:events');
+process.env.CONSOLE_FIXTURE='1';
 let quickShortcut;
 let pauseShortcut;
 
@@ -82,6 +83,15 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   overlay.webContents.send('pause:action','back');
   await until(()=>run("!document.querySelector('.quick-drawer')"),'Voltar no overlay');
   await until(()=>run("document.activeElement?.dataset.navKey==='pause-resume'"),'Foco de volta no Menu HOME');
+  // Modo Console: sobre o jogo, a volta à área de trabalho vem em destaque, e a falha aparece ali mesmo.
+  const stuck=path.join(process.env.UI_PROFILE,'sem-area'),press=k=>run(`{const e=document.querySelector('[data-nav-key="${k}"]');e.focus();e.click();}`);
+  fs.writeFileSync(stuck,'');quickShortcut();
+  await until(()=>run("!!document.querySelector('[data-nav-key=quick-tab-sistema]')"),'Aba Sistema no overlay');await press('quick-tab-sistema');
+  await until(()=>run("document.querySelector('.quick-body [data-nav]')?.matches('[data-nav-key=system-desktop][data-main]')"),'Volta em destaque');
+  const back=async()=>{await press('system-desktop');await until(()=>run("!!document.querySelector('[data-nav-key=system-confirm]')"),'Confirmação');await press('system-confirm');};
+  await back();await until(()=>run("/não abriu/.test(document.querySelector('.system-message')?.innerText??'')"),'Falha no próprio menu');
+  fs.rmSync(stuck);await back();await until(()=>overlay.isDestroyed(),'O menu sai depois de a área de trabalho voltar');
+  await until(()=>main.isMinimized(),'Launcher minimizado');
 },dir=>{
   const {globalShortcut}=require('electron');
   const roms=path.join(dir,'roms');

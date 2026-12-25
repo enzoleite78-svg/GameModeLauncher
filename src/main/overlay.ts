@@ -22,6 +22,8 @@ export class Overlay {
   freezer?: { freeze(game: RunningGame): void; thaw(): void; park(): void; front(game: RunningGame): boolean };
   /** Processos de um jogo da Epic, da GOG ou adicionado à mão (index.ts). */
   targets?: (game: RunningGame) => Promise<Target[]>;
+  /** Desligar o PC (index.ts avisa antes o Modo Console). */
+  powerOff = shutdown;
   private watch?: NodeJS.Timeout;
   mode?: 'keyboard' | 'mouse';
   // O alvo é escolhido antes de o menu receber o foco.
@@ -242,7 +244,7 @@ export class Overlay {
       if (action === 'shutdown' || action === 'suspend') {
         const label = action === 'shutdown' ? 'Desligar' : 'Suspender';
         return this.ask(label + ' o PC?', 'Salve seu progresso antes de continuar.', label, async () => {
-          const ok = action === 'shutdown' ? await shutdown() : suspend();
+          const ok = action === 'shutdown' ? await this.powerOff() : suspend();
           if (!ok) return unavailable;
           if (this.window === win) this.dismiss();
           return {};

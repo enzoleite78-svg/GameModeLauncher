@@ -6,7 +6,7 @@ import { AudioOutputs } from './AudioOutputs';
 import './systemControls.css';
 
 export type SystemGroup='console'|'display'|'power'|'audio';
-export const systemGroups:Record<SystemGroup,string>={console:'Modo console',display:'Tela',power:'Energia',audio:'Áudio'};
+export const systemGroups:Record<SystemGroup,string>={console:'Início e saída',display:'Tela',power:'Energia',audio:'Áudio'};
 const modeText=(m:{width:number;height:number;hz:number})=>`${m.width} × ${m.height} · ${m.hz} Hz`;
 
 // A mesma superfície e os mesmos diálogos atendem o painel lateral e as Configurações.
@@ -23,6 +23,11 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
   const busy=useRef(false);
   const alive=useRef(false);
   const modal=useRef(false);
+  // No Modo Console a área de trabalho precisa abrir antes, e isso demora.
+  const desktopless=!!state?.desktopless;
+  const [waiting,setWaiting]=useState(false);
+  const asked=useRef<SystemChange['kind']>(undefined);
+  const late=useRef('');
   const refresh=useCallback(async()=>{
     try{
       const reply=await window.api.system('state');
@@ -35,6 +40,8 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
     void refresh();
     const off=window.api.onSystemNotice(text=>{
       if(!modal.current)return;
+      // O aviso chega antes da resposta do pedido em andamento: guarda para mostrar com ela.
+      if(busy.current){late.current=text;return;}
       modal.current=false;
       setPrompt(undefined);
       setMessage(text);
@@ -51,8 +58,8 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
     const el=dialog.current;
     if(!el || !token)return;
     if(!el.open)el.showModal();
-    focusByKey(prompt?.trial?'system-revert':'system-cancel',false);
-  },[token]);
+    focusByKey(waiting?'system-wait':prompt?.trial?'system-revert':'system-cancel',false);
+  },[token,waiting]);
   useLayoutEffect(()=>{
     if(prompt)return;
     dialog.current?.close();
@@ -71,20 +78,29 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
   async function run(action:'review'|'confirm'|'cancel'|'keep'|'revert',input?:SystemChange|string){
     if(busy.current)return;
     busy.current=true;
-    if(action==='review')returnFocus.current=document.activeElement as HTMLElement;
+    late.current='';
+    if(action==='review'){
+      returnFocus.current=document.activeElement as HTMLElement;
+      asked.current=(input as SystemChange).kind;
+    }
+    const slow=action==='confirm'&&asked.current==='desktop'&&desktopless;
+    if(slow)setWaiting(true);
     try{
       const reply=await window.api.system(action,input);
       if(!alive.current){
         if(reply.review||reply.trial)void window.api.system('cancel').catch(()=>{});
         return;
       }
-      setMessage(reply.error??'');
+      setMessage(reply.error??late.current);
       modal.current=!!(reply.review||reply.trial);
       setPrompt(modal.current?reply:undefined);
       if(!modal.current)void refresh();
     }catch{
       if(alive.current)setMessage('Não foi possível concluir o ajuste.');
-    }finally{busy.current=false;}
+    }finally{
+      busy.current=false;
+      if(slow&&alive.current)setWaiting(false);
+    }
   }
   const review=(input:SystemChange)=>void run('review',input);
   function cancel(){void run(prompt?.trial?'revert':'cancel',prompt?.trial?.token);}
@@ -109,21 +125,25 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
   const rates=modes.filter(m=>m.width===selectedMode?.width&&m.height===selectedMode.height);
   const plans=state?.plans??[];
   const selectedPlan=plans.find(p=>p.id===plan)??plans.find(p=>p.active)??plans[0];
-  const row=(key:string,name:string,action:()=>void,detail?:string,disabled=false)=>
-    <button className="system-row" data-nav data-nav-key={'system-'+key} disabled={disabled} onClick={action}>
+  const row=(key:string,name:string,action:()=>void,detail?:string,disabled=false,main=false)=>
+    <button className="system-row" data-main={main||undefined} data-nav data-nav-key={'system-'+key} disabled={disabled} onClick={action}>
       <span>{name}</span>{detail&&<b>{detail}</b>}
     </button>;
 
+  // Sem a área de trabalho aberta, este é o primeiro item e o de destaque.
+  const desktop=row('desktop','Voltar à área de trabalho',()=>review({kind:'desktop'}),undefined,false,desktopless);
+
   const content:Record<SystemGroup,ReactNode>={
     console:<section className="system-card" data-system-group="console">
-      <h2>Modo console</h2>
+      <h2>{systemGroups.console}</h2>
+      {desktopless&&desktop}
       {row('startup','Iniciar com o Windows',()=>review({kind:'startup',enabled:!state?.startup}),
         state?.startup==null?'Indisponível':state.startup?'Ligado':'Desligado',state?.startup==null)}
       {row('return','Ao fechar o último jogo, voltar ao launcher',()=>review({kind:'returnAfterGame',enabled:!state?.returnAfterGame}),
         state?.returnAfterGame?'Ligado':'Desligado',!state)}
       {row('shutdown','Desligar o PC quando o launcher fechar pelo menu',()=>review({kind:'shutdownOnMenuExit',enabled:!state?.shutdownOnMenuExit}),
         state?.shutdownOnMenuExit?'Ligado':'Desligado',!state)}
-      {row('desktop','Voltar à área de trabalho',()=>review({kind:'desktop'}))}
+      {!desktopless&&desktop}
       {row('exit','Sair do launcher',()=>review({kind:'exit'}))}
       {state?.startup==null&&row('startup-settings','Abrir aplicativos de inicialização',()=>review({kind:'startupSettings'}))}
     </section>,
@@ -176,6 +196,9 @@ export function SystemControls({groups,external=false,layout,other}: {groups:Sys
           {row('revert','Reverter',cancel)}
           {row('keep','Manter',()=>void run('keep',prompt.trial?.token))}
         </footer>
+      </>:waiting ? <>
+        <h2 id="system-title">Abrindo a área de trabalho…</h2>
+        <div className="console-wait" data-nav data-nav-key="system-wait" tabIndex={-1} role="status"><div className="spinner" aria-hidden="true"/><p>Pode levar até 30 segundos.</p></div>
       </>:<>
         <h2 id="system-title">{prompt?.review?.label??'Confirmar ajuste'}</h2>
         <p>Confirme antes de aplicar.</p>

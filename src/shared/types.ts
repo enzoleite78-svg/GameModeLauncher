@@ -1,3 +1,4 @@
+import type { ConsoleModeChange, ConsoleModeState } from './consoleMode';
 import type { ExtrasState, PadTarget, PlayOptions, ScreenAsk, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from './gameplay';
 import type { ArtKind, MetaField, RetroData } from './retro';
 import type { Backlog, Journal } from './backlog';
@@ -155,6 +156,8 @@ export interface DiscordState { phase: 'closed' | 'loading' | 'ready' | 'error';
 export interface DetailsState { loading: boolean; error: boolean; canBack: boolean; canForward: boolean; title: string }
 
 export interface LauncherApi {
+  /** Modo Console. Sem parâmetro, só lê. Reiniciar e sair da conta: confirmar com a pessoa antes de chamar. */
+  consoleMode(change?: ConsoleModeChange): Promise<ConsoleModeState>;
   // v1.8: preparo em volta do jogo.
   gameplayOptions(id: string): Promise<PlayOptions>;
   setGameplay(id: string, key: 'hdr' | 'screens', choice: string): Promise<PlayOptions>;

@@ -70,6 +70,8 @@ function run(command: 'taskkill' | 'shutdown', args: string[]) {
   });
 }
 export function shutdown() { return run('shutdown', ['/s', '/t', '0']); }
+/** Reiniciar ou sair da conta. Nunca com /f: um programa com trabalho não salvo pode segurar. */
+export const leaveWindows = (kind: 'restart' | 'signout') => run('shutdown', kind === 'restart' ? ['/r', '/t', '0'] : ['/l']);
 export function closeRetro(pid: number, force: boolean) {
   return run('taskkill', ['/PID', String(pid), '/T', ...(force ? ['/F'] : [])]);
 }
@@ -164,6 +166,31 @@ const ownerWindow = user?.('GetWindow', 'uintptr_t', 'uintptr_t', 'uint32');
 const text = user?.('GetWindowTextW', 'int', 'uintptr_t', 'void *', 'int');
 const show = user?.('ShowWindow', 'int', 'uintptr_t', 'int');
 
+const shellBar = Buffer.from('Shell_TrayWnd\0', 'utf16le');
+/** A barra de tarefas existe: há uma área de trabalho aberta nesta sessão. */
+export const taskbarOpen = () => !!findWindow?.(0, 0, shellBar, null);
+export function processCount() {
+  const ids = Buffer.alloc(65536), used = Buffer.alloc(4);
+  return enumerate?.(ids, ids.length, used) ? used.readUInt32LE() / 4 : 0;
+}
+
+const terminal = dll('wtsapi32');
+const sessionInfo = terminal?.('WTSQuerySessionInformationW', 'int', 'uintptr_t', 'uint32', 'int', 'void *', 'void *');
+const freeInfo = terminal?.('WTSFreeMemory', 'void', 'uintptr_t');
+const copy = kernel?.('RtlMoveMemory', 'void', 'void *', 'uintptr_t', 'uintptr_t');
+/** Quando a pessoa entrou nesta sessão do Windows. O tempo ligado não serve: não muda ao sair da conta. */
+export function sessionStart(): number | null {
+  const out = Buffer.alloc(8), size = Buffer.alloc(4), info = Buffer.alloc(216);
+  // WTSSessionInfo (24) da sessão atual. LogonTime fica no byte 200 de WTSINFOW, em FILETIME.
+  if (process.arch === 'ia32' || !freeInfo || !copy || !sessionInfo?.(0, 0xffffffff, 24, out, size)) return null;
+  const at = out.readBigUInt64LE();
+  try {
+    if (size.readUInt32LE() < info.length) return null;
+    copy(info, at, info.length);
+    const time = info.readBigInt64LE(200);
+    return time > 0n ? Number(time / 10000n) - 11644473600000 : null;
+  } finally { freeInfo(at); }
+}
 export interface TopWindow { hwnd: number | bigint; pid: number; title: string; owned: boolean; width?: number; height?: number }
 export function topWindows(pids: ReadonlySet<number>, minimized = false): TopWindow[] {
   const found: TopWindow[] = [];

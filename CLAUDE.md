@@ -62,7 +62,8 @@ npm run capture    # telas em .captures/
 - Dados do usuário ficam em `userData/catalog.json` (o `localStorage` antigo é migrado uma única vez).
 - Só se instala pelo GameModeHub, sem versão portátil (v1.8).
 - A chave do Google vai dentro da versão publicada, nunca no código nem no Git (v1.7).
-- O Modo Jogo ficou só no GameModeOn (v1.8). Botões extras têm uma configuração só para todos os consoles.
+- O Modo Jogo ficou só no GameModeOn (v1.8). O **Modo Console** é outra coisa e é do launcher: entrar no Windows direto nele, mudando só um ajuste do usuário que se desfaz sozinho (pronto, não publicado nem testado no Windows real).
+- Botões extras têm uma configuração só para todos os consoles.
 - As caixas em 3D são do Retrô; no PC as capas são planas, com o 3D opcional.
 
 ## Equipe de agentes do Claude

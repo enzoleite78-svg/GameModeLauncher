@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 process.env.RETRO_STABLE_MS ??= '50';
-const SCREENS = ['home', 'library', 'game', 'retro', 'retro-setup-snes', 'retro-emus', 'settings-perfil', 'settings-contas', 'settings-nuvem', 'settings-aparencia', 'settings-inicio', 'settings-som', 'settings-controles', 'settings-social', 'settings-rapido', 'settings-rede', 'settings-retro', 'settings-sistema', 'settings-backup', 'quick-panel', 'profile'];
+const SCREENS = ['home', 'library', 'game', 'retro', 'retro-setup-snes', 'retro-emus', 'settings-perfil', 'settings-contas', 'settings-nuvem', 'settings-aparencia', 'settings-inicio', 'settings-som', 'settings-controles', 'settings-social', 'settings-rapido', 'settings-rede', 'settings-retro', 'settings-sistema', 'console-mode', 'settings-backup', 'quick-panel', 'profile'];
 require('./electron-ui.cjs')(__filename, async ({ js, wait, press, capture }) => {
   await js(`{ const s = document.createElement('style'); s.textContent = '*,*::before,*::after{transition:none!important;animation:none!important}'; document.head.append(s); }`);
   for (let i = 0; i < 60 && (await js('window.api.retroState()')).data.games.length < 3; i++) await wait(100);

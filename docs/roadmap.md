@@ -19,6 +19,26 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Saves de PS2 (cartão de memória) e ida e volta com o Steam Deck.
 - Os itens mais antigos estão em cada versão do [histórico](historico.md).
 
+**Testar o Modo Console** (sem versão; nada disso tem prova ainda)
+
+Salve tudo e deixe um teclado por perto. Nesta ordem:
+1. "Sair da conta e entrar", com o "Sempre iniciar assim" **desligado**. Conferir se o Windows 11 (26300) aceita o ajuste por usuário, a aparência da janela preta do guardião e a reação do antivírus. Depois, "Voltar à área de trabalho": a barra e os programas de início precisam voltar.
+2. Entrar de novo e encerrar o launcher pelo Gerenciador de Tarefas: a área de trabalho deve voltar sozinha.
+3. "Reiniciar no Modo Console". Desligar e reiniciar por dentro dele: a área de trabalho não pode abrir no caminho.
+4. Suspender e retomar, com e sem jogo.
+5. Só então ligar o "sempre" e reiniciar duas vezes.
+
+Conferir também: jogos da loja da Microsoft/Xbox sem a área de trabalho, e cancelar pelo modo seguro, que usa outros comandos (`reg.exe`).
+
+Se a tela ficar vazia:
+1. Ctrl+Shift+Esc, finalizar **GameModeLauncher** e esperar. Com o launcher travado, pode levar cerca de dois minutos.
+2. Se não voltar: Executar nova tarefa → `explorer`.
+3. Se abrir só uma pasta: Executar nova tarefa → `cmd`, rodar o comando abaixo e reiniciar o PC.
+
+```
+reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f
+```
+
 **Pequenas pendências**
 - Enviar a imagem `logo` no painel do Discord (Rich Presence → Art Assets) para o Retrô ter imagem.
 - Conferir a regra de pasta do Ryujinx (`bis/user/save`) no código oficial.
@@ -82,7 +102,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - [Testes físicos pendentes da v0.7](historico.md#v07).
 
 ## ✅ v0.8 — Sistema e armazenamento (Fase 3) — concluída, validação física pendente
-- Modo console: iniciar com o Windows e central de Wi-Fi, Bluetooth, resolução, HDR, áudio e energia (4.18).
+- Modo console (hoje "Início e saída"; não é o Modo Console novo): iniciar com o Windows e central de Wi-Fi, Bluetooth, resolução, HDR, áudio e energia (4.18).
 - Discos, alerta configurável, jogos Steam por tamanho e limpeza pela Lixeira de cache, miniaturas, capturas e backups automáticos antigos (4.21).
 - [Testes físicos pendentes da v0.8](historico.md#v08).
 

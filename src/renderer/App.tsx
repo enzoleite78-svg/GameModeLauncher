@@ -46,6 +46,7 @@ import { Maintenance } from './screens/Maintenance';
 import { CloudGuard } from './components/CloudSaves';
 import { ScreensGuard } from './components/Gameplay';
 import { ipcMessage } from './lib/retro';
+import { Modal, nav } from './components/Modal';
 
 type Route = { name: 'home' } | { name: 'library' } | { name: 'details' } | { name: 'discord' } | { name: 'game'; id: string }
   | { name: 'series'; id: string } | { name: 'folders' } | { name: 'folder'; id: string };
@@ -163,6 +164,13 @@ export function App() {
   }),[quick]);
   useEffect(()=>window.api.onQuickSettings(s=>{initSettings(s);if(s.doNotDisturb)setToasts([]);}),[]);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
+  // Aviso do Windows sem nenhum diálogo de Sistema aberto para mostrá-lo, como o pedido feito no menu sobre o jogo.
+  const [notice, setNotice] = useState('');
+  useEffect(() => window.api.onSystemNotice(text => { if (!document.querySelector('.system-confirm[open]')) setNotice(text); }), []);
+  const systemNotice = notice && <Modal initial="notice-ok" close={() => setNotice('')}>
+    <h2 id="folder-title">Aviso do Windows</h2><p role="status">{notice}</p>
+    <footer><button {...nav('notice-ok')} className="folder-primary" onClick={() => setNotice('')}>Entendi</button></footer>
+  </Modal>;
 
   const route = stack[stack.length - 1];
   const [organization, setOrganization] = useState(defaults);
@@ -564,6 +572,7 @@ export function App() {
         }
         if (step === 'avatar' || step === 'accounts' || step === 'play' || step === 'settings') setPanel(step);
         if (step === 'steam-popup-help') { settingsCategory('social'); setPanel('settings'); }
+        if (step === 'console-mode') { settingsCategory('sistema'); setPanel('settings'); setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="set-console-mode"]')?.click(), 250); }
         if (step === 'steam-popup-help') setTimeout(() => document.querySelector<HTMLElement>('[data-nav-key="set-steam-popup-help"]')?.click(), 250);
         if (['home', 'home-move', 'library', 'details', 'game', 'retro', 'retro-grid', 'safe-retro'].includes(step)) setPanel(null);
         if (step === 'home') setTab('home');
@@ -715,6 +724,7 @@ export function App() {
         retroSetup={openRetroSetup} />}
       <Hints items={panel === 'avatar' ? [['accept', 'Selecionar']] : [['accept', 'Selecionar'], ['back', 'Voltar']]} />
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
+      {systemNotice}
       <Toasts items={toasts}/>
       <CloudGuard toast={toast}/>
       <ScreensGuard toast={toast}/>
@@ -849,6 +859,7 @@ export function App() {
         }}>Ver recém-adicionados <small>· {glyphText('start')}</small></button>
       </aside>}
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
+      {systemNotice}
       <Toasts items={toasts}/>
       <CloudGuard toast={toast}/>
       <ScreensGuard toast={toast}/>

@@ -2,6 +2,20 @@
 
 O que entrou em cada versão, o que foi conferido e os testes que só dão para fazer no uso real. A lista de novidades para quem usa fica no CHANGELOG do [`README.md`](../README.md). As partes antigas foram mantidas como foram escritas e podem citar decisões que mudaram depois; "PLAN.md" nelas é um arquivo local que já foi reescrito.
 
+## Ainda sem versão
+
+**Modo Console**, pronto no código e não publicado: entrar no Windows direto no launcher, sem a área de trabalho, e voltar a ela quando quiser. Como funciona está na [arquitetura](arquitetura.md#modo-console).
+
+**Estudo e decisão**
+- A referência foi o modo de tela cheia do ROG Xbox Ally. O [guia oficial da Microsoft](https://docs.xbox.com/build/gdk-and-engines/handheld/handheld-launchers) diz que ele não carrega a barra de tarefas, parte dos programas de início e outros serviços, para sobrar memória para o jogo, e que o fabricante define qual é o app inicial.
+- O estudo não achou registro público para launchers de terceiros. Os caminhos da comunidade exigem certificado próprio, em geral o modo desenvolvedor, e fazer o PC se passar por portátil. Por isso não foram usados.
+- A escolha foi o ajuste `Shell` só deste usuário, que vale uma entrada e se desfaz sozinho. Diferente do modo da Microsoft, os serviços do Windows não são tocados.
+- A Microsoft não publica número de memória nesse guia; "1 a 2 GB" vem de guia de terceiros. O launcher não promete ganho: mede memória e processos neste PC, com e sem a área de trabalho, e mostra a diferença mesmo quando é pior.
+
+**Conferido:** 29 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs`. Revisado duas vezes.
+
+**Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta-24122026).
+
 ## v1.8.1
 
 **Publicada em 24/12/2026.** Nome e troca da pasta da nuvem, família Steam na Biblioteca e conquistas de toda a conta do RetroAchievements. A troca foi testada com o GameModeSync 0.16.2 de verdade, com saves e nuvem de mentira.

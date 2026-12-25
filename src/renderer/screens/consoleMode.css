@@ -1,0 +1,27 @@
+/* Uma coluna só, para ler de longe. As linhas e os interruptores vêm de settings.css. */
+.setup.console-mode{padding:0;overflow:hidden;background:linear-gradient(100deg,#0b121b,#080b11 60%)}
+.console-mode .settings-pane{height:100%;padding-inline:max(3rem,calc(50% - 35rem))}
+.console-mode .settings-pane>header{display:flex;align-items:flex-start;justify-content:space-between;gap:2rem}
+.console-mode .settings-pane>header button{flex:none;min-height:3.3rem;padding:.5rem 1.6rem;font-size:1.15rem}
+.setup .console-about>p:not(.play-note){margin:0 0 .8rem;font-size:1.25rem;line-height:1.5}
+.setup.console-mode .play-note{margin:0;font-size:1.1rem;line-height:1.45}
+.setup .settings-pane .setup-line.primary :is(small,span){color:inherit}
+/* Botão cheio com a mesma cor do foco: a marca fica afastada e na cor do texto. */
+.setup.console-mode .settings-pane .primary:focus{outline:.22rem solid var(--text);outline-offset:.2rem}
+.console-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem 2rem;margin-bottom:1.6rem;padding:1.4rem 1.6rem;border-radius:1rem;border:1px solid #5ce4ff55;background:#5ce4ff12;text-align:left}
+.console-banner>div{flex:1 1 24rem;min-width:0}
+.console-banner strong{font-size:1.35rem}
+.setup .console-banner p{margin:.3rem 0 0;font-size:1.1rem;color:#c4cfdc}
+.setup .console-banner button{flex:none;max-width:100%;min-height:3.6rem;padding:.6rem 1.5rem;font-size:1.15rem}
+.setup .console-banner .play-note{flex-basis:100%}
+.console-tag{display:inline-block;margin-left:.8rem;padding:.15rem .7rem;border-radius:2rem;background:#5ce4ff22;color:var(--accent);font-size:.95rem;font-style:normal;font-weight:650}
+.setup .settings-pane .console-read{padding:1.3rem;border-radius:1rem;border:1px solid #ffffff14;background:#ffffff08;font-weight:400}
+.setup .console-read .second-steps{margin:0 0 .4rem;font-size:1.15rem}
+.console-samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.8rem}
+.console-sample{padding:1rem 1.2rem;border-radius:.85rem;background:#ffffff0c}
+.console-sample h4{margin:0 0 .4rem;font-size:1.15rem}
+.setup .console-sample p{margin:.2rem 0;font-size:1.1rem}
+.console-sample b{font-size:1.45rem}
+.console-sample small{display:block;margin-top:.5rem;font-size:1rem;color:#9fb0c3}
+.setup .console-versus{margin:.4rem 0 0;font-size:1.25rem;font-weight:650}
+@media(orientation:portrait){.console-mode .settings-pane{padding-inline:3rem}}

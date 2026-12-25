@@ -105,7 +105,7 @@ O programa tem três partes: o **processo principal** (`src/main/`, com acesso a
 - Preparo do jogo (v1.8, ideias do GameModeOn, sem depender dele): `autoHdr.ts`, `dualScreens.ts` (Cemu, Azahar, Lime3DS, Citra e melonDS 1.0+), `playMode.ts` (só desfaz um Modo Jogo deixado ligado por versão anterior: a tela saiu por decisão do dono e fica no GameModeOn), `extraButtons.ts` + `extraPads.ts` (G7 Pro e Ultimate 2), `programs.ts` e `native/screens.ts`; tela em `components/Gameplay.tsx`. O que foi mudado é anotado em `preparo/` da pasta-base ANTES de mudar e desfeito ao fechar ou na próxima abertura; o que a pessoa mudou no meio fica. Nunca tocam em saves. Telas, HDR, som, energia, programas e controle são de mentira em testes e capturas (`pretend` em index.ts): nenhum teste mexe nos reais.
 - Telas do Wii U e do 3DS e Menu HOME (v1.8): `components/ConsoleScreens.tsx` traz a escolha de telas do GameModeOn e o Menu HOME de todos os jogos do Retrô, com os desenhos em `lib/consoleArt.ts` (vetores do mesmo autor, sem arte da Nintendo). O visual de cada console está em `lib/pauseSkins.ts` (desenho do dono, refeito em vetor e com os nomes só em texto, sem logotipos); `pauseSkin()` em `shared/pause.ts` escolhe, e console sem visual próprio usa o universal. O visual do PS4 está pronto, mas ainda não há esse console. Jogos de PC continuam com o menu de `Pause.tsx`. Fundo próprio por console em `userData/fundos` (`screenArt.ts`). B na escolha abre o jogo sem mudar nada. As cores são as do console, nos dois temas.
 - Segunda tela (v1.8): `secondScreen.ts` e `components/SecondScreen.tsx` (Configurações → Segunda tela). Só vale a tela escolhida ali; sem escolha, a pergunta avisa e leva à página. A tela apagada é acesa durante o jogo, com o retrato anotado em `preparo/segunda-tela.json` antes. Do Sunshine/Apollo só se lê `sunshine.conf` e `sunshine.log`: nada é gravado neles. O código da tela (`deviceCode`) é calculado como na libdisplaydevice (GPL-3.0), com o caractere nulo no fim do nome; se ela mudar a conta, vale o código do log. O launcher nunca instala driver de tela virtual (só abre a página oficial). No melonDS a seção `[Instance0.Window1]` já existe (seção repetida apaga a configuração dele), o `-f` sai e o F24, enviado só à janela dele, põe as duas em tela cheia. Teste: `tests/second-screen-ui.cjs`.
-- `src/main/system.ts`, `native/display.ts` e `powerPlans.ts` — inicialização em modo console, monitores, HDR, reversão em 15 s, energia e acesso ao áudio do Windows. `src/renderer/components/SystemControls.tsx` serve às Configurações e ao painel rápido.
+- `src/main/system.ts`, `native/display.ts` e `powerPlans.ts` — grupo "Início e saída" (início com o Windows, voltar e sair), monitores, HDR, reversão em 15 s, energia e acesso ao áudio do Windows. `src/renderer/components/SystemControls.tsx` serve às Configurações e ao painel rápido.
 - `src/main/native/hdr.ts` (v1.8) — o Windows 11 24H2 responde "cor avançada ligada" também para a cor automática; a consulta nova (tipo 15) manda e a antiga só vale em Windows antigo.
 - `src/main/native/audio.ts` e `components/AudioOutputs.tsx` (v1.8): troca a saída de som no acesso rápido. `components/CloudPanel.tsx` é a aba Nuvem do acesso rápido. Pastas do GameModeSync só sincronizam por pedido (`native/signal.ts`, evento do Windows) em versões dele posteriores à 0.16.0.
 - `src/main/wireless.ts`, `wifi.ts`, `bluetooth.ts` e `native/windowsText.ts` — perfis Wi-Fi por usuário, inventário Bluetooth, confirmação por janela e interpretação da saída do Windows. `WirelessControls.tsx` compartilha os controles com o painel rápido.
@@ -113,6 +113,39 @@ O programa tem três partes: o **processo principal** (`src/main/`, com acesso a
 - `src/main/storage.ts`, `native/drives.ts`, `src/shared/storage.ts` e `src/renderer/screens/Storage.tsx` — inventário, aviso de espaço livre, seleção e revisão por tokens. `quickPanel.ts` fornece a medição de volumes, `retroSaves.ts` valida as cópias e `imageCache.ts` serializa a limpeza com os downloads.
 - Em `src/main/native/`: `dll.ts` carrega as DLLs só da pasta do Windows, `windows.ts` cuida de janelas e processos, `xinput.ts` lê os controles e `sendInput.ts` simula mouse e teclado. `components/padCapture.ts` espera o botão que a pessoa aperta ao configurar.
 - `screens/SteamPopupHelp.tsx` — ajuda para desligar o pop-up de conquistas da Steam.
+
+## Modo Console
+Entrar no Windows direto no launcher, sem barra de tarefas nem programas de início, e voltar à área de trabalho quando quiser. Página em Configurações → Sistema → Modo Console. Ainda não publicado e sem teste no Windows real: ver o [roadmap](roadmap.md#o-que-falta-24122026).
+
+Três nomes parecidos: **Modo Console** é isto. **Início e saída** é o grupo de ajustes que se chamava "Modo console" (iniciar com o Windows, voltar ao launcher, sair); no código ele continua `console`. **Modo Jogo** (`playMode.ts`) é o antigo, que ficou só no GameModeOn; aqui só se desfaz o que sobrou dele.
+
+- `src/main/consoleMode.ts` — a regra toda: armar, cancelar, "sempre", voltar à área de trabalho, avisos e medidas. É **só o launcher que arma**: anota o valor anterior em `preparo/modo-console.json`, grava o guardião, faz um ensaio que não muda nada, muda o Windows e confere lendo de volta. Recusa se outro programa ou uma regra do PC já define o que abre ao entrar.
+- `src/main/consoleGuard.ts` — o valor `Shell` e o texto do guardião, `preparo/gml.cmd`, que só usa programas do Windows. Ele abre o launcher e devolve a área de trabalho se o launcher sair, cair, travar ou não abrir. **Só desarma, nunca arma.** Um vigia à parte espera 90 s pela interface e, depois, 60 s sem sinal de vida.
+- O valor `Shell` é o do usuário (HKCU, `Winlogon`), e a primeira coisa que ele faz é **apagar a si mesmo**. Por isso vale uma entrada só, e a seguinte é normal mesmo sem a pasta do launcher. Sem o guardião, ou com ele cortado, a própria linha abre o Explorer. Não pode ter vírgula, `%` ou `^`, nem chegar a 260 caracteres (`safeShell`).
+- `src/main/interfaceWatch.ts` — vigia da interface, só sem a área de trabalho e sem jogo aberto. Pergunta a cada 10 s, porque o Windows só nota a parada com mouse ou teclado. Após cerca de um minuto sem resposta, derruba e recarrega a interface uma vez; se cair de novo em 10 minutos, fecha o launcher.
+- `src/main/startupApps.ts` — lê os programas que iniciam com o Windows, para a pessoa marcar os que continuam abrindo. Ficam de fora os do Windows, os interpretadores e os comandos ambíguos. Nada vem marcado; o GameModeSync aparece como sugerido.
+- `src/main/native/registry.ts` — registro em Unicode, porque o `reg.exe` estraga os acentos. Falha de leitura é erro, nunca "vazio". No modo seguro, sem partes nativas, usa-se o `reg.exe`, só para ver e desfazer.
+- `src/shared/consoleMode.ts`, `screens/ConsoleMode.tsx` e `lib/consoleMode.ts` — tipos, página e aviso de que a sessão está sem a área de trabalho. Nesse caso, "Voltar à área de trabalho" vira o primeiro item do acesso rápido, mesmo com o módulo oculto.
+- `build/updates.nsh` — ao desinstalar, apaga o valor `Shell` só se for nosso; numa atualização não mexe.
+
+Recados entre o launcher e o guardião, em `preparo/console/`. O guardião apaga todos no começo de cada entrada, menos `entradas`:
+
+| Recado | Quem escreve | Significa |
+| :--- | :--- | :--- |
+| `vivo` | Launcher | A interface apareceu; o número dentro muda a cada 10 s |
+| `reiniciar` | Launcher | Abra-me de novo (troca de perfil, restauração) |
+| `desligando` | Launcher | O PC está desligando, reiniciando ou saindo da conta: não abra o Explorer. Se em um minuto nada acontecer, a área de trabalho volta |
+| `barra` | Os dois | A área de trabalho já voltou: não abra outra nem mexa no `Shell` |
+| `fim` | Guardião | O launcher saiu: o vigia pode parar |
+| `entradas` | Guardião | Uma linha por entrada; o launcher apaga quando a sessão termina bem ou o "sempre" é ligado |
+
+Regras do "sempre":
+- Não é um ajuste fixo: a cada sessão o launcher arma a próxima entrada, só depois de a interface aparecer e continuar respondendo 5 s depois.
+- Uma entrada que não terminou bem **pausa** o "sempre", e a próxima é normal. Ele volta se uma sessão do Modo Console terminar bem ou se a pessoa o ligar de novo. Abrir o launcher na área de trabalho não conta como prova.
+- Duas entradas ruins seguidas **desligam** o "sempre". Também desliga se o Windows ignorar o ajuste e abrir a área de trabalho com ele armado.
+- Cancelar desfaz primeiro o Windows e depois grava a escolha, para um disco cheio não impedir. Vale também no modo seguro, que nunca arma.
+
+O Modo Console nunca muda: HKLM (só lê), serviços, segurança do Windows e as entradas de início dos programas. Também não usa `/f` ao reiniciar ou sair da conta: um programa com trabalho não salvo pode segurar.
 
 ## Robôs: o que o launcher faz sozinho
 | Robô | Onde | Limite |

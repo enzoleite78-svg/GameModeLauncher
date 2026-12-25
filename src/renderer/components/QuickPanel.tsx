@@ -9,6 +9,7 @@ import { defaultShortcuts, gestureNames } from '../../shared/controllers';
 import { quickNames, type QuickAction, type QuickMetrics, type QuickModule } from '../../shared/quickPanel';
 import { defaultSettings, options, type Settings } from '../../shared/settings';
 import { onAction, onNativeAction, type Action } from '../lib/input';
+import { useDesktopless } from '../lib/consoleMode';
 import { activate, focusByKey, move } from '../lib/nav';
 import { updateSettings, useSettings } from '../lib/settings';
 import { catalogReadOnly } from '../lib/store';
@@ -96,6 +97,7 @@ export function QuickPanel({ external, close, deviceMode }: {
   const [leaving,setLeaving] = useState(false);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const busy = useRef(false);
+  const desktopless = useDesktopless();
 
   // O dialog mantém a navegação no painel e restaura o foco ao sair.
   useLayoutEffect(()=>{
@@ -183,8 +185,9 @@ export function QuickPanel({ external, close, deviceMode }: {
     } catch { setError('Não foi possível aplicar a ação.'); }
     finally{busy.current=false;}
   }
-  const allowed=settings.quickLayout.order.filter(id=>!settings.quickLayout.hidden.includes(id) && (id!=='battery'||data?.battery));
-  const inTab=(id:QuickTab)=>allowed.filter(m=>(tabs[id][1] as readonly QuickModule[]).includes(m));
+  // Sem a área de trabalho, o caminho de volta aparece primeiro, mesmo com o módulo oculto.
+  const allowed=settings.quickLayout.order.filter(id=>(!settings.quickLayout.hidden.includes(id) || id==='console'&&desktopless) && (id!=='battery'||data?.battery));
+  const inTab=(id:QuickTab)=>allowed.filter(m=>(tabs[id][1] as readonly QuickModule[]).includes(m)).sort((a,b)=>desktopless?+(b==='console')-+(a==='console'):0);
   const shown=(Object.keys(tabs) as QuickTab[]).filter(id=>inTab(id).length);
   const current=shown.includes(tab)?tab:shown[0];
   const visible=current?inTab(current):[];
