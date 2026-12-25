@@ -39,6 +39,23 @@ Se a tela ficar vazia:
 reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f
 ```
 
+**Testar as ROMs do Google Drive** (sem versão; até aqui, só com um Drive de mentira)
+- Criar a chave seguindo o [guia](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive), entrar com uma conta real e conferir se o login dura mais de 7 dias no modo Pessoal.
+- Cota do Google com jogos grandes, velocidade e tempo mostrados, e queda da internet no meio.
+- Disco interno, externo e FAT32: tirar o disco durante o download, encher o disco.
+- Suspender o PC e fechar o launcher com um download pela metade.
+- Desinstalar pela Lixeira de verdade, inclusive num disco externo, e instalar de novo.
+- Abrir um jogo instalado em cada emulador e conferir a pausa do download durante a partida.
+
+Limites conhecidos:
+- PS3 e Xbox 360 em pasta aparecem com aviso e não são instalados.
+- Drives compartilhados de empresa não aparecem na escolha; só "Meu Drive" e "Compartilhados comigo".
+- O Museu 3D mostra só jogos instalados.
+- Jogo de vários discos em `.cue`, sem um `.m3u`, é baixado junto, mas vira dois jogos na biblioteca. É a regra antiga do scanner.
+- `neogeo.zip` é tratado como BIOS e fica fora da lista.
+
+Ao publicar: levar o guia da chave para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
+
 **Pequenas pendências**
 - Enviar a imagem `logo` no painel do Discord (Rich Presence → Art Assets) para o Retrô ter imagem.
 - Conferir a regra de pasta do Ryujinx (`bis/user/save`) no código oficial.

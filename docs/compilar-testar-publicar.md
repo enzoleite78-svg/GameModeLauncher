@@ -21,6 +21,7 @@ npm run dist       # instalador em release/
 - `tests/` — `node --test --test-concurrency=1 tests/*.cjs` (tudo, inclusive interface; em paralelo os testes de interface disputam a instância única); após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
 - `tests/secondary-monitor.cjs` — com `UI_SECONDARY=1`, limita os testes de interface ao segundo monitor e emula o foco. As capturas continuam fora da tela.
 - Testes da nuvem: `tests/cloud.cjs` e `tests/cloud-ui.cjs` (`tests/cloud-kit.cjs` é apoio). Com `SAVE_HOME_SANDBOX` a nuvem é uma pasta do perfil temporário, sem internet.
+- Testes das ROMs do Google Drive: `tests/drive-roms.cjs` e `tests/drive-roms-ui.cjs` (`tests/drive-kit.cjs` é apoio: um Drive de mentira num servidor deste PC). Nunca usam conta nem chave de verdade.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 
 Variáveis só de teste, sempre com perfil temporário:
@@ -32,16 +33,36 @@ Variáveis só de teste, sempre com perfil temporário:
 | `SAVE_HOME_SANDBOX` | Saves, nuvem e lojas numa pasta de mentira |
 | `CLOUD_FIXTURE`, `BOXART_FIXTURE`, `FACTS_FIXTURE`, `READING_FIXTURE`, `RETRO_ART_TEST_FILE` | Respostas prontas no lugar da internet ou de arquivos escolhidos |
 | `CONSOLE_FIXTURE=1` | Telas como se a entrada fosse pelo Modo Console, sem mexer no Windows |
+| `DRIVE_ROMS_FIXTURE` | Endereço do Google Drive de mentira das ROMs. Só vale com `SAVE_HOME_SANDBOX` e em `http://127.0.0.1`; sem ele não há rede |
+| `DRIVE_ROMS_KEY` | Arquivo de chave fictício, no lugar da janela de escolher arquivo |
 | `SECOND_FIXTURE` | Segunda tela de mentira |
 | `RETRO_STABLE_MS` | Encurta a espera por arquivo ainda sendo copiado |
 | `CAPTURE_STORES`, `CAPTURE_SOCIAL`, `CAPTURE_STATS`, `CAPTURE_SS`, `CAPTURE_RA`, `CAPTURE_BACKUP`, `CAPTURE_GRID` (com `=1`) | Dados de demonstração nas capturas. `STORES`, `STATS` e `BACKUP` só valem junto com `CAPTURE_LARGE=1` ou `CAPTURE_PC_COUNT` |
 
 Na prática:
 1. `npx tsc -p .`.
-2. Testes sem interface: todos os `tests/*.cjs`, menos os `*-ui.cjs`, os de apoio (`electron-ui`, `cloud-kit`, `secondary-monitor`) e os que precisam de preparo (`instance`, `performance`, `distribution`). Podem ser divididos em duas metades rodando juntas.
+2. Testes sem interface: todos os `tests/*.cjs`, menos os `*-ui.cjs`, os de apoio (`electron-ui`, `cloud-kit`, `drive-kit`, `secondary-monitor`) e os que precisam de preparo (`instance`, `performance`, `distribution`). Podem ser divididos em duas metades rodando juntas.
 3. `npm run build` e os testes de interface das telas mexidas, **um de cada vez**: `node tests/<nome>-ui.cjs`, com `UI_SECONDARY=1` para ficar no segundo monitor (sem um segundo monitor ligado, rode sem a variável). Precisam da Steam instalada com pelo menos um jogo. Mudou foco, cor ou botão? Rode também `focus-ui`.
 
 Nenhum teste pode mexer nos saves, telas, HDR, som, energia, controles, Bluetooth ou programas reais do dono. Para testar junto com o GameModeSync, use o .exe dele com `GMS_DADOS` apontando para uma pasta temporária e `GMS_RUN_TESTE=1`, numa cópia com outro nome.
+
+## Chave do Google para as ROMs do Drive
+Guia para quem usa. Quando a função for publicada, leve-o para o README. A chave é grátis, fica só no PC da pessoa e **não** é a `LAUNCHER_GOOGLE_KEY` da nuvem dos saves.
+
+1. Entre no [Google Cloud](https://console.cloud.google.com/) com a conta que tem as ROMs e crie um **projeto novo**, só para isto.
+2. Em **APIs e serviços → Biblioteca**, procure **Google Drive API** e clique em **Ativar**.
+3. Em **Google Auth Platform**, clique em começar e preencha o nome do app e o seu e-mail. No público, escolha **Pessoal** (Personal): só a sua conta entra, e o login não vence toda semana.
+4. Em **Clientes → Criar cliente**, escolha o tipo **App para computador** (Desktop app) e crie.
+5. **Baixe o arquivo JSON na hora.** Depois o Google não mostra mais o segredo inteiro. Se perder, crie outro cliente.
+6. No launcher, abra **Configurações → Modo Retrô → Jogos no seu Google Drive**, escolha o arquivo, entre no Google e marque a permissão do Drive. Depois, escolha as pastas dos jogos.
+
+Bom saber:
+- O Google descreve a permissão como ver e baixar **todos** os arquivos do Drive, porque não existe uma só para algumas pastas. O launcher lista as pastas para você escolher e só procura jogos nas escolhidas. Ele não muda nem apaga nada lá.
+- Com o público **Externo** em **Teste**, é preciso pôr o seu e-mail em "Usuários de teste", e o login [vence a cada 7 dias](https://support.google.com/cloud/answer/15549945). Aí é só entrar de novo: os downloads continuam. Para não vencer, use **Publicar app**. O Google pode mostrar o aviso de app não verificado, esperado num app que você mesmo criou.
+- "Pessoal" só pode ser escolhido na criação: um projeto Externo não vira Pessoal.
+- Nunca mande esse arquivo para ninguém.
+
+Conferido nas páginas do Google em 25/12/2026: [público e prazo do login](https://support.google.com/cloud/answer/15549945), [cliente e segredo](https://support.google.com/cloud/answer/15549257), [quando não precisa de verificação](https://support.google.com/cloud/answer/13464323), [permissões do Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) e [ativar a API](https://developers.google.com/workspace/guides/enable-apis). **Falta confirmar** numa conta real: os nomes dos botões em português, o arquivo baixado vir em JSON (as páginas só falam em baixar o segredo) e o modo Pessoal funcionando com esta permissão.
 
 ## Publicar
 Só com a autorização do dono, dada para aquela versão. O launcher é instalado e atualizado **só pelo GameModeHub**.

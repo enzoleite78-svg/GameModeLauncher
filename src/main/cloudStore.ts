@@ -72,7 +72,7 @@ export function googleKey(raw: unknown): GoogleKey | null {
 }
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export interface GoogleHosts { login: string; token: string; api: string; upload: string }
-const HOSTS: GoogleHosts = { login: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
+export const HOSTS: GoogleHosts = { login: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token',
   api: 'https://www.googleapis.com/drive/v3', upload: 'https://www.googleapis.com/upload/drive/v3' };
 /** Guarda o token de longa duração cifrado. */
 export interface Vault { read(): Promise<string | null>; save(token: string | null): Promise<void> }
@@ -83,7 +83,9 @@ const page = (text: string) => `<!DOCTYPE html><html lang="pt-BR"><head><meta ch
 export class GoogleLogin {
   private access: { token: string; until: number } | null = null;
   private renewing?: Promise<string>;
-  constructor(private readonly key: () => Promise<GoogleKey | null>, private readonly vault: Vault, private readonly hosts = HOSTS, private readonly request: typeof fetch = fetch) {}
+  constructor(private readonly key: () => Promise<GoogleKey | null>, private readonly vault: Vault, private readonly hosts = HOSTS, private readonly request: typeof fetch = fetch,
+    /** Permissão pedida ao Google. A dos saves é o padrão. */
+    private readonly scope = SCOPE) {}
 
   /** Abre o navegador na página do Google. A senha nunca passa pelo launcher. */
   async enter(open: (url: string) => Promise<unknown>, signal: AbortSignal) {
@@ -102,17 +104,17 @@ export class GoogleLogin {
           const url = new URL(req.url ?? '/', back), q = url.searchParams;
           if (req.method !== 'GET' || url.pathname !== '/' || q.get('state') !== state) return answer(404, 'Nada aqui.');
           if (q.has('error')) { answer(200, 'Você não autorizou. Pode fechar esta aba.'); return reject(new Error('Você não autorizou o acesso no Google.')); }
-          if (q.has('scope') && !q.get('scope')!.split(' ').includes(SCOPE)) {
+          if (q.has('scope') && !q.get('scope')!.split(' ').includes(this.scope)) {
             answer(200, 'Faltou marcar a permissão do Google Drive. Volte ao launcher e tente de novo.');
             return reject(new Error('Faltou marcar a permissão do Google Drive. Tente de novo e marque a caixinha.'));
           }
           if (!q.get('code')) return answer(400, 'Faltou o código.');
-          answer(200, 'Pronto! Sua nuvem está conectada. Pode fechar esta aba e voltar ao launcher.');
+          answer(200, (this.scope === SCOPE ? 'Pronto! Sua nuvem está conectada.' : 'Pronto! Seu Google Drive está conectado.') + ' Pode fechar esta aba e voltar ao launcher.');
           resolve(q.get('code')!);
         });
       });
       code.catch(() => {});
-      await open(this.hosts.login + '?' + new URLSearchParams({ client_id: key.id, redirect_uri: back, response_type: 'code', scope: SCOPE, state,
+      await open(this.hosts.login + '?' + new URLSearchParams({ client_id: key.id, redirect_uri: back, response_type: 'code', scope: this.scope, state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256', access_type: 'offline', prompt: 'consent' }));
       const reply = await this.post({ code: await code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: back }, key);
       if (typeof reply?.refresh_token !== 'string') throw new Error('O Google recusou o login. Tente de novo.');

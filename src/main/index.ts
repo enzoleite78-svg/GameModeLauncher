@@ -1,6 +1,6 @@
 // Precisa vir antes dos módulos que inicializam DLLs ao serem importados.
 import { safeMode } from './safeBoot';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { freemem, homedir, hostname, tmpdir, totalmem } from 'node:os';
 import { setTimeout as later } from 'node:timers';
@@ -30,7 +30,8 @@ import { displayList, prepareDisplay } from './native/display';
 import { listPowerPlans, changePowerPlan } from './powerPlans';
 import { StorageService } from './storage';
 import { diskSpace } from './quickPanel';
-import { localDrives } from './native/drives';
+import { localDrives, localVolumes } from './native/drives';
+import { DriveRoms } from './driveRoms';
 import { WirelessService, wirelessLinks } from './wireless';
 import { Wifi } from './wifi';
 import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoothRadio, unpairBluetooth } from './bluetooth';
@@ -272,6 +273,8 @@ let installations = new Map<string,Installation>();
 // v1.7: nuvem de saves. Criada em start(); os monitores de partida avisam quando um jogo fecha.
 declare const __GOOGLE_KEY__: string;
 let cloud: CloudService|undefined;
+/** ROMs no Google Drive da pessoa. Conta, chave e permissão separadas das dos saves. */
+let driveRoms: DriveRoms|undefined;
 let achievementsHere: AchievementShelfService|undefined;
 let preparing = false;
 /** Confere a nuvem antes de abrir. Um clique repetido enquanto baixa não abre o jogo duas vezes. */
@@ -1355,7 +1358,7 @@ async function start() {
   app.once('will-quit', () => { watcher.stop(); popup.dispose(); });
   protocol.handle('gameimg', async (req) => {
     if (pcFixture) return capturePerformanceImage(new URL(req.url));
-    const localArt = await ra.serve(new URL(req.url)) ?? await trophies.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await boxArt.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url)) ?? await reading.serve(new URL(req.url));
+    const localArt = await ra.serve(new URL(req.url)) ?? await trophies.serve(new URL(req.url)) ?? await scraper.serve(new URL(req.url)) ?? await art.serve(new URL(req.url)) ?? await boxArt.serve(new URL(req.url)) ?? await driveRoms?.serve(new URL(req.url)) ?? await manuals.serve(new URL(req.url)) ?? await reading.serve(new URL(req.url));
     if (localArt) return localArt;
     const url = new URL(req.url);
     if (safeMode && (url.hostname === 'sound' || url.hostname === 'model')) return new Response(null, { status: 404 });
@@ -1651,6 +1654,44 @@ async function start() {
   handle('cloud:forever', (_, key, version, on) => clouds().forever(key, version, on));
   handle('cloud:folder', async (_, key, copies) => { if (await shell.openPath(await clouds().folder(key, copies))) throw new Error('Não foi possível abrir a pasta.'); });
   handle('cloud:skip', (_, key) => clouds().skipOnce(key));
+  // ROMs no Google Drive da pessoa: só leitura. Nos testes, DRIVE_ROMS_FIXTURE é um servidor de mentira neste PC; sem ele não há rede.
+  const driveTest = sandbox && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.DRIVE_ROMS_FIXTURE ?? '') ? process.env.DRIVE_ROMS_FIXTURE! : null;
+  driveRoms = captureDir ? undefined : new DriveRoms({
+    dir: path.join(app.getPath('userData'), 'roms-drive'), catalog, digests: () => hashes.snapshot, digestRevision: () => hashes.revision, protect, unprotect,
+    embeddedKey: typeof __GOOGLE_KEY__ === 'string' ? __GOOGLE_KEY__ : '',
+    // Nos testes, o próprio launcher faz o papel do navegador.
+    openUrl: url => driveTest ? fetch(url).then(r => r.text()) : shell.openExternal(url),
+    volumes: () => { if (!sandbox) return localVolumes(); const root = path.join(sandbox, 'Disco'); mkdirSync(root, { recursive: true }); return [{ root, label: 'T:', system: 'NTFS', removable: false }]; },
+    playing: () => inGame(), register: (system, dir) => retro.registerDir(system, dir), scan: system => scanner!.scan(system), trash: file => shell.trashItem(file),
+    cover: async game => catalog.settings.retroAutoArt && !safeMode ? boxArt.cover(game) : undefined,
+    changed: () => win?.webContents.send('driveRoms:changed'), progress: () => win?.webContents.send('driveRoms:progress', driveRoms!.install.list()),
+    ...(sandbox && { hosts: { login: driveTest + '/login', token: driveTest + '/token', api: driveTest + '/api', upload: '' }, request: driveTest ? fetch : async () => { throw new Error('Rede desligada nos testes.'); }, pause: 20 }),
+  });
+  const drive = () => { if (!driveRoms) throw new Error('Indisponível no modo captura.'); if (safeMode) throw new Error('Indisponível no modo seguro.'); return driveRoms; };
+  // Erro do sistema traz o caminho do arquivo. Para a tela e para o registro vai só um texto pronto.
+  const driveHandle = (name: string, run: (...args: unknown[]) => unknown) => handle('driveRoms:' + name, async (_, ...args) => {
+    try { return await run(...args); } catch (err) { throw typeof (err as NodeJS.ErrnoException)?.code === 'string' && 'syscall' in (err as object) ? new Error('O Windows não deixou ler ou gravar os arquivos. Confira o disco e tente de novo.') : err; }
+  });
+  driveHandle('view', known => drive().view(known));
+  driveHandle('key', async () => {
+    const file = sandbox ? process.env.DRIVE_ROMS_KEY : (await dialog.showOpenDialog(needWin(), { title: 'Chave do Google (arquivo JSON)', properties: ['openFile', 'dontAddToRecent'], filters: [{ name: 'JSON', extensions: ['json'] }] })).filePaths[0];
+    return file ? drive().useKey(file) : null;
+  });
+  driveHandle('enter', () => drive().enter());
+  driveHandle('cancelEnter', () => drive().cancelEnter());
+  driveHandle('leave', () => drive().leave());
+  driveHandle('browse', token => drive().browse(token));
+  driveHandle('choose', token => drive().choose(token));
+  driveHandle('forget', id => drive().forget(id));
+  driveHandle('refresh', () => { void drive().refresh(); });
+  driveHandle('cancelRefresh', () => drive().cancelRefresh());
+  driveHandle('console', (kind, id, system) => drive().console(kind, id, system));
+  driveHandle('options', patch => drive().options(patch));
+  driveHandle('disks', id => drive().disks(id));
+  driveHandle('install', async (id, disk) => { idle(); await drive().begin(id, disk); });
+  driveHandle('job', (id, action) => drive().install.act(id, action));
+  driveHandle('review', id => drive().review(id));
+  driveHandle('uninstall', token => drive().uninstall(token));
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
   handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
@@ -2021,6 +2062,7 @@ async function start() {
   void scanner.start();
   if (!safeMode && !captureDir) later(() => void retro.refreshFolders().catch(() => {}), 3000).unref();
   if (!safeMode) later(() => cloud?.start(), 4000).unref();
+  if (!safeMode) later(() => void driveRoms?.start().catch(() => {}), 6000).unref();
 
   const details = new GameDetails(app.getPath('userData'), catalog);
   handle('game:achievements', async (_, id, refresh) => {
@@ -3292,6 +3334,7 @@ app.on('before-quit', (event) => {
 
 app.on('will-quit', () => {
   cloud?.stop();
+  void driveRoms?.stop();
   globalShortcut.unregisterAll();
   captures?.dispose();
   scanner?.dispose();

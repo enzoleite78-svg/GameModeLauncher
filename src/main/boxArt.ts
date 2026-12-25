@@ -313,6 +313,16 @@ export class BoxArt {
     return saved;
   }
 
+  /** Frente da caixa de um jogo que ainda não está na biblioteca (ROMs do Google Drive). Não guarda nada. null = não existe; sem conexão, dá erro. */
+  async cover(game: RetroGame): Promise<Buffer | null> {
+    const system = this.system(game);
+    if (!SOURCES[system]) return null;
+    const [best] = await this.find(game, 'front');
+    if (best) return this.image(best.url);
+    if (SOURCES[system][0] && !await this.list(system)) throw new Error(OFFLINE);
+    return null;
+  }
+
   cancel() { this.stop = true; this.queued.clear(); }
   idle() { return this.run ?? Promise.resolve(); }
 

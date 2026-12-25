@@ -121,17 +121,22 @@ export class RetroService {
 
   /** Adiciona uma pasta de jogos pelo diálogo nativo e já agenda a leitura dela. */
   async addDir(win: BrowserWindow, system: unknown) {
-    const cfg = this.system(system);
+    this.system(system);
     // A pasta indicada no GameModeHub só é o ponto de partida do diálogo.
     const result = await dialog.showOpenDialog(win, { title: 'Pasta de jogos', defaultPath: this.catalog.hubSuggestions.romFolder, properties: ['openDirectory'] });
     const dir = result.filePaths[0];
     if (result.canceled || !dir) return null;
+    await this.registerDir(system, dir);
+    this.scanSoon(system as string);
+    return this.done();
+  }
+  /** Põe uma pasta na lista do console. O caminho vem do diálogo nativo ou da instalação do Google Drive, nunca da interface. */
+  async registerDir(system: unknown, dir: string) {
+    const cfg = this.system(system);
     if (!absPath(dir)) throw new Error('Esse caminho não é aceito (use uma pasta local ou de rede).');
     if (cfg.dirs.some(d => d.toLowerCase() === dir.toLowerCase())) throw new Error('Essa pasta já está na lista.');
     if (cfg.dirs.length >= 20) throw new Error('Limite de 20 pastas por console.');
     await this.catalog.saveRetroSystem(system as string, { ...cfg, dirs: [...cfg.dirs, dir] });
-    this.scanSoon(system as string);
-    return this.done();
   }
 
   /** Tira a pasta da lista. Os arquivos continuam no disco; os jogos dela somem na próxima leitura. */

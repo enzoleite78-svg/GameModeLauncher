@@ -20,6 +20,7 @@
 - **EmuFii (AGPL-3.0)**: só inspiração de ideias. **Não copiar código.**
 - **Nenhuma chave de API no repositório.** Cada usuário informa as suas (Steam Web API, SteamGridDB, ScreenScraper, RetroAchievements) nas configurações.
 - **Não distribuir ROMs, BIOS nem arte de jogos.** Imagens vêm do cache local da Steam/CDN em tempo de execução.
+- **ROMs do Google Drive** (pronto, não publicado): o launcher só copia para o PC as que a própria pessoa guardou no Drive dela. Ligação separada da dos saves, só leitura, desligada por padrão, com a chave da pessoa e nunca com a publicada.
 - Recomps e ports ficam **só no modo Retrô**. RetroArch também (excluído do modo PC).
 - Não depender do BoxShelf instalado.
 - Entrada híbrida: **controle primeiro**, mas mouse e teclado funcionam. Glyphs se adaptam ao controle conectado.

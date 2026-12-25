@@ -220,7 +220,8 @@ export interface ToastMsg {
   tone?: 'info' | 'ok' | 'warn';
 }
 
-export function Toasts({ items }: { items: ToastMsg[] }) {
+/** `children` é o cartão fixo do canto: os avisos ficam em cima dele, nunca por cima. */
+export function Toasts({ items, children }: { items: ToastMsg[]; children?: ReactNode }) {
   return (
     <div className="toasts">
       {items.map((t) => (
@@ -228,6 +229,7 @@ export function Toasts({ items }: { items: ToastMsg[] }) {
           {t.text}
         </div>
       ))}
+      {children}
     </div>
   );
 }

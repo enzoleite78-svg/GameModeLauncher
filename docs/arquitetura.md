@@ -114,6 +114,27 @@ O programa tem três partes: o **processo principal** (`src/main/`, com acesso a
 - Em `src/main/native/`: `dll.ts` carrega as DLLs só da pasta do Windows, `windows.ts` cuida de janelas e processos, `xinput.ts` lê os controles e `sendInput.ts` simula mouse e teclado. `components/padCapture.ts` espera o botão que a pessoa aperta ao configurar.
 - `screens/SteamPopupHelp.tsx` — ajuda para desligar o pop-up de conquistas da Steam.
 
+## ROMs do Google Drive
+As ROMs que a pessoa guardou no Drive dela aparecem no Retrô com a marca "Para instalar" e são baixadas só quando ela pede. Desligado até a pessoa escolher a chave e entrar. Ainda não publicado e sem teste com uma conta real: ver o [roadmap](roadmap.md#o-que-falta-24122026).
+
+- **Ligação separada da nuvem dos saves.** Outra permissão (`drive.readonly`, no lugar de `drive.file`), outro login e outro cofre: `userData/roms-drive/conta.json`, cifrado. Usa só a chave que a pessoa criou; a que vem na versão publicada é recusada (`useKey`). Como criar está em [compilar-testar-publicar](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive). O `GoogleLogin` de `cloudStore.ts` é o mesmo, com a permissão como parâmetro.
+- `src/main/driveApi.ts` — leitura do Drive. Só existe `GET`: nada ali pode gravar, mover ou apagar no Drive (o único `POST` é o login no Google). Também traduz as recusas do Google; os textos nunca levam nome de arquivo, porque podem parar no log.
+- `src/main/driveScan.ts` — lê as pastas escolhidas (até 20) e monta os jogos com as regras do scanner do Retrô (`.cue`, `.m3u`, `.gdi`, discos) e do Wii U em pasta. Repete a busca ao abrir o launcher, se a última tem mais de 6 horas. Uma pasta que não abriu mantém o que se sabia dela.
+- `src/shared/driveRoms.ts` — tipos, textos e regras sem disco nem rede: nome seguro para o Windows, o que não é jogo e o console pela pasta e pela extensão. Sem certeza, não adivinha: o jogo vai para "Qual é o console?", e a resposta vale para ele ou para a pasta toda.
+- **Nada some calado.** BIOS, saves, atualizações soltas, programas e formatos que o launcher não abre ficam fora da lista, contados por motivo e com exemplos na aba "Com aviso". Programas nunca são baixados, nem dentro da pasta de um jogo.
+- **"Já tenho"**: vale o conteúdo (MD5 e tamanho); nome e tamanho só servem enquanto o conteúdo não foi calculado. Nome parecido é só "possível repetido" e não impede instalar.
+- `src/main/driveRoms.ts` — junta conta, pastas, lista, capas e fila. A lista fica em `roms-drive/lista.json` e tem um número de versão: a interface só a recebe de novo quando muda, porque pode ter milhares de jogos. Nada entra na biblioteca, nas estatísticas ou na nuvem antes de instalado. As capas usam `BoxArt.cover()` e nunca são procuradas durante um jogo.
+- `src/main/driveInstall.ts` — fila, um jogo por vez:
+  - Baixa em `<disco>\GameModeLauncher\baixando\<pedido>`, com `.parte` no nome. Só com tamanho e MD5 iguais aos do Drive, e o jogo inteiro pronto, muda para `<disco>\GameModeLauncher\roms\<Família>\<Console>`. Família é Nintendo, PlayStation, Xbox ou Outros. Jogo com vários arquivos ganha pasta própria.
+  - Queda de internet: continua de onde parou e tenta sozinho. Depois de reabrir o launcher, refaz os últimos 64 MB, que uma queda de energia pode ter estragado.
+  - Nunca troca um arquivo que já existe: pergunta, e os dois podem ficar. Atalho de pasta no caminho é recusado. Deixa sempre 512 MB livres no disco.
+  - Para durante o jogo, a menos que a pessoa ligue "Baixar durante o jogo".
+  - Depois de instalar, põe a pasta na lista do console (`RetroService.registerDir`) e o scanner normal faz o resto.
+- **Desinstalar** vale só para o que está em `instalados.json` e continua igual, sempre pela Lixeira. Arquivo mudado, save e o que mais estiver na pasta ficam. Sem Lixeira no disco, nada é apagado. Funciona mesmo com a conta desligada. A fila e esse registro têm cópia; arquivo estragado é guardado e a pessoa é avisada.
+- "Desligar do Google Drive" esquece login, pastas e lista neste PC; os jogos ficam. A autorização continua na conta Google até a pessoa tirá-la por lá.
+- Discos: `localVolumes()` em `native/drives.ts` traz o formato (FAT32 não aceita arquivos de 4 GB ou mais) e se é removível. Disco de rede não entra.
+- Interface: `components/DriveSetup.tsx` (conta e pastas, em Configurações → Modo Retrô e no Retrô), `screens/DriveHub.tsx` (downloads, consoles e avisos), `components/DriveGame.tsx` (ficha, escolha do disco e desinstalar) e `lib/driveRoms.ts`. Ela recebe só ids e tokens. O andamento vai separado da lista, para uma barra não redesenhar a estante.
+
 ## Modo Console
 Entrar no Windows direto no launcher, sem barra de tarefas nem programas de início, e voltar à área de trabalho quando quiser. Página em Configurações → Sistema → Modo Console. Ainda não publicado e sem teste no Windows real: ver o [roadmap](roadmap.md#o-que-falta-24122026).
 
@@ -156,6 +177,7 @@ O Modo Console nunca muda: HKLM (só lê), serviços, segurança do Windows e as
 | Pastas de saves | `cloudPlaces.ts`, `RetroService.fillFolders()` | Só preenche pasta vazia, nunca move |
 | Saves na nuvem | `EmulatorCloud.tsx`, `CloudService.plan()` | Propõe; ligar é decisão da pessoa |
 | Jogos novos | `retroScan.ts`, `retroPorts.ts` | Nunca executa, move ou apaga |
+| Lista das ROMs no Google Drive | `driveRoms.ts`, `driveScan.ts` | Só atualiza a lista; instalar é sempre pedido da pessoa |
 
 Regras de todos: trabalham em fila e sem travar a tela, respeitam a escolha da pessoa, não repetem pedido à internet sem necessidade e nos testes nunca usam a rede. Os detalhes de cada um estão na parte do assunto.
 

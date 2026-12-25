@@ -2075,7 +2075,7 @@ html[data-shelf] .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue
 .retro-reader footer { flex-wrap: wrap; }
 
 /* Aviso com ação e filtro temporário da última leitura. */
-.retro-notice { position: absolute; z-index: 12; right: 2rem; bottom: 5.4rem; background: #20192c; color: #f3edff; border: 1px solid #8568a3; padding: .75rem; border-radius: .8rem; display: grid; gap: .5rem; }
+.retro-notice { pointer-events: auto; background: #20192c; color: #f3edff; border: 1px solid #8568a3; padding: .75rem; border-radius: .8rem; display: grid; gap: .5rem; }
 .retro-notice button, .retro-recent { background: #51336c; color: #fff; border-radius: .5rem; padding: .55rem .8rem; }
 .retro-notice button:focus, .retro-recent:focus { outline: 2px solid var(--accent); }
 .app:has(dialog[open]) .retro-notice, .app:has(.retro-game-page) .retro-notice { display: none; }

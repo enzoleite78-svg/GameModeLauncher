@@ -254,6 +254,34 @@ export interface LauncherApi {
   cloudAsk(what: 'sync' | 'open'): Promise<import('./cloud').CloudAsk>;
   audioOutputs(): Promise<import('./quickPanel').AudioChoice[]>;
   chooseAudio(id: string): Promise<import('./quickPanel').AudioChoice[]>;
+  // ROMs no Google Drive da pessoa. Conta separada da dos saves, só leitura.
+  /** `known` é a última `version` recebida: se a lista não mudou, `roms` vem null e a resposta é leve. */
+  driveRoms(known?: number): Promise<import('./driveRoms').DriveRomsView>;
+  /** Escolhe o arquivo da chave da pessoa. null = cancelado. */
+  driveRomsKey(): Promise<import('./driveRoms').DriveAccount | null>;
+  driveRomsEnter(): Promise<import('./driveRoms').DriveAccount>;
+  driveRomsCancelEnter(): Promise<void>;
+  /** Apaga o login, as pastas e a lista. Os jogos instalados ficam. */
+  driveRomsLeave(): Promise<import('./driveRoms').DriveAccount>;
+  /** null = início ("Meu Drive" e "Compartilhados comigo"). */
+  driveRomsBrowse(token: string | null): Promise<import('./driveRoms').DriveBrowse>;
+  driveRomsChoose(token: string): Promise<void>;
+  driveRomsForget(folder: string): Promise<void>;
+  driveRomsRefresh(): Promise<void>;
+  driveRomsCancelRefresh(): Promise<void>;
+  /** Responde "Qual é o console?". null esquece a resposta. */
+  driveRomsConsole(kind: 'game' | 'folder', id: string, system: string | null): Promise<void>;
+  driveRomsOptions(options: import('./driveRoms').DriveOptions): Promise<void>;
+  driveRomsDisks(rom: string): Promise<import('./driveRoms').DriveDisk[]>;
+  driveRomsInstall(rom: string, disk: string): Promise<void>;
+  driveRomsJob(job: string, action: import('./driveRoms').DriveAction): Promise<void>;
+  /** O que sairia do disco, para confirmar na tela. */
+  driveRomsReview(rom: string): Promise<import('./driveRoms').DriveRemoval>;
+  driveRomsUninstall(token: string): Promise<void>;
+  /** Conta, pastas, lista ou fila mudaram: leia `driveRoms()` de novo. */
+  onDriveRoms(cb: () => void): () => void;
+  /** Andamento da fila, no máximo duas vezes por segundo. */
+  onDriveRomsProgress(cb: (jobs: import('./driveRoms').DriveJob[]) => void): () => void;
   /** Escolhe o arquivo da chave do Google. null = cancelado. */
   /** Atualizações e DLCs do Wii U que faltam no Cemu, por jogo. */
   wiiuStates(): Promise<import('./wiiu').WiiUStates>;

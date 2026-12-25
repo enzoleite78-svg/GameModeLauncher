@@ -37,10 +37,12 @@ export interface ScanOptions {
 }
 export interface ScanResult { games: RetroGame[]; added: string[]; truncated: string[]; unreachable: string[] }
 
-const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+export const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 /** Arquivos que nunca são jogos, mesmo com extensão aceita por algum console. */
-const AUX = /\.(sav|srm|state\d*|st\d|sta|txt|nfo|xml|dat|ini|cfg|bak|tmp|part|crdownload)$/i;
-const DISC_TAG = /^(disc|disk|cd)\s*([0-9]+)/i;
+export const AUX = /\.(sav|srm|state\d*|st\d|sta|txt|nfo|xml|dat|ini|cfg|bak|tmp|part|crdownload)$/i;
+export const DISC_TAG = /^(disc|disk|cd)\s*([0-9]+)/i;
+/** Tamanho máximo de um .cue, .m3u ou .gdi. */
+export const LIST_LIMIT = 256 * 1024;
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 
 /** Id estável: hash de console + caminho relativo à pasta cadastrada (minúsculo, barras normais). */
@@ -95,15 +97,8 @@ export async function listDir(dir: string, recursive: boolean, exts: Set<string>
   return ok ? { files, images, truncated } : null;
 }
 
-/** Arquivos citados por um .cue (linhas FILE), .m3u (uma por linha) ou .gdi (5ª coluna). */
-export async function references(file: string, reads?: { count: number }): Promise<string[]> {
-  const ext = path.extname(file).toLowerCase();
-  if (!['.cue', '.m3u', '.gdi'].includes(ext)) return [];
-  const st = await fs.stat(file).catch(() => null);
-  if (!st || st.size > 256 * 1024) return []; // listas de faixas são pequenas; outro conteúdo é ignorado
-  if (reads) reads.count++;
-  const text = await fs.readFile(file, 'utf8').catch(() => '');
-  const dir = path.dirname(file);
+/** Nomes citados por um .cue (linhas FILE), .m3u (uma por linha) ou .gdi (5ª coluna), como estão escritos. */
+export function listedNames(ext: string, text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
@@ -111,12 +106,21 @@ export async function references(file: string, reads?: { count: number }): Promi
     if (ext === '.cue') name = /^FILE\s+(?:"([^"]+)"|(\S+))/i.exec(line)?.slice(1).find(Boolean);
     else if (ext === '.m3u') name = line && !line.startsWith('#') ? line : undefined;
     else name = /^\d+\s+\d+\s+\d+\s+\d+\s+(?:"([^"]+)"|(\S+))/.exec(line)?.slice(1).find(Boolean);
-    if (!name) continue;
-    const full = path.resolve(dir, name);
-    // Só arquivos dentro da pasta da lista (evita "..\..\" apontando para fora).
-    if (full.toLowerCase().startsWith(dir.toLowerCase() + path.sep)) out.push(full);
+    if (name) out.push(name);
   }
   return out;
+}
+/** Só arquivos dentro da pasta da lista (evita "..\..\" apontando para fora). */
+export function besideList(dir: string, names: string[]) {
+  return names.map(name => path.resolve(dir, name)).filter(full => full.toLowerCase().startsWith(dir.toLowerCase() + path.sep));
+}
+export async function references(file: string, reads?: { count: number }): Promise<string[]> {
+  const ext = path.extname(file).toLowerCase();
+  if (!['.cue', '.m3u', '.gdi'].includes(ext)) return [];
+  const st = await fs.stat(file).catch(() => null);
+  if (!st || st.size > LIST_LIMIT) return []; // listas de faixas são pequenas; outro conteúdo é ignorado
+  if (reads) reads.count++;
+  return besideList(path.dirname(file), listedNames(ext, await fs.readFile(file, 'utf8').catch(() => '')));
 }
 
 /** Agrupa os arquivos listados em jogos (ver cabeçalho). `cache` evita reler listas que não mudaram. */

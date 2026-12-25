@@ -16,6 +16,16 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 
 **Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta-24122026).
 
+**ROMs do Google Drive**, prontas no código e não publicadas. O dono pediu que o launcher visse as pastas de ROMs dele no Drive e mostrasse os jogos para instalar, escolhendo o disco, com pastas por família e console e o tempo do download. Como funciona está na [arquitetura](arquitetura.md#roms-do-google-drive).
+
+**Decisão**
+- O login da nuvem dos saves só enxerga o que o próprio launcher criou (`drive.file`), então não serve para ROMs que já estavam no Drive. Ler essas pastas exige `drive.readonly`, que dá acesso de leitura ao Drive inteiro.
+- O dono escolheu uma ligação **separada**, com a chave de cada pessoa. O login dos saves continua com a permissão pequena, e a chave publicada nunca pede acesso ao Drive inteiro.
+
+**Conferido** só com um Drive de mentira neste PC: 33 testes em `tests/drive-roms.cjs` (console, conjuntos, quedas e retomada, recusas do Google, discos, conflitos, desinstalação e 20 mil jogos na lista) e os de interface em `tests/drive-roms-ui.cjs`.
+
+**Testes físicos pendentes:** todos, com conta, discos e Lixeira reais. A lista e os limites estão no [roadmap](roadmap.md#o-que-falta-24122026).
+
 ## v1.8.1
 
 **Publicada em 24/12/2026.** Nome e troca da pasta da nuvem, família Steam na Biblioteca e conquistas de toda a conta do RetroAchievements. A troca foi testada com o GameModeSync 0.16.2 de verdade, com saves e nuvem de mentira.

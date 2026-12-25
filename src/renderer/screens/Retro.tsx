@@ -9,7 +9,7 @@
 //   direcional = Museum.move · A = pegar/abrir (de novo com a caixa na mão = ficha) · X = ficha · Y = luz
 //   B = voltar dentro do Museu; na visão geral, sobe para o Header. Analógico direito gira o que está na mão.
 // LB/RB/Select continuam com o App (abas e PC/Retrô).
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { SYSTEMS, displayTitle, systemById, retroArtUrl, shelfOf, recentRetroGames, type RetroData, type RetroGame, type RetroResume } from '../../shared/retro';
 import type { RetroRun, RetroState } from '../../shared/types';
 import { manualPages } from '../components/RetroManualPanel';
@@ -28,6 +28,10 @@ import { ReadingRoom } from '../components/ReadingRoom';
 import { ImageReader } from '../components/RetroMedia';
 import type { ReadingItem } from '../../shared/reading';
 import { RetroPicker } from './RetroPicker';
+import { DriveButton, DriveChip, DriveHub } from './DriveHub';
+import { DriveSheet, DriveUninstall } from '../components/DriveGame';
+import type { DriveRom } from '../../shared/driveRoms';
+import { toInstall, useDrive } from '../lib/driveRoms';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
 import { onSettings, useSettings } from '../lib/settings';
 import { sfx } from '../lib/sound';
@@ -41,11 +45,25 @@ type Toast = (t: string, tone?: 'info' | 'ok' | 'warn') => void;
 export function Retro({ onToast, onSetup, run, onShelf, recent, clearRecent }: { recent?: string[]; clearRecent: () => void; onToast: Toast; onSetup: () => void; run: RetroRun | null; onShelf: (view: RetroView) => void }) {
   const state = useRetro();
   const visible = state?.data.games.filter(g => !g.hidden) ?? [];
+  const all = useDrive().view?.roms;
+  // Recém-instalado, o jogo do Drive só dá lugar ao da biblioteca quando ele já está nela.
+  const roms = useMemo(() => { const known = new Set(state?.data.games.map(g => g.id)); return all?.filter(r => toInstall(r) || r.status === 'installed' && r.match && !known.has(r.match.id)) ?? []; }, [all, state?.data.games]);
+  const [hub, setHub] = useState(false);
+  // Com o Google Drive aberto por cima, a tela de baixo não troca: a troca levaria o foco junto.
+  const shelf = useRef(false);
+  if (!hub) shelf.current = !!visible.length || !!roms.length;
+  const openHub = () => { sfx.accept(); setHub(true); };
+  const closeHub = useCallback(() => { setHub(false); requestAnimationFrame(() => { if (!focusByKey('rp-drive', false)) focusByKey('retro-drive', false); }); }, []);
+  const play = (id: string) => void window.api.retroLaunch(id, null, false).then(() => { sfx.launch(); closeHub(); }, err => { sfx.error(); onToast(ipcMessage(err, 'Não foi possível abrir o jogo.'), 'warn'); });
   if (state && recent && !recentRetroGames(visible, recent).length) return <EmptyRecent close={clearRecent} />;
-  if (state && visible.length) return <Shelf state={state} toast={onToast} run={run} onShelf={onShelf} onSetup={onSetup}
-    recent={recent} clearRecent={clearRecent} />;
-  return <Intro state={state} onSetup={onSetup} />;
+  return <>
+    {state && shelf.current ? <Shelf state={state} toast={onToast} run={run} onShelf={onShelf} onSetup={onSetup}
+      roms={recent ? NONE : roms} hub={openHub} covered={hub} recent={recent} clearRecent={clearRecent} /> : <Intro state={state} onSetup={onSetup} hub={openHub} />}
+    {hub && <DriveHub toast={onToast} close={closeHub} play={play} />}
+  </>;
 }
+
+const NONE: DriveRom[] = [];
 
 // Uma remoção pode esvaziar o lote entre o aviso e a abertura da estante.
 function EmptyRecent({ close }: { close: () => void }) {
@@ -56,7 +74,7 @@ function EmptyRecent({ close }: { close: () => void }) {
 }
 
 /** Sem jogos ainda: convite para configurar e os consoles já configurados. */
-function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => void }) {
+function Intro({ state, onSetup, hub }: { state: RetroState | null; onSetup: () => void; hub: () => void }) {
   useLayoutEffect(() => { enterScreen('retro', 'retro-setup'); }, [!!state]);
   const configured = state ? SYSTEMS.filter(s => state.status[s.id]?.state !== 'none') : [];
   return (
@@ -70,6 +88,7 @@ function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => vo
         <button className="retro-setup-button" data-nav data-nav-key="retro-setup" onMouseEnter={hoverFocus} onClick={onSetup}>
           {configured.length ? 'Consoles, Emuladores e Jogos' : 'Configurar consoles'}
         </button>
+        {!window.api.safeMode && <span className="retro-drive"><DriveButton k="retro-drive" open={hub} /></span>}
       </div>
       {!!configured.length && (
         <div className="systems">
@@ -92,7 +111,7 @@ function Intro({ state, onSetup }: { state: RetroState | null; onSetup: () => vo
 /** O que o Museu diz que está selecionado (hooks.onSelect → current()). */
 type Selection = { lib?: { title: string }; stack?: { series: string; n: number }; game?: { id: string }; row?: { id: string; name: string; games?: unknown[] }; wide?: { label: string; sub: string } } | null;
 
-function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { onSetup: () => void; recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (view: RetroView) => void }) {
+function Shelf({ state, toast, run, onShelf, onSetup, roms, hub, covered, recent, clearRecent }: { onSetup: () => void; roms: DriveRom[]; hub: () => void; /** O Google Drive está aberto por cima. */ covered: boolean; recent?: string[]; clearRecent: () => void; state: RetroState; toast: Toast; run: RetroRun | null; onShelf: (view: RetroView) => void }) {
   const { fluidity, reduceMotion } = useSettings();
   const [mode, setMode] = useState<'picker' | 'loading' | 'museum' | 'grid'>(window.api.safeMode ? 'grid' : 'picker');
   const [museum, setMuseum] = useState(false);
@@ -108,12 +127,18 @@ function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { o
     if (window.Museum?.isActive?.()) window.Museum.setLibrary(rackItems(library.current));
   };
   useEffect(() => window.api.onRetroChanged(() => void loadReading()), []);
+  const [fromDrive, setFromDrive] = useState<string | null>(null);
+  const driveRom = useDrive().view?.roms.find(r => r.id === fromDrive);
+  useEffect(() => { if (fromDrive && !driveRom) setFromDrive(null); }, [fromDrive, driveRom]);
   const openMuseum = () => { sfx.accept(); setMode('loading'); setMuseum(true); };
   const leaveMuseum = () => { sfx.back(); setMuseum(false); setMode('picker'); };
   // Passo de captura e teste "museum": abre a estante sem passar pelo botão.
   useEffect(() => {
     // Pedido repetido com a estante já aberta não volta para 'Abrindo'.
-    const on = () => { if (!opened.current) setMode('loading'); opened.current = true; setMuseum(true); setSheet(null); setPage(null); setFinder(null); setRoom(null); setReading(null); (window as unknown as { __museumOn?: boolean }).__museumOn = false; };
+    const on = () => {
+      // O Museu mostra só o que está instalado.
+      if (!latest.current.selectedGames.some(g => !g.hidden)) { toast('O Museu abre quando houver um jogo instalado.', 'info'); return; }
+      if (!opened.current) setMode('loading'); opened.current = true; setMuseum(true); setSheet(null); setPage(null); setFinder(null); setRoom(null); setReading(null); (window as unknown as { __museumOn?: boolean }).__museumOn = false; };
     if ((window as unknown as { __museumOn?: boolean }).__museumOn) on();
     window.addEventListener('open-museum', on);
     const off = () => { setMuseum(false); setMode('picker'); setSheet(null); setPage(null); setFinder(null); setRoom(null); setReading(null); };
@@ -128,7 +153,7 @@ function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { o
   const [sel, setSel] = useState<Selection>(null);
   const [sheet, setSheet] = useState<string | null>(null);
   const [page, setPage] = useState<string | null>(null);
-  const busy = !!(sheet || page || finder || room || reading);
+  const busy = !!(sheet || page || finder || room || reading || fromDrive || covered);
   const focusRef = useRef<HTMLDivElement>(null);
   const light = useRef(0); // índice em Museum.lights() (o Museu não informa a iluminação atual)
   // Jogos com o título já resolvido (meta.title editado na página vence o nome do arquivo):
@@ -290,7 +315,7 @@ function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { o
         return true;
     }
     return false;
-  }), [mode, museum, sheet, page, finder, room, reading, recent, clearRecent]);
+  }), [mode, museum, sheet, page, finder, room, reading, fromDrive, covered, recent, clearRecent]);
 
   // Analógico direito gira a caixa/console na mão (a Gamepad API não passa pelo input.ts para os eixos 2/3).
   useEffect(() => {
@@ -314,8 +339,10 @@ function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { o
   const spot = (id: string | null) => mode === 'museum' ? 'shelf' : (mode === 'picker' ? 'rp-' : 'rgrid-') + id;
   const closeSheet = () => { setSheet(null); requestAnimationFrame(() => focusByKey(spot(sheet), false)); };
   const closeFinder = () => { setFinder(null); requestAnimationFrame(() => focusByKey(spot(finder), false)); };
+  const closeDrive = () => { setFromDrive(null); requestAnimationFrame(() => focusByKey(spot(fromDrive), false)); };
   const favorite = (id: string) => {
     if (catalogReadOnly) return;
+    if (roms.some(r => r.id === id)) { toast('Instale o jogo para pôr nos favoritos.', 'info'); return; }
     const on = !state.data.play[id]?.favorite;
     window.api.retroFavorite(id, on).then(next => { setRetroState(next); sfx.accept(); toast(on ? 'Adicionado aos favoritos.' : 'Removido dos favoritos.', 'ok'); })
       .catch(err => { sfx.error(); toast(ipcMessage(err, 'Não foi possível favoritar.'), 'warn'); });
@@ -339,10 +366,14 @@ function Shelf({ state, toast, run, onShelf, onSetup, recent, clearRecent }: { o
             : sel?.row ? <><strong>{sel.row.name}</strong><span>{sel.row.games?.length ?? 0} jogos</span></> : null}
         </div>
       </>}
-      {mode === 'picker' && <RetroPicker games={shownGames} data={state.data} open={openSheet} favorite={favorite}
-        details={id => { if (byId.has(id)) setPage(id); }} museum={openMuseum} setup={onSetup} reading={() => { sfx.accept(); setRoom('magazine'); }} active={!busy && !launching} consoleSound={consoleSound} />}
+      {mode === 'picker' && <RetroPicker games={shownGames} roms={roms} hub={hub} data={state.data} open={id => { if (byId.has(id)) openSheet(id); else { sfx.accept(); setFromDrive(id); } }} favorite={favorite}
+        details={id => { if (byId.has(id)) setPage(id); else setFromDrive(id); }} museum={shownGames.length ? openMuseum : undefined} setup={onSetup} reading={() => { sfx.accept(); setRoom('magazine'); }} active={!busy && !launching} consoleSound={consoleSound} />}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
       {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} consoleSound={consoleSound} />}
+      {mode !== 'picker' && <DriveChip />}
+      {driveRom && <DriveSheet rom={driveRom} toast={toast} close={closeDrive} downloads={() => { setFromDrive(null); hub(); }}
+        emulator={state.data.emulators.some(e => e.systems.includes(driveRom.system ?? ''))}
+        own={id => { setFromDrive(null); if (byId.has(id)) setSheet(id); else toast('Este jogo está oculto. Ele volta pela tela de Consoles.', 'info'); }} />}
       {sheet && byId.get(sheet) && <Modal initial="sheet-play" close={closeSheet}>
         <Summary game={byId.get(sheet)!} state={state} toast={toast} close={closeSheet} art={() => { setFinder(sheet); setSheet(null); }}
           details={() => { setPage(sheet); setSheet(null); }} />
@@ -444,6 +475,7 @@ function Summary({ game, state, toast, close, details, art }: {
           onClick={() => act(() => window.api.retroFavorite(game.id, !play?.favorite))}>{play?.favorite ? '★ Favorito' : '☆ Favoritar'}</button>
         {!port && <button {...nav('sheet-cloud-test')} onClick={() => setTesting(true)}>Testar integridade na nuvem</button>}
         <button {...nav('sheet-folder')} disabled={busy || game.missing} onClick={() => act(() => window.api.retroReveal(game.id))}>Abrir pasta</button>
+        <DriveUninstall game={game} toast={toast} close={close} />
         <button {...nav('sheet-hide')} disabled={busy || catalogReadOnly}
           onClick={() => act(() => window.api.retroHide(game.id, true), () => { toast('Ocultado da estante. Os ocultos voltam pela tela de consoles.', 'ok'); close(); })}>Ocultar da estante</button>
       </footer>

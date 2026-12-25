@@ -1,0 +1,128 @@
+/* Jogos do Google Drive. Barras só com transform; as cores claras saem sozinhas (scripts/light-theme.mjs). */
+.drive-badge { position: absolute; left: .5rem; bottom: .5rem; z-index: 2; display: flex; align-items: center; gap: .35rem; max-width: calc(100% - 1rem); padding: .28rem .65rem .28rem .45rem; border-radius: .6rem;
+  background: rgba(6, 12, 20, .84); color: #dff6ff; font-size: .88rem; font-weight: 700; line-height: 1.2; }
+.drive-badge b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: inherit; font-variant-numeric: tabular-nums; }
+.drive-badge svg { flex: none; width: 1.15em; height: 1.15em; fill: none; stroke: #5ce4ff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.drive-badge:is(.is-error, .is-question) { color: #ffd394; }
+/* Nas caixas de lado o texto não se lê: fica só a seta. */
+.is-solid .rp-item:not([aria-current]) .drive-badge { inset: .6rem .6rem auto auto; padding: .3rem; }
+.rp-blank:has(~ .drive-badge) { padding-bottom: 3rem; }
+.is-flat .rp-blank ~ .drive-badge { left: calc(6% + .5rem); }
+.is-solid .rp-item:not([aria-current]) .drive-badge b { display: none; }
+
+.drive-bar, .drive-line { display: block; height: .5rem; border-radius: 1rem; background: #ffffff24; overflow: hidden; }
+.drive-bar i, .drive-line i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: 0 50%; transition: transform .5s linear; }
+.drive-button { position: relative; overflow: hidden; font-variant-numeric: tabular-nums; }
+.drive-button .drive-line { position: absolute; left: 1.1rem; right: 1.1rem; bottom: .22rem; height: .22rem; }
+.drive-dot { display: inline-block; width: .6rem; height: .6rem; margin-left: .5rem; border-radius: 50%; background: #ffb347; }
+.drive-chip { position: absolute; right: var(--pad-x); bottom: 5.8rem; margin: 0; padding: .4rem 1rem; border-radius: 1rem; background: #0b0e16cc; color: #e8ecf5; font-size: 1rem; pointer-events: none; font-variant-numeric: tabular-nums; }
+
+.retro-drive { display: inline-block; margin-left: 1rem; }
+.retro-drive button { padding: 1.15rem 2rem; border-radius: 1rem; background: var(--glass-strong); border: 1px solid var(--glass-border); font-size: 1.2rem; font-weight: 600; }
+.retro-drive button:focus { box-shadow: 0 0 0 .18rem var(--accent); }
+
+.drive-cover { position: relative; display: block; aspect-ratio: .72; border-radius: .7rem; overflow: hidden; background: linear-gradient(150deg, hsl(var(--hue) 55% 42%), hsl(var(--hue) 50% 15%)); }
+.drive-cover img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.drive-cover b { display: block; padding: .8rem; color: #fff; font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; }
+
+/* Diálogos: ficha, discos, consoles e pastas */
+.folder-dialog.drive-dialog { width: min(62rem, 94vw); }
+.drive-dialog p { margin: .4rem 0; }
+.drive-dialog footer { flex-wrap: wrap; }
+.drive-game { display: grid; grid-template-columns: 15rem minmax(0, 1fr); gap: 2rem; align-items: start; }
+.drive-game h2 { font-size: 2.3rem; line-height: 1.1; margin: 0; overflow-wrap: anywhere; }
+.folder-dialog .drive-sub { margin: .5rem 0 1.2rem; color: hsl(var(--hue) 70% 78%); font-weight: 600; }
+html[data-theme=light] .folder-dialog .drive-sub { color: hsl(var(--hue) 60% 36%); }
+.drive-game dl { display: grid; grid-template-columns: 7rem 1fr; gap: .5rem 1rem; margin: 0 0 1rem; font-size: 1.15rem; }
+.drive-game dt { color: #8f9bb0; }
+.drive-game dd { margin: 0; overflow-wrap: anywhere; }
+.drive-dialog .drive-note { margin: .7rem 0 0; padding: .8rem 1rem; border-radius: .8rem; background: #ffffff0f; font-size: 1.1rem; line-height: 1.4; }
+.drive-dialog .drive-note p { margin: 0 0 .5rem; }
+.drive-dialog .drive-dim { color: var(--muted); font-size: 1.1rem; }
+.drive-dim b { color: var(--text); }
+.folder-dialog .drive-danger { background: #8a2f2f; color: #fff; }
+html[data-theme=light] .folder-dialog .drive-danger { background: #c2362f; color: #fff; }
+.drive-disks { display: grid; gap: .7rem; margin: 1.2rem 0; }
+.folder-dialog .drive-disks button { display: grid; gap: .7rem; height: auto; padding: 1.1rem 1.4rem; text-align: left; }
+.folder-dialog .drive-disks button:disabled { opacity: .6; }
+.drive-disks button > span:first-child { display: flex; align-items: center; gap: .8rem; }
+.drive-disks b { font-size: 1.3rem; }
+.drive-disks span > span { margin-left: auto; font-weight: 500; }
+.drive-dialog em, .drive-hub em { padding: .1rem .65rem; border-radius: 1rem; background: #5ce4ff22; color: var(--accent); font-size: .92rem; font-style: normal; font-weight: 700; }
+.drive-disks small { color: var(--muted); font-size: 1rem; font-weight: 500; }
+.drive-disks small.is-bad { color: #ffb89f; }
+.folder-dialog .drive-cycle { display: flex; justify-content: space-between; align-items: center; gap: 1rem; width: 100%; height: auto; min-height: 3.4rem; margin: .8rem 0 0; padding: .6rem 1.2rem; text-align: left; }
+.drive-cycle span { flex: none; font-weight: 500; }
+.drive-cycle b { color: var(--accent); overflow-wrap: anywhere; text-align: right; }
+.drive-consoles { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .6rem; margin: 1rem 0; }
+.folder-dialog .drive-consoles button { display: grid; align-content: center; gap: .15rem; height: auto; min-height: 3.6rem; padding: .5rem 1rem .5rem 1.4rem; text-align: left; background: linear-gradient(90deg, hsl(var(--hue, 200) 60% 55%) .45rem, transparent .45rem), var(--glass-strong); }
+.folder-dialog .drive-consoles button[aria-pressed=true] b { color: var(--accent); }
+.drive-consoles small { color: var(--muted); font-size: .92rem; font-weight: 500; }
+.drive-top { position: sticky; top: -2.4rem; z-index: 1; display: flex; align-items: center; gap: .8rem; padding: .8rem 0; background: #17212d; }
+html[data-theme=light] .drive-top { background: #fff; }
+.drive-top span { color: var(--muted); }
+.drive-folders { display: grid; gap: .45rem; padding-top: .4rem; min-height: 22rem; align-content: start; transition: opacity .15s; }
+.drive-folders[aria-busy=true] { opacity: .55; }
+.folder-dialog .drive-folders button { display: flex; align-items: center; gap: 1rem; height: auto; min-height: 3.4rem; padding: .5rem 1.2rem; text-align: left; scroll-margin: 6rem 1rem 1rem; }
+.drive-folders b { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 1.15rem; }
+.drive-folders svg { flex: none; width: 1.7rem; height: 1.7rem; fill: none; stroke: var(--accent); stroke-width: 1.7; stroke-linejoin: round; }
+
+/* Página no Retrô */
+.drive-hub .rg-heading h1 { font-size: 3rem; }
+.drive-hub .rg-tabs button { min-height: 3.2rem; padding: .6rem 1.2rem; font-size: 1.15rem; font-weight: 600; }
+.drive-hub .rg-tabs em { margin-left: .6rem; }
+.drive-hub .rg-tabs [aria-current] em { background: #ffffff2e; color: inherit; }
+.drive-part { margin-bottom: 1.8rem; }
+.drive-part > h2 { margin: 0 0 .8rem; font-size: 1.35rem; color: var(--muted); font-weight: 650; }
+.drive-lead { margin: 0 0 1.2rem; max-width: 60rem; font-size: 1.25rem; line-height: 1.45; color: var(--muted); }
+.drive-empty { padding: 5rem 1rem; text-align: center; font-size: 1.25rem; color: var(--muted); }
+.drive-empty b { font-size: 1.8rem; color: var(--text); }
+.drive-empty .btn-ghost { margin-top: 1rem; }
+.drive-job { display: grid; grid-template-columns: 4.6rem minmax(0, 1fr) auto; gap: 1.4rem; align-items: center; margin-bottom: .8rem; padding: 1rem 1.4rem; }
+.drive-job.is-big { grid-template-columns: 10rem minmax(0, 1fr) auto; gap: 2rem; padding: 1.6rem 2rem; }
+.drive-job:not(.is-big) .drive-cover b { padding: .35rem; font-size: .62rem; }
+.drive-job h3 { margin: 0; font-size: 1.35rem; overflow-wrap: anywhere; }
+.drive-hub .drive-job.is-big h3 { margin: 0 0 .3rem; font-size: 2.1rem; line-height: 1.15; }
+.drive-hub .drive-job h3 { margin: 0 0 .2rem; }
+.drive-what { display: grid; gap: .35rem; min-width: 0; }
+.drive-job.is-big .drive-what { gap: .7rem; }
+.drive-job.is-big .drive-bar { height: .8rem; }
+.drive-numbers { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.1rem; font-variant-numeric: tabular-nums; }
+.drive-numbers b { color: var(--text); font-size: 1.25rem; }
+.drive-hub .is-big .drive-numbers { font-size: 1.2rem; }
+.is-big .drive-numbers b { font-size: 1.9rem; }
+.drive-pace { margin-left: auto; }
+.drive-does { display: grid; gap: .6rem; min-width: 13rem; }
+.drive-does button { min-height: 3.1rem; padding: .5rem 1.2rem; border-radius: .8rem; background: #ffffff14; font-size: 1.1rem; font-weight: 600; }
+.drive-does [aria-disabled=true] { opacity: .6; }
+.retro-game-page .cloud-problem, .drive-setup .cloud-problem, .setup .settings-pane .drive-setup p.cloud-problem { color: #ffd394; }
+.drive-asks { display: grid; gap: .7rem; }
+.drive-asks button { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.1rem 1.5rem; text-align: left; }
+.drive-asks button > span { display: grid; gap: .3rem; min-width: 0; }
+.drive-asks b { font-size: 1.25rem; font-weight: 650; overflow-wrap: anywhere; }
+.drive-asks small { color: var(--muted); font-size: 1.05rem; line-height: 1.4; overflow-wrap: anywhere; }
+.drive-asks em { flex: none; }
+.drive-asks .drive-more { color: var(--accent); }
+/* A ligação com a conta usa as linhas das Configurações também aqui. */
+.drive-hub .drive-setup { max-width: 70rem; }
+.drive-hub .set-group > h3 { font-size: 1.2rem; }
+.drive-hub .set-group .setting-note { font-size: 1.15rem; line-height: 1.45; color: var(--muted); }
+.drive-hub .setup-line { width: 100%; min-height: 3.9rem; padding: .7rem 1.3rem; border-radius: .85rem; border: 1px solid var(--glass-border); background: var(--glass); font-size: 1.2rem; font-weight: 550; text-align: left; }
+.drive-hub .setup-line > span { flex: none; color: var(--accent); }
+.drive-hub .setup-line i { flex: none; width: 3.3rem; border-radius: 2rem; background: #657284; padding: .24rem; }
+.drive-hub .setup-line i::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform 160ms var(--ease); }
+.drive-hub .setup-line[aria-checked=true] i { background: var(--accent); }
+.drive-hub .setup-line[aria-checked=true] i::before { transform: translateX(1.47rem); background: #09212c; }
+.drive-setup small.cloud-problem { color: #ffd394; }
+html[data-motion=reduced] :is(.drive-bar i, .drive-line i, .drive-folders, .drive-hub .setup-line i::before) { transition: none; }
+@media (max-aspect-ratio: 1/1) {
+  .drive-game { grid-template-columns: 11rem minmax(0, 1fr); gap: 1.2rem; }
+  .drive-job, .drive-job.is-big { grid-template-columns: 6rem minmax(0, 1fr); }
+  .drive-does { grid-column: 1 / -1; grid-auto-flow: column; }
+  .drive-pace { margin-left: 0; }
+}
+.drive-hub .drive-job p { margin: 0; }
+.drive-hub .drive-job p.cloud-problem { color: #ffd394; }
+/* Aqui os downloads ocupam a tela até embaixo: os avisos vão para o espaço livre entre o título e "Voltar à estante". */
+.app:has(.drive-hub) .toasts { top: 7rem; bottom: auto; max-width: calc(26rem - var(--rail, 0rem));
+  right: calc(max(0rem, (100% - var(--rail, 0rem) - 96rem) / 2) + clamp(1.4rem, 4vw, 5rem) + 12.3rem); } /* as medidas da .rg-body e a largura do botão */

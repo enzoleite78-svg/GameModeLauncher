@@ -45,6 +45,8 @@ export class RetroHashes {
   private tasks = new Map<string, Promise<RetroDigest | null>>();
   private known: RetroDigests = {};
   private dirty = false;
+  /** Muda junto com `snapshot`, que é sempre o mesmo objeto. */
+  revision = 0;
 
   constructor(private file: string, private playing: () => boolean, private changed: () => void = () => {}) {}
 
@@ -94,6 +96,7 @@ export class RetroHashes {
       if (JSON.stringify(result ?? undefined) !== JSON.stringify(previous)) {
         if (result) this.known[game.id] = result;
         else delete this.known[game.id];
+        this.revision++;
         this.changed();
       }
       return result;

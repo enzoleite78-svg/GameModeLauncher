@@ -45,6 +45,8 @@ import { Discord } from './screens/Discord';
 import { Maintenance } from './screens/Maintenance';
 import { CloudGuard } from './components/CloudSaves';
 import { ScreensGuard } from './components/Gameplay';
+import { DriveNotices } from './screens/DriveHub';
+import { watchingDownloads } from './lib/driveRoms';
 import { ipcMessage } from './lib/retro';
 import { Modal, nav } from './components/Modal';
 
@@ -260,7 +262,7 @@ export function App() {
   useEffect(() => window.api.onRetroReport(r => {
     if (r.added) {
       const label = r.added + (r.added === 1 ? ' jogo novo no ' : ' jogos novos no ') + r.name;
-      toast(label, 'ok');
+      if (!watchingDownloads()) toast(label, 'ok');
       if (r.addedIds?.length) setRetroNotice({ ids: r.addedIds, label });
     }
     if (r.truncated.length) toast(`${r.name}: pasta com mais de 20 mil arquivos; parte ficou de fora.`, 'warn');
@@ -728,6 +730,7 @@ export function App() {
       <Toasts items={toasts}/>
       <CloudGuard toast={toast}/>
       <ScreensGuard toast={toast}/>
+      <DriveNotices toast={toast}/>
       <Rest games={all} />
     </div>
   );
@@ -849,20 +852,22 @@ export function App() {
         </Organizer.Provider>
       </main>
       <Hints items={hints} />
-      {retroNotice && !recentRetro && <aside className="retro-notice" aria-label="Novos jogos retrô">
-        <span>{retroNotice.label}</span>
-        <button data-nav data-nav-key="retro-notice" onClick={() => {
-          setRecentRetro(retroNotice.ids);
-          setRetroNotice(undefined);
-          setRetroView('shelf');
-          setMode('retro');
-        }}>Ver recém-adicionados <small>· {glyphText('start')}</small></button>
-      </aside>}
       {quick&&<QuickPanel close={()=>setQuick(false)}/>}
       {systemNotice}
-      <Toasts items={toasts}/>
+      <Toasts items={toasts}>
+        {retroNotice && !recentRetro && <aside className="retro-notice" aria-label="Novos jogos retrô">
+          <span>{retroNotice.label}</span>
+          <button data-nav data-nav-key="retro-notice" onClick={() => {
+            setRecentRetro(retroNotice.ids);
+            setRetroNotice(undefined);
+            setRetroView('shelf');
+            setMode('retro');
+          }}>Ver recém-adicionados <small>· {glyphText('start')}</small></button>
+        </aside>}
+      </Toasts>
       <CloudGuard toast={toast}/>
       <ScreensGuard toast={toast}/>
+      <DriveNotices toast={toast}/>
       <Rest games={all} />
       {statsOpen&&<Statistics key={lib.steamId64??''} close={()=>{setReturnFromStats(true);setStatsOpen(false);setProfileOpen(true);}}/>}
       {shelfOrigin && <AchievementShelfPanel key={lib.steamId64 ?? ''} close={closeShelf} />}

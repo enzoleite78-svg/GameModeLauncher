@@ -26,7 +26,7 @@ export interface WiiTitle {
   locked?: boolean;
 }
 const REGION: Record<string, string> = { E: 'USA', P: 'Europe', J: 'Japan' };
-const tag = (xml: string, name: string) => new RegExp(`<${name}\\b[^>]*>([^<]*)<`).exec(xml)?.[1].trim();
+export const tag = (xml: string, name: string) => new RegExp(`<${name}\\b[^>]*>([^<]*)<`).exec(xml)?.[1].trim();
 const text = async (file: string) => { const s = await fs.stat(file).catch(() => null); return s?.isFile() && s.size < 1024 * 1024 ? fs.readFile(file, 'utf8').catch(() => '') : ''; };
 const isDir = (p: string) => fs.stat(p).then(s => s.isDirectory(), () => false);
 const plainXml = (s: string) => s.replace(/&(apos|quot|lt|gt|amp);/g, (_, e: string) => ({ apos: "'", quot: '"', lt: '<', gt: '>', amp: '&' })[e]!).replace(/\s+/g, ' ').trim();
@@ -53,7 +53,7 @@ export async function readTitle(dir: string): Promise<WiiTitle | null> {
   if (!nus.startsWith('0005')) return null;
   return { dir, id: nus, version: head.readUInt16BE(0x1dc), kind: 'nus', main, locked: !await fs.stat(path.join(dir, 'title.tik')).then(s => s.isFile(), () => false) };
 }
-export const isBase = (t: WiiTitle) => /^0005000[02]/.test(t.id);
+export const isBase = (t: Pick<WiiTitle, 'id'>) => /^0005000[02]/.test(t.id);
 const isExtra = (t: WiiTitle) => /^0005000[ce]/.test(t.id);
 
 /** Nome para procurar capa e mostrar: o da pasta do jogo, e não o do arquivo interno ("tenst.rpx", "title.tmd"). */

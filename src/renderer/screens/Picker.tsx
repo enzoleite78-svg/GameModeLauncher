@@ -4,7 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { flushSync } from 'react-dom';
 import { nav } from '../components/Modal';
 import { CardCloud, CloudChip } from '../components/CloudSaves';
+import { DriveBadge } from '../components/DriveGame';
 import { InstallCover } from '../components/WiiU';
+import { useDriveCover } from '../lib/driveRoms';
 import type { WiiUGame } from '../../shared/wiiu';
 import { Glyph } from '../components/ui';
 import { onAction } from '../lib/input';
@@ -25,11 +27,21 @@ export interface PickerView {
   cloud?: string;
   /** Wii U: falta instalar uma atualização ou DLC. */
   install?: WiiUGame;
+  /** Jogo do Google Drive que ainda não está neste PC. */
+  drive?: string;
 }
 // A escolha sobrevive à troca de tela, separada por modo.
 const memories = new Map<string, { filter: string; game: string; grid: boolean }>();
 const memoryOf = (kind: string, filter: string) => memories.get(kind) ?? memories.set(kind, { filter, game: '', grid: false }).get(kind)!;
 const NEAR = 9;
+
+/** A capa de um jogo do Drive é procurada na hora: passar rápido por centenas deles não pede uma para cada. */
+function useCover(view: PickerView) {
+  const [still, setStill] = useState(!view.drive);
+  useEffect(() => { if (still) return; const t = setTimeout(() => setStill(true), 250); return () => clearTimeout(t); }, [still]);
+  const found = useDriveCover(view.drive && still ? view.cover : undefined);
+  return view.drive ? found : view.cover;
+}
 
 /** Caixa em 3D com as seis faces, no molde do BoxShelf (GPL-3.0). A proporção vem da própria capa. */
 function Case({ view }: { view: PickerView }) {
@@ -38,7 +50,7 @@ function Case({ view }: { view: PickerView }) {
   const shape = boxShape(view.shape ?? 'pc');
   const fail = (url: string) => setBad(list => [...list, url]);
   const art = (url?: string) => url && !bad.includes(url) ? url : undefined;
-  const cover = art(view.cover), back = art(view.back), spine = art(view.spine);
+  const cover = art(useCover(view)), back = art(view.back), spine = art(view.spine);
   const side = spine ? <img src={spine} alt="" draggable={false} onError={() => fail(spine)} /> : <><em>{shape.label}</em><b>{view.title}</b></>;
   return <span className="rp-box" style={{ '--ratio': cover && ratio || shape.ratio, '--depth': shape.depth, '--edge': shape.edge, '--case': shape.color, '--side': shape.side,
     '--ink': shape.ink, '--band': shape.band, '--band-ink': shape.bandInk } as CSSProperties}>
@@ -47,7 +59,7 @@ function Case({ view }: { view: PickerView }) {
     <span className="rp-case">
       <span className="rp-face is-front">{cover ? <img className="rp-cover" src={cover} alt="" draggable={false} onError={() => fail(cover)}
         onLoad={e => { const { naturalWidth: w, naturalHeight: h } = e.currentTarget; if (w && h) setRatio(Math.max(.5, Math.min(1.5, w / h))); }} />
-        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" />{view.install && <InstallCover cover={cover} game={view.install} />}{view.cloud && <CardCloud id={view.cloud} />}</span>
+        : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}<i className="rp-sheen" />{view.install && <InstallCover cover={cover} game={view.install} />}{view.cloud && <CardCloud id={view.cloud} />}{view.drive && <DriveBadge id={view.drive} />}</span>
       <span className="rp-face is-back">{back ? <img src={back} alt="" loading="lazy" draggable={false} onError={() => fail(back)} />
         : <span className="rp-blurb"><b>{view.title}</b><span>{view.desc ?? view.facts.slice(1).join(' · ')}</span><small>{view.platform}</small></span>}</span>
       <span className="rp-face is-spine">{side}</span>
@@ -61,13 +73,13 @@ function Case({ view }: { view: PickerView }) {
 }
 
 function Box({ view }: { view: PickerView }) {
-  const [bad, setBad] = useState('');
+  const [bad, setBad] = useState(''), cover = useCover(view);
   return <span className="rp-box">
     {view.media && <img className="rp-media" src={view.media} alt="" loading="lazy" />}
     <span className="rp-case">
-      {view.cover && bad !== view.cover ? <img className="rp-cover" src={view.cover} alt="" draggable={false} onError={() => setBad(view.cover!)} />
+      {cover && bad !== cover ? <img className="rp-cover" src={cover} alt="" draggable={false} onError={() => setBad(cover)} />
         : <span className="rp-blank"><small>{view.platform}</small><b>{view.title}</b></span>}
-      {view.cloud && <CardCloud id={view.cloud} />}
+      {view.cloud && <CardCloud id={view.cloud} />}{view.drive && <DriveBadge id={view.drive} />}
       {view.install && <InstallCover cover={bad !== view.cover ? view.cover : undefined} game={view.install} />}
     </span>
     {view.badge && <em className="rp-badge">{view.badge}</em>}
@@ -79,7 +91,7 @@ function Title({ view }: { view: PickerView }) {
   return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : view.title;
 }
 
-export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false, size = 'medium' }: {
+export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false, size = 'medium', became }: {
   kind: 'pc' | 'retro'; layout: 'classic' | 'vitrine'; filters: PickerFilter[];
   /** Jogos do filtro, já em ordem. A referência só pode mudar quando os dados mudam. */
   select: (filter: string) => T[]; view: (item: T) => PickerView;
@@ -89,6 +101,8 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   flat?: boolean;
   /** Tamanho das caixas. */
   size?: 'small' | 'medium' | 'large';
+  /** O item que tomou o lugar de outro, como o jogo que acabou de ser instalado. */
+  became?: (id: string) => string | undefined;
 }) {
   const memory = memoryOf(kind, filters[0]?.id ?? 'all');
   const [filter, setFilter] = useState(memory.filter);
@@ -96,7 +110,11 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   const current = filters.some(f => f.id === filter) ? filter : filters[0]?.id ?? 'all';
   const list = useMemo(() => select(current), [select, current]);
   const [selected, setSelected] = useState(memory.game);
-  const index = Math.max(0, list.findIndex(g => g.id === selected));
+  // O escolhido saiu da lista: vale quem tomou o lugar dele ou, no mesmo filtro, o vizinho.
+  const place = useRef({ filter: current, index: 0 });
+  const spot = list.findIndex(g => g.id === selected), heir = spot < 0 ? became?.(selected) : undefined, next = heir ? list.findIndex(g => g.id === heir) : spot;
+  const index = next >= 0 ? next : place.current.filter === current ? Math.max(0, Math.min(place.current.index, list.length - 1)) : 0;
+  place.current = { filter: current, index };
   const game = list[index];
   const root = useRef<HTMLDivElement>(null);
   const row = useRef<HTMLDivElement>(null);
@@ -106,6 +124,8 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   // Na grade do Clássico as capas ficam planas, para caberem mais.
   const solid = !flat && (vitrine || !grid);
   const hasGames = !!game;
+  // Se quem saiu tinha o foco, ele passa para quem ficou.
+  useLayoutEffect(() => { if (active && game && spot < 0 && document.activeElement === document.body) focusByKey('rp-' + game.id, false); }, [game?.id, active]);
   useEffect(() => { if (solid && active && hasGames) return boxPose(root.current!); }, [solid, active, hasGames]);
 
   useLayoutEffect(() => { enterScreen(kind === 'pc' ? 'home' : 'retro-picker', game ? 'rp-' + game.id : 'rp-filter-' + current); }, []);
