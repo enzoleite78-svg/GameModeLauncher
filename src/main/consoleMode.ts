@@ -64,6 +64,9 @@ export class ConsoleMode {
   /** Por assunto: `modo` ou o token do programa. */
   private notes = new Map<string, string>();
   private staying = false;
+  /** Desta sessão: a interface ainda não apareceu (ou não respondeu), está em conferência, ou está de pé. */
+  private seen: 'no' | 'checking' | 'yes' = 'no';
+  private fell = false;
   private pulse?: number;
   private beats = 0;
   constructor(private o: ConsoleOptions) {
@@ -124,7 +127,7 @@ export class ConsoleMode {
         try { this.save({ always: true }); } catch { if (!was) this.disarm(); throw new Error('Não consegui salvar a escolha. O disco pode estar cheio. A próxima entrada continua como estava.'); }
         this.ended();
         this.notes.delete('modo');
-      } else if (kind === 'desktop') await this.desktop();
+      } else if (kind === 'desktop') { this.seen = 'yes'; await this.desktop(); } // Quem pediu usou a interface.
       else if (kind === 'keep' && typeof change.on === 'boolean') {
         const found = (await this.o.io.apps()).find(a => a.id === change.id);
         if (!found) throw new Error('Este programa não está mais na lista.');
@@ -195,7 +198,7 @@ export class ConsoleMode {
         if (this.o.io.taskbar()) {
           // Só com a barra na tela o guardião fica sabendo que não precisa abrir nem limpar nada.
           this.barHere();
-          this.ended();
+          this.settle();
           await this.o.io.wait(3000);
           await this.keepAlways();
           return;
@@ -211,13 +214,31 @@ export class ConsoleMode {
   }
   /** Em pausa, não rearma: uma abertura normal não prova que o Modo Console voltou a funcionar. */
   private async keepAlways() {
-    if (!this.data.always || this.bad || this.armed || this.o.safe || !this.o.packaged) return;
+    if (this.o.session && this.seen !== 'yes' || !this.data.always || this.bad || this.armed || this.o.safe || !this.o.packaged) return;
     try { await this.arm(); } catch (error) { this.notes.set('modo', (error as Error).message); }
   }
 
   /** Entradas pelo Modo Console que não terminaram bem, sem contar a atual. */
   private get bad() {
     try { return Math.max(0, fs.readFileSync(this.mark(marks.entries), 'utf8').split('x').length - 1 - (this.o.session ? 1 : 0)); } catch { return 0; }
+  }
+  /** Curta demais para saber: esta entrada não conta como boa nem como ruim. As anteriores continuam anotadas. */
+  private unsure() {
+    const before = this.bad;
+    this.seen = 'no'; // Uma vez só: a linha desta entrada já saiu.
+    if (!before) this.ended();
+    else try { fs.writeFileSync(this.mark(marks.entries), 'x\r\n'.repeat(before)); } catch { /* Conta como ruim: o lado seguro. */ }
+  }
+  /** O fim da sessão: boa só se a interface respondeu; ruim se ela não apareceu ou não respondeu. */
+  private settle() { if (this.seen === 'yes') this.ended(); else if (this.seen === 'checking') this.unsure(); }
+  /** A interface caiu de novo e o launcher vai fechar sozinho: entrada ruim, mesmo que já tivesse respondido e rearmado. */
+  failed() {
+    // Com o PC desligando, o Windows derruba a interface: não é defeito.
+    if (!this.o.session || this.staying) return;
+    this.fell = true;
+    this.seen = 'no';
+    try { if (!fs.existsSync(this.mark(marks.entries))) { fs.mkdirSync(this.mark('.'), { recursive: true }); fs.writeFileSync(this.mark(marks.entries), 'x\r\n'); } } catch { /* Sem a anotação, ao menos não rearma. */ }
+    try { this.disarm(); } catch { /* O guardião também limpa. */ }
   }
   /** Só quando uma sessão do Modo Console termina bem ou a pessoa liga o "sempre" de novo. */
   private ended() { try { dropFile(this.mark(marks.entries)); } catch { /* Conta como ruim: o lado seguro. */ } }
@@ -232,6 +253,7 @@ export class ConsoleMode {
   /** A interface apareceu. `alive` confere de novo, segundos depois, antes de rearmar. */
   async ready(alive: () => Promise<boolean>) {
     if (this.o.session && this.pulse === undefined) { this.beat(); setInterval(() => this.beat(), 10_000).unref(); }
+    this.seen = 'checking';
     if (this.o.safe || !this.o.packaged) return;
     const entered = this.o.io.entered();
     // A pessoa entrou de novo no Windows depois de armar e a barra está aqui com o valor intacto: este Windows não usou o ajuste.
@@ -240,7 +262,8 @@ export class ConsoleMode {
     if (this.data.always && this.bad >= 2) return this.giveUp('O Modo Console não terminou bem em duas entradas seguidas. O “Sempre iniciar assim” foi desligado.');
     await this.o.io.wait(5000);
     while (this.busy) await this.o.io.wait(500);
-    if (!await alive().catch(() => false)) return;
+    this.seen = await alive().catch(() => false) && !this.fell ? 'yes' : 'no';
+    if (this.seen === 'no') return;
     this.busy = true;
     try {
       // O guardião apaga o nosso valor; o que a pessoa tinha antes volta aqui.
@@ -279,6 +302,7 @@ export class ConsoleMode {
     const entries = this.mark(marks.entries), noted = this.o.session && fs.existsSync(entries) ? fs.readFileSync(entries) : null;
     this.staying = true;
     if (this.o.session) {
+      this.seen = 'yes'; // Quem pediu usou a interface.
       try { this.put(marks.leaving); } catch { /* O desligamento vale mais que o recado. */ }
       this.barHere();
       this.ended();
@@ -295,19 +319,23 @@ export class ConsoleMode {
   }
   /** O PC não vai mais desligar. */
   private stay() { this.staying = false; try { dropFile(this.mark(marks.leaving)); } catch { /* O guardião espera no máximo um minuto. */ } }
-  /** O Windows avisou que está fechando a sessão. Só dá tempo para o que é imediato. */
+  /**
+   * O Windows avisou que está fechando a sessão. Só dá tempo para o que é imediato.
+   * No Modo Console, só conta como boa e rearma se a interface respondeu. Se ela nunca apareceu, a entrada fica anotada
+   * como ruim; se apareceu e a pessoa saiu antes da conferência, não conta, e a próxima entrada é a normal.
+   */
   sessionEnd() {
     this.staying = true;
-    if (this.o.session) { try { this.put(marks.leaving); } catch { /* Segue. */ } this.ended(); }
-    try { if (this.data.always && !this.bad && !this.armed && !this.blocked() && fs.existsSync(this.guard)) { this.save({ armedAt: this.now() }); this.set(); } } catch { /* Fica para a próxima abertura. */ }
+    if (this.o.session) { try { this.put(marks.leaving); } catch { /* Segue. */ } this.settle(); }
+    try { if (this.data.always && (!this.o.session || this.seen === 'yes') && !this.bad && !this.armed && !this.blocked() && fs.existsSync(this.guard)) { this.save({ armedAt: this.now() }); this.set(); } } catch { /* Fica para a próxima abertura. */ }
   }
   /** Antes de o launcher fechar. Se falhar, o guardião abre a área de trabalho. */
   async leave() {
     for (let i = 0; this.busy && i < 80; i++) await this.o.io.wait(500);
     if (this.staying || this.busy || !this.o.packaged) return;
     // No modo seguro, quem abre a área de trabalho é o guardião.
-    if (this.o.safe) { if (this.o.session) this.ended(); return; }
+    if (this.o.safe) { if (this.o.session) this.settle(); return; }
     this.busy = true;
-    try { if (this.desktopless) await this.desktop(); else { this.barHere(); if (this.o.session) this.ended(); await this.keepAlways(); } } finally { this.busy = false; }
+    try { if (this.desktopless) await this.desktop(); else { this.barHere(); if (this.o.session) this.settle(); await this.keepAlways(); } } finally { this.busy = false; }
   }
 }

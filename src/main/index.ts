@@ -632,7 +632,7 @@ function createWindow() {
   });
 
   win.on('closed', () => { win = null; unwatch(); });
-  const unwatch = watchInterface(win, { active: () => !!consoleMode?.desktopless, quit: () => app.quit(), log: text => void logs.write(text),
+  const unwatch = watchInterface(win, { active: () => !!consoleMode?.desktopless, quit: () => { consoleMode?.failed(); app.quit(); }, log: text => void logs.write(text),
     playing: () => playingNow(), ask: () => win!.webContents.executeJavaScript('1') });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e, url) => {

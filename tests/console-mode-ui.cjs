@@ -14,6 +14,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   const asked = kind => gate.calls.filter(c => c.kind === kind).length;
   const page = async () => { await js("window.__debug.go('home')"); await wait(150); await js("window.__debug.go('settings-sistema')"); await until("!!document.querySelector('[data-nav-key=set-console-mode]')"); await click('set-console-mode'); await until("!!document.querySelector('.console-about')"); await wait(80); };
 
+  const rescue = /Se a tela ficar vazia: Ctrl \+ Shift \+ Esc, escolha GameModeLauncher e Finalizar tarefa\. A área de trabalho volta\. Tenha um teclado por perto\./;
   const stuck = path.join(process.env.UI_PROFILE, 'sem-area');
   // ---- A ponte ----
   let s = await ask();
@@ -36,7 +37,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   // ---- Confirmação: começa em Cancelar e B desiste ----
   for (const kind of ['restart', 'signout']) {
     await click('console-' + kind);
-    assert.equal(await key(), 'console-no'); assert.match(await text('dialog[open]'), /programas abertos serão fechados/i);
+    assert.equal(await key(), 'console-no'); assert.match(await text('dialog[open]'), /programas abertos serão fechados/i); assert.match(await text('dialog[open]'), rescue); assert.doesNotMatch(await text('dialog[open]'), /download/);
     if (kind === 'restart') await capture('modo-console-confirmar');
     await pad(1); await wait(150);
     assert.equal(await key(), 'console-' + kind); assert.equal(asked(kind), 0);
@@ -59,11 +60,15 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await pad(1); await wait(150); assert.equal(await key(), 'console-restart');
 
   // ---- Sempre e programas ----
+  // Ligar pergunta antes e mostra a saída de emergência; B desiste sem pedir nada.
+  const before = gate.calls.length;
+  await click('console-always'); assert.equal(await key(), 'console-no'); assert.match(await text('dialog[open]'), rescue); await capture('modo-console-sempre');
+  await pad(1); await wait(150); assert.equal(await key(), 'console-always'); assert.equal(gate.calls.length, before);
   gate.fail = 'O Windows não guardou o ajuste.';
-  await click('console-always');
-  assert.equal(await on('console-always'), 'false'); assert.match(await text('.console-mode [role=alert]'), /não guardou/); assert.equal(await key(), 'console-always');
+  await click('console-always'); await click('console-yes');
+  assert.equal(await on('console-always'), 'false'); assert.match(await text('dialog[open] [role=alert]'), /não guardou/); assert.equal(await key(), 'console-no');
   gate.fail = '';
-  await pad(0); await wait(250);
+  await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
   assert.equal(await on('console-always'), 'true'); assert.equal(await key(), 'console-always'); assert.equal(await js("!!document.querySelector('.console-mode [role=alert]')"), false);
   assert.match(await text('.console-mode'), /Cancelar também desliga/);
   await click('console-app-' + app); assert.equal(await on('console-app-' + app), 'true'); assert.equal((await ask()).apps[0].chosen, true);
@@ -73,8 +78,19 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   // ---- Todo item alcançado só pelo direcional, sem perder o foco ----
   await js("document.querySelector('[data-nav-key=console-back]').focus()");
   const seen = new Set();
-  for (let i = 0; i < 14; i++) { seen.add(await key()); await pad(13); await wait(30); }
-  for (const id of ['console-desktop', 'console-restart', 'console-signout', 'console-always', 'console-app-' + second, 'console-samples', 'console-help']) assert.ok(seen.has(id), id + ' em ' + [...seen]);
+  for (let i = 0; i < 16; i++) { seen.add(await key()); await pad(13); await wait(30); }
+  for (const id of ['console-desktop', 'console-restart', 'console-signout', 'console-always', 'console-app-' + second, 'console-samples', 'console-help', 'console-help-more']) assert.ok(seen.has(id), id + ' em ' + [...seen]);
+
+  // A ajuda vem logo depois dos botões, antes do “Sempre”, e cada parte cabe na tela.
+  const order = await js("[...document.querySelectorAll('.console-mode [data-nav]')].map(e => e.dataset.navKey)");
+  assert.equal(order.indexOf('console-help'), order.indexOf('console-signout') + 1); assert.ok(order.indexOf('console-help-more') < order.indexOf('console-always'));
+  assert.match(await text('[data-nav-key=console-help]'), /Não feche a janela preta[\s\S]*traz a área de trabalho/); assert.match(await text('[data-nav-key=console-help]'), /em segundos[\s\S]*até 2 minutos/);
+  assert.ok((await text('[data-nav-key=console-help-more]')).includes('reg delete "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon" /v Shell /f')); assert.match(await text('[data-nav-key=console-help-more]'), /uma janela pisca e fecha: é normal[\s\S]*Ctrl \+ Alt \+ Del[\s\S]*foto[\s\S]*Sem teclado[\s\S]*duas vezes/i);
+  for (const scale of [100, 130]) {
+    await js(`document.documentElement.style.setProperty('--text-scale', '${scale / 100}')`);
+    for (const id of ['console-help', 'console-help-more']) { await js(`document.querySelector('[data-nav-key=${id}]').focus()`); await wait(400); assert.ok(await js(`(() => { const r = document.querySelector('[data-nav-key=${id}]').getBoundingClientRect(); return r.height < innerHeight * .8; })()`), id + ' em ' + scale); await capture(`modo-console-${id}-${scale}`); }
+  }
+  await click('console-always'); await capture('modo-console-sempre-130'); await pad(1); await wait(150); await js("document.documentElement.style.setProperty('--text-scale', '1')");
 
   // ---- Acesso rápido: primeiro item, mesmo com o módulo oculto; o erro não se perde ----
   await js("window.__debug.settings({ quickLayout: { order: ['summary','system','actions','pads','battery','network','storage','console','display','power','audio','wireless','cloud'], hidden: ['console'] } })");
@@ -111,7 +127,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   gate.over = { always: true, paused: true, armed: false, notes: ['Aviso da pausa.'] };
   await page(); assert.equal(await on('console-always'), 'false'); assert.match(await text('[data-nav-key=console-always]'), /Em pausa[\s\S]*Ligue de novo para retomar/); assert.match(await text('.console-mode'), /Aviso da pausa/);
   await capture('modo-console-em-pausa');
-  gate.over = null; await click('console-always'); await wait(150);
+  gate.over = null; await click('console-always'); await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
   assert.deepEqual(gate.calls.at(-1), { kind: 'always', on: true }); assert.equal(await on('console-always'), 'true');
   await click('console-cancel'); await wait(150);
 

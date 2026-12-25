@@ -17,6 +17,12 @@
 .console-tag{display:inline-block;margin-left:.8rem;padding:.15rem .7rem;border-radius:2rem;background:#5ce4ff22;color:var(--accent);font-size:.95rem;font-style:normal;font-weight:650}
 .setup .settings-pane .console-read{padding:1.3rem;border-radius:1rem;border:1px solid #ffffff14;background:#ffffff08;font-weight:400}
 .setup .console-read .second-steps{margin:0 0 .4rem;font-size:1.15rem}
+.setup .console-read .play-note{margin-top:.8rem}
+.setup .console-read .setting-note strong{color:var(--text)}
+.console-line{display:block;margin:.2rem 0 .8rem;padding:.7rem 1rem;border-radius:.6rem;background:#0004;color:var(--text);font:600 1.15rem/1.5 Consolas,monospace;overflow-wrap:anywhere}
+html[data-theme=light] .console-line{background:#1d1b290f}
+/* Logo acima dos botões: continua à vista com o texto grande. */
+.setup.console-mode .console-rescue{margin-top:1.2rem;font-size:1.2rem;color:var(--text)}
 .console-samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.8rem}
 .console-sample{padding:1rem 1.2rem;border-radius:.85rem;background:#ffffff0c}
 .console-sample h4{margin:0 0 .4rem;font-size:1.15rem}

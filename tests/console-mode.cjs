@@ -140,8 +140,89 @@ test('desligar, reiniciar e sair da conta avisam o guardião antes', async () =>
     pcs.bar = false; pcs.power = false; await assert.rejects(make({ session: true }).change({ kind: 'signout' }), /sair da conta/); assert.equal(pcs.user, null); assert.ok(!w.has(LEAVING));
     // Pelo próprio Windows: só o que é imediato.
     pcs.power = true; await make().change({ kind: 'always', on: true }); enter(w, pcs);
-    make({ session: true }).sessionEnd(); assert.ok(w.has(LEAVING) && isOurs(pcs.user) && !w.has(ENTRIES)); assert.deepEqual(pcs.log, ['arma']);
+    m = make({ session: true }); await m.ready(yes); pcs.user = null; pcs.log.length = 0;
+    m.sessionEnd(); assert.ok(w.has(LEAVING) && isOurs(pcs.user) && !w.has(ENTRIES)); assert.deepEqual(pcs.log, ['arma']);
     fs.rmSync(w.at(LEAVING)); make().sessionEnd(); assert.ok(!w.has(LEAVING), 'na área de trabalho não há guardião');
+  } finally { end(); }
+});
+
+test('reiniciar pelo Windows só conta como boa e rearma se a interface respondeu; sessão curta não vira entrada ruim', async () => {
+  const w = world(), { pcs, make, end } = pc(w), count = () => w.has(ENTRIES) ? w.read(ENTRIES).split('x').length - 1 : 0;
+  try {
+    // Sem imagem, com o launcher vivo: a pessoa sempre reinicia pelo Ctrl+Alt+Del.
+    for (const how of ['não respondeu', 'nunca apareceu']) {
+      await make().change({ kind: 'always', on: true });
+      for (let i = 1; i <= 2; i++) {
+        enter(w, pcs); const m = make({ session: true }); if (how === 'não respondeu') await m.ready(async () => false);
+        m.sessionEnd(); assert.equal(pcs.user, null, how); assert.equal(count(), i); assert.ok(w.has(LEAVING));
+        if (i === 1) { pcs.bar = true; const s = await make().state(); assert.ok(s.paused); }
+      }
+      pcs.bar = true; const n = make(); await n.ready(yes); assert.equal((await n.state()).always, false, 'não se repete'); assert.equal(pcs.user, null);
+    }
+    // Reiniciou antes da conferência dos cinco segundos: nem boa nem ruim, e a próxima entrada é a normal.
+    await make().change({ kind: 'always', on: true });
+    const quick = async () => { enter(w, pcs); const m = make({ session: true }); pcs.pause = ms => ms === 5000 ? new Promise(() => {}) : undefined; void m.ready(yes); m.sessionEnd(); pcs.pause = undefined; };
+    for (let i = 0; i < 3; i++) { await quick(); assert.equal(count(), 0); assert.equal(pcs.user, null); }
+    pcs.bar = true; const d = make(); await d.ready(yes); let s = await d.state(); assert.deepEqual([s.always, s.paused, s.armed], [true, false, true], 'volta a valer sozinho');
+    // Uma falha anterior continua anotada.
+    enter(w, pcs); make({ session: true }).sessionEnd(); await quick(); assert.equal(count(), 1); s = await make().state(); assert.ok(s.paused);
+  } finally { end(); }
+});
+
+test('fechar: a interface que caiu antes da conferência não conta como entrada boa; quem escolhe sair não vira entrada ruim', async () => {
+  const w = world(), { pcs, make, end } = pc(w), count = () => w.has(ENTRIES) ? w.read(ENTRIES).split('x').length - 1 : 0;
+  try {
+    // Caiu e o launcher fechou sozinho, com a área de trabalho fechada ou já aberta por fora.
+    for (const bar of [false, true]) {
+      await make().change({ kind: 'always', on: true });
+      for (let i = 1; i <= 2; i++) {
+        enter(w, pcs); const m = make({ session: true }); if (i === 2) await m.ready(async () => false); pcs.bar = bar;
+        await m.leave(); assert.ok(pcs.bar && w.has(BAR), 'a área de trabalho volta'); assert.equal(count(), i); assert.equal(pcs.user, null);
+        if (i === 1) assert.ok((await make().state()).paused);
+      }
+      const n = make(); await n.ready(yes); assert.equal((await n.state()).always, false); assert.equal(pcs.user, null);
+    }
+    enter(w, pcs); await make({ session: true, safe: true }).leave(); assert.ok(count() > 0, 'no modo seguro também');
+    // Por vontade própria, ainda antes da conferência.
+    const early = () => { enter(w, pcs); const m = make({ session: true }); pcs.pause = ms => ms === 5000 ? new Promise(() => {}) : undefined; void m.ready(yes); pcs.pause = undefined; return m; };
+    await make().change({ kind: 'always', on: true });
+    await early().leave(); assert.equal(count(), 0); assert.equal((await make().state()).paused, false);
+    await early().change({ kind: 'desktop' }); assert.equal(count(), 0); assert.ok(isOurs(pcs.user), 'usou a interface: vale como boa');
+    await early().power(async () => true); assert.equal(count(), 0); assert.ok(isOurs(pcs.user));
+    // Uma falha anterior continua anotada, mesmo se o Windows avisar o fim logo depois.
+    enter(w, pcs); const m = early(); await m.leave(); m.sessionEnd(); assert.equal(count(), 1); assert.equal(pcs.user, null);
+  } finally { end(); }
+});
+
+test('interface que cai de vez conta como entrada ruim, mesmo depois de ter respondido', async () => {
+  const w = world(), { pcs, make, end } = pc(w), count = () => w.has(ENTRIES) ? w.read(ENTRIES).split('x').length - 1 : 0;
+  try {
+    for (const bar of [false, true]) {
+      await make().change({ kind: 'always', on: true });
+      for (let i = 1; i <= 2; i++) {
+        enter(w, pcs); const m = make({ session: true }); await m.ready(yes); assert.equal(isOurs(pcs.user), i === 1, 'com falha anotada, não rearma');
+        m.failed(); assert.equal(pcs.user, null, 'desfaz o rearme'); pcs.bar = bar; await m.leave(); assert.ok(pcs.bar); assert.equal(count(), i); assert.equal(pcs.user, null);
+      }
+      const n = make(); await n.ready(yes); assert.equal((await n.state()).always, false);
+    }
+    // Nos primeiros cinco segundos, com a conferência ainda em curso.
+    await make().change({ kind: 'always', on: true }); enter(w, pcs); let go; const e = make({ session: true });
+    pcs.pause = ms => ms === 5000 ? new Promise(r => { go = r; }) : undefined; const late = e.ready(yes); pcs.pause = undefined;
+    e.failed(); go(); await late; await e.leave(); assert.equal(count(), 1); assert.equal(pcs.user, null);
+    // Ligou o "sempre" nesta mesma sessão, o que limpa a contagem, e depois caiu.
+    enter(w, pcs); const f = make({ session: true }); await f.change({ kind: 'always', on: true }); f.failed(); await f.leave(); assert.equal(count(), 1); assert.equal(pcs.user, null);
+    // O Windows derruba a interface ao desligar: continua boa. Na área de trabalho, nada muda.
+    await make().change({ kind: 'always', on: true }); enter(w, pcs); const g = make({ session: true }); await g.ready(yes); await g.power(async () => true); g.failed(); assert.equal(count(), 0); assert.ok(isOurs(pcs.user));
+    make().failed(); assert.equal(count(), 0); assert.ok(isOurs(pcs.user));
+  } finally { end(); }
+});
+test('sem teclado: com o "sempre", desligar no botão duas vezes devolve a entrada normal', async () => {
+  const w = world(), { pcs, make, end } = pc(w);
+  try {
+    // Tela vazia com a interface respondendo por dentro, e o PC desligado no botão: nada mais roda.
+    await make().change({ kind: 'always', on: true });
+    enter(w, pcs); await make({ session: true }).ready(yes); assert.ok(isOurs(pcs.user), 'a primeira ainda volta ao modo');
+    enter(w, pcs); await make({ session: true }).ready(yes); assert.equal(pcs.user, null, 'depois da segunda, entrada normal');
   } finally { end(); }
 });
 

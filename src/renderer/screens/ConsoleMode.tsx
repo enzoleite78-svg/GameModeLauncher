@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ConsoleModeChange, ConsoleModeState, ConsoleSample } from '../../shared/consoleMode';
 import { Modal, nav } from '../components/Modal';
+import { useDriveJobs } from '../lib/driveRoms';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
@@ -17,14 +18,21 @@ const asks = {
     note: 'Depois, entre de novo no Windows: ele abre direto no launcher. Se algum programa segurar a saída, o Modo Console continua preparado e você pode cancelar nesta página.' },
   desktop: { title: 'Voltar à área de trabalho?', ok: 'Voltar', wait: 'Abrindo a área de trabalho…', more: 'Pode levar até 30 segundos.',
     text: 'A barra de tarefas volta e o Windows abre os programas de início. O launcher fica minimizado.', note: '' },
+  always: { title: 'Sempre iniciar no Modo Console?', ok: 'Ligar', wait: 'Salvando…', more: 'Leva alguns segundos.',
+    text: 'O PC vai entrar direto no launcher toda vez, até você desligar aqui.', note: '' },
 };
 type Ask = keyof typeof asks;
+/** Lido antes de ativar: depois, com a tela vazia, já não dá para ler aqui. */
+const RESCUE = 'Se a tela ficar vazia: Ctrl + Shift + Esc, escolha GameModeLauncher e Finalizar tarefa. A área de trabalho volta. Tenha um teclado por perto.';
+const CLEAN = String.raw`reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f`;
 
 function Confirm({ kind, run, close }: { kind: Ask; run: () => Promise<void>; close: () => void }) {
   const [phase, setPhase] = useState<'ask' | 'wait' | 'error'>('ask');
   const [error, setError] = useState('');
   const busy = useRef(false);
   const ask = asks[kind];
+  const leaves = kind === 'restart' || kind === 'signout';
+  const copying = useDriveJobs().some(j => !['paused', 'question', 'error', 'done'].includes(j.phase));
   async function accept() {
     if (busy.current) return;
     busy.current = true;
@@ -37,7 +45,8 @@ function Confirm({ kind, run, close }: { kind: Ask; run: () => Promise<void>; cl
     <h2 id="folder-title">{phase === 'error' ? 'Não deu certo' : ask.title}</h2>
     {phase === 'wait' ? <div className="console-wait" data-nav data-nav-key="console-wait" tabIndex={-1} role="status">
       <div className="spinner" aria-hidden="true" /><div><strong>{ask.wait}</strong><p>{ask.more}</p></div></div> : <>
-      {phase === 'error' ? <p role="alert">{error}</p> : <><p>{ask.text}</p>{ask.note && <p>{ask.note}</p>}</>}
+      {phase === 'error' ? <p role="alert">{error}</p> : <><p>{ask.text}</p>{leaves && copying && <p>O download de jogos em andamento continua depois, no Modo Console.</p>}{ask.note && <p>{ask.note}</p>}
+        {kind !== 'desktop' && <p className="play-note console-rescue">{RESCUE}</p>}</>}
       <footer>
         <button {...nav('console-no')} onClick={close}>{phase === 'error' ? 'Fechar' : 'Cancelar'}</button>
         <button {...nav('console-yes')} className="folder-primary" onClick={() => void accept()}>{phase === 'error' ? 'Tentar de novo' : ask.ok}</button>
@@ -112,9 +121,9 @@ export function ConsoleModePage({ back }: { back: () => void }) {
   async function confirmed(kind: Ask) {
     busy.current = true;
     try {
-      await change({ kind });
-      if (kind !== 'desktop') setLeaving(kind);
-      next.current = kind === 'desktop' ? 'console-restart' : 'console-cancel';
+      await change(kind === 'always' ? { kind, on: true } : { kind });
+      if (kind === 'restart' || kind === 'signout') setLeaving(kind);
+      next.current = kind === 'always' ? 'console-always' : kind === 'desktop' ? 'console-restart' : 'console-cancel';
       setAsk(undefined);
     } finally { busy.current = false; }
   }
@@ -172,8 +181,29 @@ export function ConsoleModePage({ back }: { back: () => void }) {
           </>}
         </section>
 
+        {(state.supported || state.armed || state.desktopless) && <>
+          <section className="set-group console-read" aria-label="Se algo der errado" data-nav data-nav-key="console-help" tabIndex={-1}>
+            <h3>Se algo der errado</h3>
+            <p className="setting-note">Tela vazia? Com um teclado:</p>
+            <ol className="second-steps">
+              <li>Aperte <strong>Ctrl + Shift + Esc</strong>.</li>
+              <li>Escolha <strong>GameModeLauncher</strong> e <strong>Finalizar tarefa</strong>. A área de trabalho volta em segundos.</li>
+            </ol>
+            <p className="setting-note">Se você só esperar, ela pode levar até 2 minutos.</p>
+            <p className="play-note"><strong>Não feche a janela preta “Modo Console”:</strong> é ela que traz a área de trabalho de volta.</p>
+          </section>
+          <section className="set-group console-read" aria-label="Se a área de trabalho não voltar" data-nav data-nav-key="console-help-more" tabIndex={-1}>
+            <h3>Se a área de trabalho não voltar</h3>
+            <p className="setting-note">Na mesma janela do Ctrl + Shift + Esc, escolha <strong>Executar nova tarefa</strong>, digite <strong>explorer</strong> e aperte Enter.</p>
+            <p className="setting-note">Abriu só uma pasta? Use <strong>Executar nova tarefa</strong> de novo com esta linha:</p>
+            <code className="console-line">{CLEAN}</code>
+            <p className="setting-note">Uma janela pisca e fecha: é normal. Depois, reinicie o PC por <strong>Ctrl + Alt + Del</strong>, no botão de energia. Vale tirar uma foto desta parte.</p>
+            <p className="setting-note"><strong>Sem teclado:</strong> segure o botão de ligar até o PC desligar. Se você usou o modo uma vez só, a próxima entrada é a normal. Com o “Sempre iniciar assim” ligado, pode ser preciso desligar assim duas vezes.</p>
+          </section>
+        </>}
+
         {(state.supported || state.always) && <section className="set-group" aria-label="Sempre">
-            <button {...nav('console-always')} className="setup-line" role="switch" aria-checked={always} onClick={() => void direct('always', { kind: 'always', on: !always })}>
+            <button {...nav('console-always')} className="setup-line" role="switch" aria-checked={always} onClick={() => { if (always) void direct('always', { kind: 'always', on: false }); else open('always'); }}>
               <div className="row-text">Sempre iniciar assim<small>{saving === 'always' ? 'Salvando…' : state.paused && !always ? 'Em pausa: a última entrada não terminou bem. Ligue de novo para retomar.' : always ? 'O PC entra direto no launcher toda vez, até você desligar aqui.' : 'Antes de ligar, teste uma vez com “Reiniciar no Modo Console”.'}</small></div> <i /></button>
             {trouble('always')}
           </section>}
@@ -192,17 +222,6 @@ export function ConsoleModePage({ back }: { back: () => void }) {
 
           <Samples samples={state.samples} />
         </>}
-
-        {(state.supported || state.armed || state.desktopless) && <section className="set-group console-read" aria-label="Se algo der errado" data-nav data-nav-key="console-help" tabIndex={-1}>
-          <h3>Se algo der errado</h3>
-          <p className="setting-note">Tela vazia ou sem barra de tarefas? Com um teclado:</p>
-          <ol className="second-steps">
-            <li>Aperte <strong>Ctrl + Shift + Esc</strong>.</li>
-            <li>Escolha <strong>GameModeLauncher</strong> e aperte <strong>Finalizar tarefa</strong>.</li>
-            <li>Espere alguns segundos: a área de trabalho volta sozinha.</li>
-          </ol>
-          <p className="setting-note">Se ela não voltar, na mesma janela escolha <strong>Executar nova tarefa</strong>, digite <strong>explorer</strong> e aperte Enter. Se o launcher travar ou não abrir, a área de trabalho também volta sozinha em cerca de dois minutos.</p>
-        </section>}
       </>}
     </div>
     {ask && <Confirm kind={ask} run={() => confirmed(ask)} close={() => setAsk(undefined)} />}
