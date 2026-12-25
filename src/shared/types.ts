@@ -273,6 +273,8 @@ export interface LauncherApi {
   driveRomsConsole(kind: 'game' | 'folder', id: string, system: string | null): Promise<void>;
   driveRomsOptions(options: import('./driveRoms').DriveOptions): Promise<void>;
   driveRomsDisks(rom: string): Promise<import('./driveRoms').DriveDisk[]>;
+  /** Tamanho do download e espaço necessário. Num .zip, lê o índice dele no Drive. */
+  driveRomsNeed(rom: string): Promise<import('./driveRoms').DriveNeed>;
   driveRomsInstall(rom: string, disk: string): Promise<void>;
   driveRomsJob(job: string, action: import('./driveRoms').DriveAction): Promise<void>;
   /** O que sairia do disco, para confirmar na tela. */

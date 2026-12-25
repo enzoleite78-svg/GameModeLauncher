@@ -459,7 +459,7 @@ function Summary({ game, state, toast, close, details, art }: {
       <dl>
         <dt>Tempo jogado</dt><dd>{totalMs ? (totalMs >= 36e5 ? `${(totalMs / 36e5).toFixed(1).replace('.', ',')} h` : `${Math.round(totalMs / 6e4)} min`) : 'Nada ainda'}</dd>
         <dt>Última sessão</dt><dd>{last ? new Date(last.end).toLocaleDateString('pt-BR') : '—'}</dd>
-        {!/\.(?:rpx|tmd)$/i.test(game.path) && <><dt>Tamanho</dt><dd>{formatSize(game.size)}{game.files.length > 1 ? ` · ${game.files.length} arquivos` : ''}</dd></>}
+        {!/(?:\.(?:rpx|tmd|xex)|\\eboot\.bin)$/i.test(game.path) && <><dt>Tamanho</dt><dd>{formatSize(game.size)}{game.files.length > 1 ? ` · ${game.files.length} arquivos` : ''}</dd></>}
         {!port && <><dt>Abre com</dt><dd>{chosen?.name ?? 'Nenhum emulador configurado'}</dd></>}
         <dt>Arquivo</dt><dd className="sheet-path">{game.path}</dd>
       </dl>

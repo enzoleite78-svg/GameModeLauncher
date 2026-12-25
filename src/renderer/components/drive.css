@@ -24,6 +24,26 @@
 .drive-cover { position: relative; display: block; aspect-ratio: .72; border-radius: .7rem; overflow: hidden; background: linear-gradient(150deg, hsl(var(--hue) 55% 42%), hsl(var(--hue) 50% 15%)); }
 .drive-cover img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .drive-cover b { display: block; padding: .8rem; color: #fff; font-size: 1.05rem; line-height: 1.2; overflow-wrap: anywhere; }
+html[data-theme=light] .drive-cover b { color: #fff; }
+
+/* Etapas da instalação */
+.drive-stages { display: flex; gap: .5rem; margin: .3rem 0; padding: 0; list-style: none; font-size: 1.02rem; line-height: 1.2; }
+.drive-stages li { position: relative; flex: 1 1 0; min-width: 0; display: grid; justify-items: start; align-content: start; gap: .4rem; color: var(--muted); }
+.drive-stages li:last-child { flex-grow: .8; }
+.drive-stages li:not(:last-child)::after { content: ''; position: absolute; left: 2.4rem; right: 0; top: .9rem; height: .16rem; border-radius: 1rem; background: #ffffff2b; }
+.drive-stages li.is-past::after { background: var(--accent); }
+.drive-stages i { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #ffffff1c; font-size: 1rem; font-style: normal; font-weight: 700; }
+.drive-stages svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.drive-stages .is-past i { background: #5ce4ff22; }
+.drive-stages [aria-current] { color: var(--text); font-weight: 700; }
+.drive-stages [aria-current] i { background: var(--accent); color: #06222c; animation: drive-step .28s var(--ease); }
+.drive-stages.is-still [aria-current] i { background: #ffffff3d; color: var(--text); }
+.drive-stages.is-stuck [aria-current] i { background: #ffb347; color: #2c1a00; }
+.is-big .drive-stages { font-size: 1.12rem; }
+.drive-bar.is-busy i { animation: drive-busy 1.1s ease-in-out infinite alternate; }
+@keyframes drive-step { from { transform: scale(.6); opacity: .3; } }
+@keyframes drive-busy { from { opacity: .3; } to { opacity: .85; } }
+html[data-motion=reduced] :is(.drive-stages i, .drive-bar.is-busy i) { animation: none; }
 
 /* Diálogos: ficha, discos, consoles e pastas */
 .folder-dialog.drive-dialog { width: min(62rem, 94vw); }
@@ -42,8 +62,10 @@ html[data-theme=light] .folder-dialog .drive-sub { color: hsl(var(--hue) 60% 36%
 .drive-game dl { display: grid; grid-template-columns: 7rem 1fr; gap: .5rem 1rem; margin: 0 0 1rem; font-size: 1.15rem; }
 .drive-game dt { color: #8f9bb0; }
 .drive-game dd { margin: 0; overflow-wrap: anywhere; }
+.drive-game dd small { display: block; margin-top: .15rem; color: var(--muted); font-size: 1rem; }
 .drive-dialog .drive-note { margin: .7rem 0 0; padding: .8rem 1rem; border-radius: .8rem; background: #ffffff0f; font-size: 1.1rem; line-height: 1.4; }
 .drive-dialog .drive-note p { margin: 0 0 .5rem; }
+.drive-dialog .drive-stages + .drive-bar { margin: .7rem 0; }
 .drive-dialog .drive-dim { color: var(--muted); font-size: 1.1rem; }
 .drive-dim b { color: var(--text); }
 .folder-dialog .drive-danger { background: #8a2f2f; color: #fff; }
@@ -101,6 +123,7 @@ html[data-theme=light] .drive-top { background: #fff; }
 .drive-does { display: grid; gap: .6rem; min-width: 13rem; }
 .drive-does button { min-height: 3.1rem; padding: .5rem 1.2rem; border-radius: .8rem; background: #ffffff14; font-size: 1.1rem; font-weight: 600; }
 .drive-does [aria-disabled=true] { opacity: .6; }
+.drive-does [aria-disabled=true]:focus { opacity: 1; color: var(--muted); }
 .retro-game-page .cloud-problem, .drive-setup .cloud-problem, .setup .settings-pane .drive-setup p.cloud-problem { color: #ffd394; }
 .drive-asks { display: grid; gap: .7rem; }
 .drive-asks button { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.1rem 1.5rem; text-align: left; }

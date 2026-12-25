@@ -107,6 +107,7 @@ const api: LauncherApi = {
   driveRomsConsole: (kind, id, system) => ipcRenderer.invoke('driveRoms:console', kind, id, system),
   driveRomsOptions: options => ipcRenderer.invoke('driveRoms:options', options),
   driveRomsDisks: rom => ipcRenderer.invoke('driveRoms:disks', rom),
+  driveRomsNeed: rom => ipcRenderer.invoke('driveRoms:need', rom),
   driveRomsInstall: (rom, disk) => ipcRenderer.invoke('driveRoms:install', rom, disk),
   driveRomsJob: (job, action) => ipcRenderer.invoke('driveRoms:job', job, action),
   driveRomsReview: rom => ipcRenderer.invoke('driveRoms:review', rom),

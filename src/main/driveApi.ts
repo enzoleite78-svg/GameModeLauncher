@@ -149,10 +149,12 @@ export class DriveReader {
       { 'accept-encoding': 'identity', ...((from || to !== undefined) && { range: `bytes=${from}-${to ?? ''}` }) }, 1, 30_000);
   }
   /** Os primeiros bytes de um arquivo pequeno (.cue, .m3u, app.xml…). */
-  async head(id: string, limit: number, signal?: AbortSignal): Promise<Buffer> {
+  head(id: string, limit: number, signal?: AbortSignal) { return this.bytes(id, 0, limit, signal); }
+  /** Um pedaço de um arquivo. Vazio quando o Drive não respeita o ponto pedido. */
+  async bytes(id: string, from: number, limit: number, signal?: AbortSignal): Promise<Buffer> {
     for (let attempt = 0; ; attempt++) try {
-      const res = await this.open(id, 0, signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000), limit - 1), parts: Uint8Array[] = [];
-      if (!res.ok) return Buffer.alloc(0);
+      const res = await this.open(id, from, signal ? AbortSignal.any([signal, AbortSignal.timeout(60_000)]) : AbortSignal.timeout(60_000), from + limit - 1), parts: Uint8Array[] = [];
+      if (!res.ok || from && res.status !== 206) { await res.body?.cancel(); return Buffer.alloc(0); }
       let size = 0;
       for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) { parts.push(part); size += part.byteLength; if (size >= limit) break; }
       return Buffer.concat(parts).subarray(0, limit);

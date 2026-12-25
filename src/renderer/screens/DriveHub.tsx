@@ -1,13 +1,13 @@
 // Google Drive no Retrô: downloads, "Qual é o console?", jogos com aviso e a ligação com a conta. Cobre a estante, que continua montada.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { DriveAction, DriveJob, DriveLeft, DriveRom } from '../../shared/driveRoms';
+import { PACK_CODES, type DriveAction, type DriveJob, type DriveLeft, type DriveRom } from '../../shared/driveRoms';
 import { systemById } from '../../shared/retro';
 import { size } from '../components/CloudSaves';
-import { Bar, ConsolePicker, DriveCover } from '../components/DriveGame';
+import { ConsolePicker, DriveCover, DriveStages } from '../components/DriveGame';
 import { DriveSetup } from '../components/DriveSetup';
 import { Modal, nav } from '../components/Modal';
 import { Hints } from '../components/ui';
-import { count, driveJobs, duration, onDriveJobs, percent, SHORT, useDrive, useDriveAct, useDriveJobs, useFocusKeeper, useTick, watchingDownloads } from '../lib/driveRoms';
+import { count, doing, driveJobs, duration, isPacked, onDriveJobs, percent, SHORT, stepOf, useDrive, useDriveAct, useDriveJobs, useFocusKeeper, useTick, watchingDownloads } from '../lib/driveRoms';
 import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { sfx } from '../lib/sound';
@@ -49,7 +49,7 @@ export function DriveHub({ toast, close, play }: { toast: Toast; close: () => vo
 }
 
 // ---- downloads ----
-const LIVE = ['checking', 'downloading', 'waiting', 'playing', 'finishing'], STUCK = ['error', 'question'];
+const LIVE = ['checking', 'downloading', 'waiting', 'playing', 'extracting', 'finishing'], STUCK = ['error', 'question'];
 function Downloads({ toast, play, setup }: { toast: Toast; play: (game: string) => void; setup: () => void }) {
   const jobs = useDriveJobs(), { view } = useDrive(), [drop, setDrop] = useState<DriveJob>();
   const { busy, act } = useDriveAct(toast);
@@ -65,30 +65,32 @@ function Downloads({ toast, play, setup }: { toast: Toast; play: (game: string) 
       <p>{view?.account.state !== 'connected' ? 'Ligue o seu Google Drive para ver os jogos que estão nele.' : news ? `${count(news, 'jogo espera', 'jogos esperam')} por você na estante, com a marca “Para instalar”.` : 'Escolha as pastas dos seus jogos para eles aparecerem na estante.'}</p>
       {!(view?.account.state === 'connected' && news) && <button {...nav('drive-go-setup')} className="btn-ghost" onClick={setup}>Conta e pastas</button>}</div>}
     {parts.map(([name, list]) => !!list.length && <section key={name} className="drive-part" aria-label={name}><h2>{name}</h2>
-      {list.map(j => <Job key={j.id} job={j} big={LIVE.includes(j.phase)} play={play} drop={() => setDrop(j)} toast={toast} />)}</section>)}
+      {list.map(j => <Job key={j.id} job={j} packed={isPacked(j)} big={LIVE.includes(j.phase)} play={play} drop={() => setDrop(j)} toast={toast} />)}</section>)}
     {dropping && <Modal initial="dj-keep" close={() => setDrop(undefined)}>
       <h2 id="folder-title">{dropping.placed ? 'Tirar' : 'Cancelar'} “{dropping.title}”{dropping.placed && ' da lista'}?</h2>
-      <p>{dropping.placed ? 'O jogo já foi baixado e continua no disco. Ele só sai desta lista.' : (dropping.received ? `Os ${size(dropping.received)} já baixados são apagados.` : 'Ele sai da fila.') + ' O jogo continua no seu Drive.'}</p>
+      <p>{dropping.placed ? 'O jogo já foi baixado e continua no disco. Ele só sai desta lista.' : (!dropping.received ? 'Ele sai da fila.' : stepOf(dropping, false) === 'get' && dropping.phase !== 'extracting' ? `Os ${size(dropping.received)} já baixados são apagados.` : 'O que já foi baixado é apagado deste PC.') + ' O jogo continua no seu Drive.'}</p>
       <footer><button {...nav('dj-keep')} onClick={() => setDrop(undefined)}>Continuar com ele</button>
         <button {...nav('dj-drop')} className="drive-danger" aria-busy={!!busy} onClick={() => void act('cancel', () => window.api.driveRomsJob(dropping.id, 'cancel')).then(() => setDrop(undefined))}>{dropping.placed ? busy ? 'Tirando…' : 'Tirar da lista' : busy ? 'Cancelando…' : 'Cancelar o download'}</button></footer></Modal>}
   </div>;
 }
 
 /** O botão certo para cada situação. Os textos dos motivos vêm prontos do main. */
-function mainOf(j: DriveJob): [string, DriveAction | 'enter' | 'play' | 'during' | null] {
+function mainOf(j: DriveJob, got: boolean): [string, DriveAction | 'enter' | 'play' | 'during' | null] {
   switch (j.phase) {
     case 'done': return ['Jogar', 'play'];
-    case 'finishing': return ['Instalando…', null];
+    case 'finishing': return ['Aguarde', null];
     case 'paused': return ['Continuar', 'resume'];
     case 'waiting': return ['Tentar agora', 'resume'];
-    case 'playing': return ['Baixar durante o jogo', 'during'];
+    case 'playing': return [got ? 'Continuar durante o jogo' : 'Baixar durante o jogo', 'during'];
     case 'question': return ['Ficar com os dois', 'both'];
     case 'error': return j.code === 'login' || j.code === 'scope' ? ['Entrar no Google', 'enter'] : ['changed', 'corrupt'].includes(j.code ?? '') ? ['Baixar de novo', 'resume'] : ['Tentar de novo', 'resume'];
     default: return ['Pausar', 'pause'];
   }
 }
-function Job({ job: j, big, play, drop, toast }: { job: DriveJob; big: boolean; play: (game: string) => void; drop: () => void; toast: Toast }) {
-  const { busy, act } = useDriveAct(toast), [label, action] = mainOf(j), done = j.phase === 'done';
+function Job({ job: j, packed, big, play, drop, toast }: { job: DriveJob; packed: boolean; big: boolean; play: (game: string) => void; drop: () => void; toast: Toast }) {
+  const { busy, act } = useDriveAct(toast), step = stepOf(j, packed), [label, action] = mainOf(j, step !== 'get'), done = j.phase === 'done', ending = j.phase === 'finishing';
+  // Só o que a pessoa pode resolver aqui. Trocar de disco (FAT32) ou entrar na conta já vem no texto do motivo.
+  const tip = j.phase !== 'error' ? '' : (j.code === 'disk-full' ? ' Libere espaço e tente de novo.' : '') + (packed && step === 'unpack' && !['fat', 'login', 'scope'].includes(j.code ?? '') ? PACK_CODES.includes(j.code!) ? ' Só baixa outra vez se o arquivo do Drive mudar.' : ' O que já baixou está guardado: não baixa outra vez.' : '');
   useTick(j.phase === 'waiting');
   const wait = j.phase === 'waiting' && j.retryAt ? Math.max(0, Math.ceil((j.retryAt - Date.now()) / 1000)) : 0;
   const main = () => {
@@ -102,17 +104,18 @@ function Job({ job: j, big, play, drop, toast }: { job: DriveJob; big: boolean; 
     <div className="drive-what">
       <h3>{j.title}</h3>
       <p>{systemById(j.system)?.name} · Disco {j.disk}</p>
-      {j.message && <p className={STUCK.includes(j.phase) ? 'cloud-problem' : ''} role="status">{j.message}{wait ? ` Nova tentativa em ${wait} s.` : ''}</p>}
+      {j.message && <p className={STUCK.includes(j.phase) ? 'cloud-problem' : ''} role="status">{j.message}{tip}{wait ? ` Nova tentativa em ${wait} s.` : ''}</p>}
       {j.phase === 'playing' && <p role="status">Esperando você fechar o jogo para continuar.</p>}
-      {!done && (big || j.received > 0) && <Bar value={j.total ? j.received / j.total : 0} label="Baixado" />}
-      <p className="drive-numbers">{done ? <span>Instalado · {size(j.total)}</span> : <>
-        <b>{j.phase === 'downloading' ? percent(j) + '%' : SHORT[j.phase]}</b>
-        <span>{j.received ? amount : size(j.total)}</span>
-        {j.phase === 'downloading' && <span className="drive-pace">{j.speed ? `${size(j.speed)}/s` : 'Medindo…'}{j.eta !== null && ` · ${j.eta < 60 ? 'falta ' : 'faltam '}${duration(j.eta)}`}</span>}</>}</p>
+      {!done && (big || j.received > 0) && <DriveStages job={j} packed={packed} />}
+      {!(STUCK.includes(j.phase) && step !== 'get') && <p className="drive-numbers">{done ? <span>{SHORT.done} · {size(j.total)}</span> : <>
+        <b>{j.phase === 'downloading' || j.phase === 'extracting' ? percent(j) + '%' : big && step === 'check' ? 'Quase pronto' : doing(j)}</b>
+        {(step === 'get' || j.phase === 'extracting') && <span>{j.received ? amount : size(j.total)}</span>}
+        {j.phase === 'paused' && step === 'unpack' && <span>Já baixou. Falta descompactar.</span>}
+        {j.phase === 'downloading' && <span className="drive-pace">{j.speed ? `${size(j.speed)}/s` : 'Medindo…'}{j.eta !== null && ` · ${j.eta < 60 ? 'falta ' : 'faltam '}${duration(j.eta)}`}</span>}</>}</p>}
     </div>
     <div className="drive-does">
       <button {...nav('dj-main-' + j.id)} className={done || STUCK.includes(j.phase) ? 'folder-primary' : ''} aria-busy={!!busy} aria-disabled={!action} onClick={main}>{busy ? 'Um instante…' : label}</button>
-      {j.phase !== 'finishing' && <button {...nav('dj-cancel-' + j.id)} onClick={() => done ? void act('out', () => window.api.driveRomsJob(j.id, 'cancel')) : drop()}>{done ? 'Tirar da lista' : j.phase === 'question' ? 'Não instalar' : 'Cancelar'}</button>}
+      <button {...nav('dj-cancel-' + j.id)} aria-disabled={ending} onClick={() => ending ? undefined : done ? void act('out', () => window.api.driveRomsJob(j.id, 'cancel')) : drop()}>{done ? 'Tirar da lista' : j.phase === 'question' ? 'Não instalar' : 'Cancelar'}</button>
     </div>
   </article>;
 }
@@ -163,15 +166,15 @@ export function DriveButton({ k, open }: { k: string; open: () => void }) {
   const jobs = useDriveJobs().filter(j => j.phase !== 'done'), { view } = useDrive();
   const live = jobs.find(j => LIVE.includes(j.phase)), stuck = jobs.some(j => STUCK.includes(j.phase));
   const asks = view?.roms.some(r => r.status === 'question'), late = view?.account.state === 'expired';
-  const text = live ? live.phase === 'downloading' ? `Baixando ${percent(live)}%` : SHORT[live.phase] : stuck ? 'Download parou' : jobs.length ? 'Downloads em pausa' : 'Google Drive';
+  const text = live ? doing(live) : stuck ? 'Download parou' : jobs.length ? 'Downloads em pausa' : 'Google Drive';
   return <button {...nav(k)} data-nav-group="rp-tools" className={'drive-button' + (live ? ' is-live' : '')} onClick={open}>
     {text}{live && jobs.length > 1 && <small>+{jobs.length - 1}</small>}{!live && (stuck || late || asks) && <i className="drive-dot" role="img" aria-label="Precisa de você" />}
-    {live && <span className="drive-line" aria-hidden="true"><i style={{ transform: `scaleX(${live.total ? live.received / live.total : 0})` }} /></span>}</button>;
+    {live && <span className="drive-line" aria-hidden="true"><i key={live.id + live.phase} style={{ transform: `scaleX(${live.total ? live.received / live.total : 0})` }} /></span>}</button>;
 }
 /** No Museu, que não tem a barra de botões: só informa. */
 export function DriveChip() {
   const live = useDriveJobs().find(j => LIVE.includes(j.phase));
-  return live ? <p className="drive-chip">{live.title} · {live.phase === 'downloading' ? `${percent(live)}%` : SHORT[live.phase]}</p> : null;
+  return live ? <p className="drive-chip">{live.title} · {live.phase === 'downloading' ? `${percent(live)}%` : doing(live)}</p> : null;
 }
 /** Um download que para precisa avisar em qualquer tela. O jogo pronto já é avisado pela leitura das pastas. */
 export function DriveNotices({ toast }: { toast: Toast }) {

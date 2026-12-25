@@ -45,6 +45,8 @@ export interface DriveRom {
   /** Consoles que aceitam este arquivo, os mais prováveis primeiro. */
   options: string[];
   size: number; files: number;
+  /** Compactado (.zip, .rar, .7z) que o launcher descompacta ao instalar. */
+  packed?: boolean;
   status: DriveStatus;
   note?: string;
   /** Jogo da biblioteca igual ou parecido. Com `status: 'new'` é só um possível repetido. */
@@ -55,16 +57,17 @@ export interface DriveRom {
   folders: { id: string; name: string }[];
   cover: string;
 }
-export type DrivePhase = 'queued' | 'checking' | 'downloading' | 'waiting' | 'playing' | 'finishing' | 'paused' | 'question' | 'error' | 'done';
+export type DrivePhase = 'queued' | 'checking' | 'downloading' | 'waiting' | 'playing' | 'extracting' | 'finishing' | 'paused' | 'question' | 'error' | 'done';
 export interface DriveJob {
   id: string; rom: string; title: string; system: string; disk: string;
   phase: DrivePhase;
+  /** Bytes baixados; em `extracting`, bytes já descompactados. */
   received: number; total: number;
   /** Bytes por segundo, suavizado. 0 = parado ou ainda medindo. */
   speed: number;
   /** Segundos que faltam. null = ainda não dá para dizer. */
   eta: number | null;
-  /** Texto pronto de `error`, `waiting` e `question`. */
+  /** Texto pronto de `error`, `waiting` e `question`. Em `done`, um aviso. */
   message?: string;
   code?: DriveCode;
   /** Já baixou e está na pasta do console, mas ainda não entrou na biblioteca. */
@@ -75,6 +78,8 @@ export interface DriveJob {
   game?: string;
 }
 export interface DriveDisk { token: string; label: string; free: number; total: number; suggested: boolean; warning?: string; /** Não dá para usar. */ problem?: string }
+/** Espaço que a instalação ocupa enquanto acontece. Num compactado, ele e o jogo extraído ficam juntos até o fim. */
+export interface DriveNeed { download: number; need: number; /** false = o tamanho extraído só será conhecido depois de baixar; `need` é o mínimo. */ sure: boolean }
 export interface DriveOptions { /** Continuar baixando durante o jogo. */ whilePlaying: boolean }
 /** Arquivos que ficaram de fora da lista, pelo motivo. */
 export interface DriveLeft { why: string; count: number; /** Alguns exemplos. */ names: string[] }
@@ -117,9 +122,20 @@ export const DRIVE_TEXT = {
   incomplete: 'O jogo está incompleto no Drive.',
   library: 'O jogo foi baixado, mas não entrou na biblioteca. Continue para tentar de novo.',
   exists: 'Já existe um arquivo diferente com este nome. Nada foi trocado.',
+  locked: 'Este compactado tem senha. Guarde no Drive um sem senha e tente de novo.',
+  archive: 'O compactado está com defeito e não abriu por inteiro. Teste o arquivo no seu PC e guarde de novo no Drive.',
+  volumes: 'Este compactado está dividido em partes, e o launcher não junta partes. Guarde no Drive um arquivo só.',
+  method: 'O launcher não abre este tipo de compactação. Refaça o arquivo como .zip comum.',
+  letters: 'Há nomes em outro alfabeto neste compactado, e o Windows não os extrai de .rar e .7z. Refaça o arquivo como .zip.',
+  unsafe: 'Este compactado tem atalhos ou nomes que levariam arquivos para fora da pasta do jogo. Por segurança, nada foi instalado.',
+  bomb: 'O conteúdo deste compactado é grande demais para ser um jogo. Por segurança, nada foi extraído.',
+  tool: 'Este Windows não tem a ferramenta que abre .rar e .7z. Refaça o arquivo como .zip.',
+  empty: 'Não há um jogo deste console dentro do compactado.',
   other: 'O Google Drive recusou o pedido.',
 } as const;
 export type DriveCode = keyof typeof DRIVE_TEXT;
+/** O compactado foi baixado, mas não virou um jogo. Ele fica guardado para tentar de novo sem baixar. */
+export const PACK_CODES: readonly DriveCode[] = ['locked', 'archive', 'volumes', 'method', 'letters', 'unsafe', 'bomb', 'tool', 'empty'];
 
 // ---- pastas no disco ----
 const FAMILY: Record<string, string> = { Nintendo: 'Nintendo', Sony: 'PlayStation', Microsoft: 'Xbox' };
@@ -139,6 +155,8 @@ export function safeName(name: string, max = 150): string {
   }
   return /^(con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])\s*(\.|$)/i.test(out) ? '_' + out : out;
 }
+/** Um nome que já veio num compactado e pode ficar como está: nada é trocado, porque o jogo procura por ele. O ponto na frente é aceito. */
+export const plainName = (name: string) => { const n = name.normalize('NFC').replace(/^\./, ''); return !!n && safeName(n) === n; };
 /** O que o Windows executa com dois cliques. Nunca é baixado, nem dentro da pasta de um jogo. */
 export const PROGRAM = /\.(exe|com|bat|cmd|scr|pif|msi|msp|msix|appx|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|lnk|url|cpl|jar|reg|dll|sys|inf|scf|chm)$/i;
 
@@ -182,7 +200,9 @@ export function folderConsoles(name: string): { ids: string[]; sure: boolean } |
   return { ids: [...new Set(use.flat())], sure: !(' ' + rest.trim().replace(/\s+/g, ' ') + ' ').replace(FILLER, '').trim() };
 }
 
-const accepts = (id: string, ext: string) => id !== 'ports' && !!systemById(id)?.exts.includes(ext);
+/** O emulador deste console não abre o compactado: o launcher precisa extrair. No Arcade o .zip é o próprio jogo, e nunca é aberto. */
+export const unpacks = (id: string, ext: string) => /^\.(?:zip|rar|7z)$/.test(ext) && id !== 'ports' && id !== 'arcade' && !!systemById(id) && !systemById(id)!.exts.includes(ext);
+const accepts = (id: string, ext: string) => id !== 'ports' && !!systemById(id)?.exts.includes(ext) || unpacks(id, ext);
 export const consolesFor = (ext: string) => SYSTEMS.filter(s => accepts(s.id, ext)).map(s => s.id);
 /** Extensões que existem em muita coisa que não é o único console da tabela. Só valem com o console dito pela pasta. */
 const LOOSE = new Set(['.bin', '.img', '.md', '.app', '.gz', '.pkg', '.ciso']);

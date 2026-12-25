@@ -24,6 +24,10 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 
 **Conferido** só com um Drive de mentira neste PC: 48 testes em `tests/drive-roms.cjs` (console, conjuntos, quedas e retomada, recusas do Google, discos, conflitos, desinstalação e 20 mil jogos na lista) e os de interface em `tests/drive-roms-ui.cjs`. Revisado antes do commit `f2cf89a` e de novo na revisão final, que passou a reconhecer outro pendrive na mesma letra, avisa da API desligada logo após o login e trouxe a ajuda da chave para dentro do launcher. A troca de pendrive também foi testada só com números de mentira.
 
+**Jogos em pasta e compactados.** O dono pediu para guardar no Drive a pasta do jogo em `.zip` ou `.rar` e o launcher baixar, descompactar, apagar o zip baixado e deixar pronto para abrir, em todos os emuladores que rodam em pasta. PS3 e Xbox 360 em pasta, que antes só apareciam com aviso, agora instalam, soltos ou compactados.
+- **Conferido** com arquivos de mentira: 19 testes em `tests/drive-packs.cjs` (biblioteca, zip64, Deflate64, nomes em japonês, ataques, senha, partes, quedas em cada ponto, pausa, disco cheio e Desinstalar). Fora dos testes, o revisor abriu três `.zip` feitos pelo Explorer do Windows, com SHA-256 igual ao original: dois de 2,35 GB (Deflate64, sem zip64) e um de 4,87 GB (zip64, com Deflate comum). Um arquivo com os dois juntos não foi testado.
+- **Falta provar:** `.rar` comprimido de verdade (os dos testes não têm compressão) e um jogo real abrindo no RPCS3, no Xenia e no Cemu.
+
 **Testes físicos pendentes:** todos, com conta, discos e Lixeira reais. A lista e os limites estão no [roadmap](roadmap.md#o-que-falta-24122026).
 
 ## v1.8.1

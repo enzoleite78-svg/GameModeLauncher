@@ -10,6 +10,8 @@
 //   4. `merge` junta com o que já estava no catálogo: mantém id, data de entrada, emulador próprio e "oculto";
 //      arquivo que sumiu vira `missing` (não é apagado); se reaparecer em outra pasta do mesmo console
 //      com o mesmo nome e tamanho, é relocalizado com o mesmo id. Jogos de pastas tiradas da lista saem.
+//      Os de PS3 e Xbox 360 em pasta têm todos o mesmo nome de arquivo: vale o nome da pasta ou, se ela mudou de nome,
+//      um único sumido e um único novo iguais.
 //
 // O scanner NUNCA executa, move, renomeia ou apaga arquivos. Só lê nomes, tamanhos, datas e o texto de .cue/.m3u/.gdi.
 import { createHash } from 'node:crypto';
@@ -17,7 +19,8 @@ import { watch, type FSWatcher } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { realEntry } from './realPath';
-import { readTitle, uniqueBases, type WiiTitle } from './wiiu';
+import { innerFile, ownEntry, titleFinder, type FolderTitle, type TitleFinder } from './folderGames';
+import { romStem, uniqueBases, type WiiTitle } from './wiiu';
 import type { CatalogStore } from './catalog';
 import { LIMITS, parseTitle, systemById, type RetroGame, type SystemConfig } from '../shared/retro';
 
@@ -41,6 +44,8 @@ export const IMAGES = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 /** Arquivos que nunca são jogos, mesmo com extensão aceita por algum console. */
 export const AUX = /\.(sav|srm|state\d*|st\d|sta|txt|nfo|xml|dat|ini|cfg|bak|tmp|part|crdownload)$/i;
 export const DISC_TAG = /^(disc|disk|cd)\s*([0-9]+)/i;
+/** "Jogo (USA) (Disc 1)" → "Jogo (USA)". */
+export const undisc = (name: string) => name.replace(/\s*[([](?:disc|disk|cd)\s*[0-9][^)\]]*[)\]]/gi, '').trim() || name;
 /** Tamanho máximo de um .cue, .m3u ou .gdi. */
 export const LIST_LIMIT = 256 * 1024;
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -55,11 +60,13 @@ export function gameIdFor(system: string, root: string, file: string) {
  * Lista uma pasta. Retorna jogos possíveis (extensões do console) e imagens (para capas).
  * `null` = pasta inacessível agora (disco desconectado, sem permissão).
  */
-export async function listDir(dir: string, recursive: boolean, exts: Set<string>, max = 20000, titles?: WiiTitle[]) {
+export async function listDir(dir: string, recursive: boolean, exts: Set<string>, max = 20000, titles?: TitleFinder) {
   const files: FileInfo[] = [];
   const images = new Map<string, string>(); // "<pasta>|<nome sem extensão>" minúsculo → caminho
   let count = 0, truncated = false;
-  const walk = async (d: string, depth: number): Promise<boolean> => {
+  const hidden = new Set<string>();
+  // `inGame`: dentro de uma pasta de jogo, só vale o que não é parte dele.
+  const walk = async (d: string, depth: number, inGame: boolean): Promise<boolean> => {
     let handle;
     try { handle = await fs.opendir(d); } catch { return false; }
     try {
@@ -68,13 +75,19 @@ export async function listDir(dir: string, recursive: boolean, exts: Set<string>
         if (files.length >= max) { truncated = true; break; }
         if (e.name.startsWith('.') || e.name.startsWith('$')) continue;
         const full = path.join(d, e.name);
+        if (hidden.has(full.toLowerCase())) continue;
         const type = await realEntry(d, e);
         if (type.isDirectory()) {
-          // Uma pasta de jogo do Wii U é um item só: nada dentro dela é lido como jogo.
-          const title = titles && await readTitle(full).catch(() => null);
-          if (title) { titles!.push(title); continue; }
+          if (inGame && titles!.inner!.dirs.test(e.name)) continue;
+          // Uma pasta de jogo (Wii U, PS3, Xbox 360) é um item só. Nas duas últimas pode haver outros jogos ao lado do conteúdo.
+          const title = await titles?.read(full).catch(() => null);
+          if (title) {
+            titles!.found.push(title);
+            if (titles!.inner && !title.home && recursive && depth < 12) await walk(full, depth + 1, true);
+            continue;
+          }
           // `covers/` é lida mesmo sem subpastas: é onde ficam as capas.
-          if ((recursive && depth < 12) || e.name.toLowerCase() === 'covers') await walk(full, depth + 1);
+          if ((recursive && depth < 12) || e.name.toLowerCase() === 'covers') await walk(full, depth + 1, inGame);
           continue;
         }
         if (!type.isFile()) continue; // links e outros tipos ficam de fora
@@ -84,16 +97,18 @@ export async function listDir(dir: string, recursive: boolean, exts: Set<string>
           images.set((owner + '|' + path.basename(e.name, ext)).toLowerCase(), full);
           continue;
         }
-        if (!exts.has(ext) || AUX.test(e.name)) continue;
+        if (!exts.has(ext) || AUX.test(e.name) || inGame && titles!.inner!.files.test(e.name)) continue;
         const st = await fs.stat(full).catch(() => null);
         if (st?.isFile()) files.push({ path: full, size: st.size, mtime: Math.floor(st.mtimeMs) });
       }
     } finally { await handle.close().catch(() => {}); }
     return true;
   };
-  const own = titles && await readTitle(dir).catch(() => null);
-  if (own) { titles!.push(own); return { files, images, truncated }; }
-  const ok = await walk(dir, 0);
+  const own = await titles?.read(dir).catch(() => null);
+  if (own) { titles!.found.push(own); if (!titles!.inner || own.home) return { files, images, truncated }; }
+  // Um jogo solto na pasta cadastrada não esconde os vizinhos: na dúvida, eles aparecem.
+  if (own && !titles!.single) { own.root = true; hidden.add(ownEntry(own).toLowerCase()); if (own.multi) hidden.add(own.multi.toLowerCase()); }
+  const ok = await walk(dir, 0, !!own && !!titles!.single);
   return ok ? { files, images, truncated } : null;
 }
 
@@ -180,13 +195,28 @@ export async function groupGames(root: string, files: FileInfo[], images: Map<st
   });
 }
 
-function wiiCandidate(t: WiiTitle, root: string, images: Map<string, string>, file: FileInfo): Candidate {
+function folderCandidate(system: string, t: FolderTitle, root: string, images: Map<string, string>, file: FileInfo): Candidate {
   const folder = path.basename(t.dir), named = parseTitle(folder + '.wiiu'), generic = /^[0-9a-f]{8,16}$/i.test(named.title) || /^(?:game|jogo|usa|eur|jpn|base)$/i.test(named.title);
-  const title = generic && t.name || named.title;
+  // O PARAM.SFO do PS3 traz o nome oficial. Nos outros, o da pasta costuma ser o melhor.
+  const title = (generic || system === 'ps3') && t.name || named.title;
   // Os códigos do nome da pasta ([AXYE01], [00050000101ABC00]) não dizem nada a quem joga.
-  const tags = [...new Set([...t.region ? [t.region] : [], ...named.tags.filter(x => !/^[A-Z]{4}(?:[A-Z0-9]{2})?$/.test(x) && !/^(?:[0-9A-F]{16}|unpacked|v\d+|[\d.,]+ [MG]B)$/i.test(x))])];
-  const cover = images.get((path.dirname(t.dir) + '|' + folder).toLowerCase()) ?? images.get((path.dirname(t.dir) + '|' + title).toLowerCase()) ?? null;
-  return { path: file.path, files: [file], title, tags, cover, root };
+  const tags = [...new Set([...t.region ? [t.region] : [], ...named.tags.filter(x => !/^[A-Z]{4}(?:[A-Z0-9]{2}|[- ]?\d{5})?$/.test(x) && !/^(?:[0-9A-F]{16}|unpacked|v\d+|[\d.,]+ [MG]B)$/i.test(x))])];
+  const cover = images.get((path.dirname(t.dir) + '|' + folder).toLowerCase()) ?? images.get((path.dirname(t.dir) + '|' + title).toLowerCase()) ?? images.get((path.dirname(file.path) + '|' + path.parse(file.path).name).toLowerCase()) ?? null;
+  return { path: file.path, files: [file], title: file.path === t.multi ? title + ' (multijogador)' : title, tags, cover, root };
+}
+
+/** Um jogo achado fora da biblioteca: a pasta dele, ou os arquivos. */
+export interface Inside { at: string[]; folder: boolean; /** Atualização ou DLC: vai junto, mas não conta como jogo. */ extra: boolean }
+/** Jogos de uma pasta que não é da biblioteca (um compactado recém-aberto), pelas mesmas regras da leitura normal. */
+export async function gamesInside(system: string, dir: string): Promise<Inside[]> {
+  const titles = titleFinder(system);
+  if (titles) titles.single = true;
+  const listed = await listDir(dir, true, new Set(systemById(system)!.exts), undefined, titles), all = titles?.found ?? [];
+  if (!listed) return [];
+  const bases: FolderTitle[] = system === 'wiiu' ? uniqueBases(all as WiiTitle[]) : all.filter(t => !t.extra);
+  // No PS3, um .bin fora de uma pasta de jogo não abre.
+  const files = system === 'ps3' ? listed.files.filter(f => !/\.bin$/i.test(f.path)) : listed.files;
+  return [...all.map(t => ({ at: [t.home ?? t.dir], folder: true, extra: !bases.includes(t) })), ...(await groupGames(dir, files, new Map(), new Map())).map(g => ({ at: g.files.map(f => f.path), folder: false, extra: false }))];
 }
 
 /**
@@ -208,22 +238,25 @@ export async function scanSystem(system: string, cfg: SystemConfig, previous: Re
   const exts = new Set(sys.exts);
   const truncated: string[] = [], unreachable: string[] = [];
   const found: Candidate[] = [];
-  const titles = system === 'wiiu' ? [] as WiiTitle[] : undefined, folders: { title: WiiTitle; root: string; images: Map<string, string> }[] = [];
+  const titles = titleFinder(system), folders: { title: FolderTitle; root: string; images: Map<string, string> }[] = [];
   for (const dir of cfg.dirs) {
-    const before = titles?.length ?? 0;
+    const before = titles?.found.length ?? 0;
     const listed = await listDir(dir, cfg.recursive, exts, opts.maxFiles, titles);
     if (!listed) { unreachable.push(dir); continue; }
     if (listed.truncated) truncated.push(dir);
     found.push(...await groupGames(dir, listed.files, listed.images, cache, opts.reads));
-    for (const title of titles?.slice(before) ?? []) folders.push({ title, root: dir, images: listed.images });
+    for (const title of titles?.found.slice(before) ?? []) folders.push({ title, root: dir, images: listed.images });
   }
   if (titles) {
-    for (const title of uniqueBases(titles)) {
+    const bases: FolderTitle[] = system === 'wiiu' ? uniqueBases(titles.found as WiiTitle[]) : titles.found.filter(t => !t.extra);
+    for (const title of bases) {
       const { root, images } = folders.find(f => f.title === title)!;
-      const st = await fs.stat(title.main).catch(() => null);
-      if (st) found.push(wiiCandidate(title, root, images, { path: title.main, size: st.size, mtime: Math.floor(st.mtimeMs) }));
+      for (const main of title.multi ? [title.main, title.multi] : [title.main]) {
+        const st = await fs.stat(main).catch(() => null);
+        if (st) found.push(folderCandidate(system, title, root, images, { path: main, size: st.size, mtime: Math.floor(st.mtimeMs) }));
+      }
     }
-    opts.wiiu?.(titles);
+    if (system === 'wiiu') opts.wiiu?.(titles.found as WiiTitle[]);
   }
 
   const prevById = new Map(previous.map(g => [g.id, g]));
@@ -251,15 +284,33 @@ export async function scanSystem(system: string, cfg: SystemConfig, previous: Re
   const added: string[] = [];
   // ids que apareceram nesta leitura (para a relocalização não roubar o id de um jogo presente)
   const foundIds = new Set(found.map(c => gameIdFor(system, c.root, c.path)));
+  const under = (file: string, dirs: string[]) => dirs.find(d => file.toLowerCase().startsWith((d.endsWith(path.sep) ? d : d + path.sep).toLowerCase()));
+  const present = (file: string) => fs.stat(file).then(s => s.isFile(), () => false);
+  // relocalização: jogo que sumiu, mesmo nome de arquivo e mesmo tamanho
+  const moved = new Map<string, RetroGame>(), taken = new Set<string>();
+  const fresh = [...new Map(found.map(c => [gameIdFor(system, c.root, c.path), c] as const).reverse())].reverse().filter(([id]) => !prevById.has(id));
+  const alike = (file: string, size: number, c: Candidate) => size === sizeOf(c) && path.basename(file).toLowerCase() === path.basename(c.path).toLowerCase();
+  // Todo jogo de PS3 em pasta abre um EBOOT.BIN: primeiro vale o nome da pasta.
+  const inFolder = (c: Candidate) => /^(?:eboot\.bin|default(?:_mp)?\.xex)$/i.test(path.basename(c.path));
+  const lost = previous.filter(g => !foundIds.has(g.id)), move = (id: string, g: RetroGame) => { moved.set(id, g); taken.add(g.id); };
+  for (const [id, c] of fresh) {
+    if (changing.has(c.path.toLowerCase())) continue;
+    const old = lost.find(g => !taken.has(g.id) && alike(g.path, g.size, c) && (!inFolder(c) || romStem(g.path).toLowerCase() === romStem(c.path).toLowerCase()));
+    if (old) move(id, old);
+  }
+  // Pasta com outro nome: só sem dúvida. Um disco desligado não conta como jogo que sumiu.
+  for (const [id, c] of fresh) {
+    if (moved.has(id) || !inFolder(c) || changing.has(c.path.toLowerCase())) continue;
+    const gone: RetroGame[] = [];
+    for (const g of lost) if (!taken.has(g.id) && alike(g.path, g.size, c) && !under(g.path, unreachable) && !await present(g.path)) gone.push(g);
+    if (gone.length === 1 && !fresh.some(([other, x]) => other !== id && !moved.has(other) && alike(x.path, sizeOf(x), c))) move(id, gone[0]);
+  }
   for (const c of found) {
     if (changing.has(c.path.toLowerCase())) continue; // ainda copiando: entra numa próxima leitura
     let id = gameIdFor(system, c.root, c.path);
     let old = prevById.get(id);
     if (!old) {
-      // relocalização: jogo que sumiu, mesmo nome de arquivo e mesmo tamanho
-      const name = path.basename(c.path).toLowerCase();
-      old = previous.find(g => !used.has(g.id) && !foundIds.has(g.id) &&
-        path.basename(g.path).toLowerCase() === name && g.size === sizeOf(c));
+      old = moved.get(id);
       if (old) id = old.id;
     }
     if (used.has(id)) continue; // mesmo jogo em duas pastas cadastradas: fica o primeiro
@@ -272,14 +323,13 @@ export async function scanSystem(system: string, cfg: SystemConfig, previous: Re
     });
   }
   // jogos que não apareceram: continuam como "missing" se a pasta ainda está cadastrada
-  const roots = cfg.dirs.map(d => d.toLowerCase());
   for (const g of previous) {
     if (used.has(g.id)) continue;
-    const p = g.path.toLowerCase();
-    const root = roots.find(r => p.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
-    if (!root) continue; // pasta tirada da lista: o jogo sai (uso/favorito ficam em retro.play pelo id)
+    if (!under(g.path, cfg.dirs)) continue; // pasta tirada da lista: o jogo sai (uso/favorito ficam em retro.play pelo id)
     // arquivo em cópia que já existia no catálogo também fica (sem marcar missing)
     const copying = found.some(c => changing.has(c.path.toLowerCase()) && gameIdFor(system, c.root, c.path) === g.id);
+    // Arquivo interno de um jogo em pasta, lido como jogo por versões antigas: não sumiu, só não é um jogo. O uso fica pelo id.
+    if (!copying && titles && innerFile(titles, g.path) && await present(g.path)) continue;
     games.push({ ...g, missing: copying ? g.missing : true });
   }
   return { games, added, truncated, unreachable };

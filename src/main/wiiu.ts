@@ -56,10 +56,12 @@ export async function readTitle(dir: string): Promise<WiiTitle | null> {
 export const isBase = (t: Pick<WiiTitle, 'id'>) => /^0005000[02]/.test(t.id);
 const isExtra = (t: WiiTitle) => /^0005000[ce]/.test(t.id);
 
-/** Nome para procurar capa e mostrar: o da pasta do jogo, e não o do arquivo interno ("tenst.rpx", "title.tmd"). */
+/** Nome para procurar capa e mostrar: o da pasta do jogo, e não o do arquivo interno ("tenst.rpx", "title.tmd", "EBOOT.BIN", "default.xex"). */
 export function romStem(file: string) {
   const dir = path.dirname(file), base = path.basename(file).toLowerCase();
-  if (base === 'title.tmd') return path.basename(dir);
+  if (base === 'title.tmd' || base === 'default.xex') return path.basename(dir);
+  if (base === 'default_mp.xex') return path.basename(dir) + ' (multijogador)';
+  if (base === 'eboot.bin' && path.basename(dir).toLowerCase() === 'usrdir') { const up = path.dirname(dir); return path.basename(path.basename(up).toLowerCase() === 'ps3_game' ? path.dirname(up) : up); }
   if (base.endsWith('.rpx') && path.basename(dir).toLowerCase() === 'code') return path.basename(path.dirname(dir));
   return path.parse(file).name;
 }

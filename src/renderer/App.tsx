@@ -46,7 +46,7 @@ import { Maintenance } from './screens/Maintenance';
 import { CloudGuard } from './components/CloudSaves';
 import { ScreensGuard } from './components/Gameplay';
 import { DriveNotices } from './screens/DriveHub';
-import { watchingDownloads } from './lib/driveRoms';
+import { driveJobs, watchingDownloads } from './lib/driveRoms';
 import { ipcMessage } from './lib/retro';
 import { Modal, nav } from './components/Modal';
 
@@ -261,7 +261,9 @@ export function App() {
   // Retrô: aviso discreto de jogos novos encontrados pelo scanner (inclusive com o launcher em outra tela).
   useEffect(() => window.api.onRetroReport(r => {
     if (r.added) {
-      const label = r.added + (r.added === 1 ? ' jogo novo no ' : ' jogos novos no ') + r.name;
+      // Um jogo do Google Drive entra na biblioteca no fim da instalação: o aviso diz o nome dele.
+      const mine = r.added === 1 ? driveJobs().find(j => j.system === r.system && ['checking', 'finishing'].includes(j.phase)) : undefined;
+      const label = mine ? `${mine.title}: pronto para jogar` : r.added + (r.added === 1 ? ' jogo novo no ' : ' jogos novos no ') + r.name;
       if (!watchingDownloads()) toast(label, 'ok');
       if (r.addedIds?.length) setRetroNotice({ ids: r.addedIds, label });
     }

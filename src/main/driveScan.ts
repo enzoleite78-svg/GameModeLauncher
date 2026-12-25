@@ -17,9 +17,9 @@ export interface FoundRom {
   size: number; count: number;
   /** Vazio quando o jogo é uma pasta inteira: ela é listada de novo na hora de instalar. */
   files: FoundFile[];
-  /** Jogo em pasta (Wii U): id da pasta no Drive. */
+  /** Jogo em pasta (Wii U, PS3, Xbox 360): id da pasta no Drive. */
   folder?: string;
-  problem?: 'incomplete' | 'folder' | 'program' | 'denied' | 'name' | 'parts' | 'unread';
+  problem?: 'incomplete' | 'program' | 'denied' | 'name' | 'parts' | 'unread' | 'volumes';
   /** Pode ser só uma atualização ou DLC. */
   maybe?: boolean;
 }
@@ -48,6 +48,15 @@ const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 interface Node { id: string; name: string; parent?: Node; depth: number; dirs: Node[]; files: DriveFile[]; /** Dentro de um jogo em pasta: nada é pulado pelo nome. */ unit?: boolean; /** Não abriu. */ lost?: boolean }
 const has = (list: { name: string }[], name: string) => list.some(x => x.name.toLowerCase() === name);
 const isWiiU = (l: DriveListing | Node) => { const dirs = 'dirs' in l ? l.dirs : l.folders; return ['code', 'content', 'meta'].every(n => has(dirs, n)); };
+
+const down = (n: Node | undefined, name: string) => n?.dirs.find(d => d.name.toLowerCase() === name);
+/** Pasta de jogo do PS3 (disco ou disco rígido) ou do Xbox 360. null = pasta comum. */
+function unitOf(l: DriveListing | Node): '.ps3' | '.xex' | null {
+  const dirs = 'dirs' in l ? l.dirs : l.folders;
+  return has(dirs, 'ps3_game') || has(l.files, 'ps3_disc.sfb') || has(dirs, 'usrdir') && has(l.files, 'param.sfo') ? '.ps3' : has(l.files, 'default.xex') ? '.xex' : null;
+}
+/** Compactado em partes: o nome sem a parte. */
+const PIECE = /^(.+?)(?:\.part\d+\.rar|\.(?:zip|rar|7z)\.\d{3}|\.[rz]\d\d)$/i;
 
 /** Árvore de pastas do Drive, em largura e em lotes. Atalhos em círculo param no conjunto de visitadas. */
 async function readTree(reader: DriveReader, roots: { id: string; name: string }[], limits: { files: number; folders: number; depth: number; units?: number }, seen: (files: number) => void, signal: AbortSignal, all = false) {
@@ -81,7 +90,7 @@ async function readTree(reader: DriveReader, roots: { id: string; name: string }
       for (const node of batch) {
         const list = found.get(node.id);
         if (!list) continue;
-        const unit = node.unit || isWiiU(list);
+        const unit = node.unit || isWiiU(list) || !!unitOf(list);
         node.files = list.files;
         if (unit && !all) inUnits += list.files.length; else files += list.files.length;
         for (const f of list.folders) {
@@ -169,9 +178,17 @@ export async function findRoms(reader: DriveReader, chosen: { id: string; name: 
       if (!code) unit(n, '.wiiu', 'unread'); else if (isBase({ id })) unit(n, '.wiiu', has(n.files, 'title.tik') ? undefined : 'incomplete'); else leave(left, 'update', n.name);
       return;
     }
-    // PS3 e Xbox 360 em pasta: o scanner do launcher ainda não os trata como um jogo só.
-    if (has(n.dirs, 'ps3_game') || has(n.files, 'ps3_disc.sfb')) return unit(n, '.ps3', 'folder');
-    if (has(n.files, 'default.xex')) return unit(n, '.xex', 'folder');
+    const kind = unitOf(n);
+    if (kind) return unit(n, kind, kind === '.xex' || has(down(down(n, 'ps3_game') ?? n, 'usrdir')?.files ?? [], 'eboot.bin') ? undefined : 'incomplete');
+    // Partes de um compactado: um aviso só para todas elas.
+    const pieces = new Map<string, DriveFile[]>(), cut = (f: DriveFile) => PIECE.exec(f.name)?.[1].toLowerCase();
+    for (const f of n.files) { const stem = cut(f); if (stem) pieces.set(stem, [...pieces.get(stem) ?? [], f]); }
+    const whole = (f: DriveFile) => { const stem = cut(f) ?? (/\.(?:rar|zip)$/i.test(f.name) ? f.name.slice(0, -4).toLowerCase() : ''); return pieces.has(stem) ? stem : null; };
+    for (const f of n.files) { const stem = whole(f); if (stem && !cut(f)) pieces.get(stem)!.push(f); }
+    for (const list of pieces.values()) {
+      const first = list.sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true }))[0], ext = /\.7z\.\d+$/i.test(first.name) ? '.7z' : /\.(?:zip\.\d+|z\d\d|zip)$/i.test(first.name) ? '.zip' : '.rar', { title, tags } = parseTitle(safeName(PIECE.exec(first.name)?.[1] ?? first.name.slice(0, -4)) + ext);
+      roms.push({ id: shortId('d', first.id), title, tags, ext, folders: trail(n), size: list.reduce((t, f) => t + f.size, 0), count: list.length, files: [], problem: 'volumes' });
+    }
 
     const used = new Set<string>();
     const unique = (name: string) => {
@@ -181,7 +198,7 @@ export async function findRoms(reader: DriveReader, chosen: { id: string; name: 
       used.add(out.toLowerCase());
       return out;
     };
-    for (const f of [...n.files].sort((a, b) => b.when.localeCompare(a.when) || a.id.localeCompare(b.id))) {
+    for (const f of n.files.filter(x => !whole(x)).sort((a, b) => b.when.localeCompare(a.when) || a.id.localeCompare(b.id))) {
       if (files.length % 500 === 499) await tick();
       let name = safeName(f.name);
       const ext = path.extname(name).toLowerCase();

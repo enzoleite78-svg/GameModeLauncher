@@ -1688,6 +1688,7 @@ async function start() {
   driveHandle('console', (kind, id, system) => drive().console(kind, id, system));
   driveHandle('options', patch => drive().options(patch));
   driveHandle('disks', id => drive().disks(id));
+  driveHandle('need', id => drive().need(id));
   driveHandle('install', async (id, disk) => { idle(); await drive().begin(id, disk); });
   driveHandle('job', (id, action) => drive().install.act(id, action));
   driveHandle('review', id => drive().review(id));

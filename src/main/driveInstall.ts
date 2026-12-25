@@ -2,6 +2,8 @@
 //
 //  1. Tudo é baixado em <disco>\GameModeLauncher\baixando\<pedido>\<arquivo>.parte, na mesma unidade do destino.
 //  2. Tamanho e MD5 iguais aos do Drive → o arquivo perde o ".parte". Sem isso ele nunca sai daquela pasta.
+//     Um compactado é aberto ali mesmo, numa pasta nova (archive.ts); o que está dentro passa a ser a lista de arquivos do
+//     pedido. Ele só é apagado depois do jogo no lugar e registrado: se algo falhar, dá para tentar de novo sem baixar.
 //  3. Com o jogo inteiro pronto, ele muda para <disco>\GameModeLauncher\roms\<Família>\<Console>\, sem nunca trocar o que
 //     já existe lá, e a leitura normal do Retrô o põe na biblioteca.
 //
@@ -10,13 +12,17 @@ import { createHash, randomBytes, randomUUID, type Hash } from 'node:crypto';
 import { copyFileSync, createReadStream, existsSync, renameSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { clash, openPacked, unpack } from './archive';
 import { DriveProblem, problemOf, sleep, type DriveReader } from './driveApi';
 import type { FoundFile } from './driveScan';
 import { readJson, writeJson } from './jsonFile';
 import { noLinks } from './realPath';
-import { DRIVE_TEXT, familyOf, PROGRAM, safeName, type DriveCode, type DriveDisk, type DriveJob, type DrivePhase, type DriveRemoval } from '../shared/driveRoms';
+import { gamesInside, type Inside } from './retroScan';
+import { DRIVE_TEXT, familyOf, PACK_CODES, plainName, PROGRAM, safeName, type DriveCode, type DriveDisk, type DriveJob, type DrivePhase, type DriveRemoval } from '../shared/driveRoms';
 import { absPath, systemById, validSystem } from '../shared/retro';
 
+/** Restos que o macOS e o Windows deixam em compactados. */
+const JUNK = /(?:^|\\)(?:__MACOSX(?:\\|$)|\._[^\\]*$|\.DS_Store$|Thumbs\.db$|desktop\.ini$)/i;
 const HOME = 'GameModeLauncher', PART = '.parte', MB = 1024 ** 2;
 const FAT_LIMIT = 4 * 1024 ** 3 - 1;
 
@@ -30,6 +36,12 @@ interface Job {
   files: FoundFile[];
   /** Jogo em pasta: id dela no Drive. `size` vale até a lista chegar; `stale` pede a lista de novo. */
   unit?: string; size?: number; stale?: boolean;
+  /** Compactados do jogo, com nomes simples dados pelo launcher. `name` = nome do jogo no Drive; `grow` = tamanho extraído esperado. */
+  pack?: { name: string; grow: number; files: FoundFile[] };
+  /** Já extraído: pasta, dentro da de trabalho, onde estão os `files`. */
+  out?: string;
+  /** Quantos jogos vieram no compactado, quando é mais de um. */
+  many?: number;
   phase: DrivePhase; code?: DriveCode; received: number;
   /** A mudança para a pasta final já começou: o que estiver igual lá é deste pedido. */
   placing?: boolean;
@@ -55,14 +67,14 @@ export interface DriveInstallOptions {
   trash: (file: string) => Promise<void>;
   changed: () => void;
   progress: () => void;
-  tuning?: { /** Folga que nunca é usada. */ spare?: number; /** De quanto em quanto o que chegou é firmado no disco. */ sync?: number; wait?: number; maxWait?: number; poll?: number; stall?: number };
+  tuning?: { /** Folga que nunca é usada. */ spare?: number; /** De quanto em quanto o que chegou é firmado no disco. */ sync?: number; wait?: number; maxWait?: number; poll?: number; stall?: number; /** tar.exe, trocado nos testes. */ tar?: string };
 }
 
 const exists = (file: string) => fs.lstat(file).catch((err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return null; throw err; });
 const inside = (dir: string, file: string) => { const rel = path.relative(dir, file); return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel); };
 const yieldNow = () => new Promise<void>(resolve => setImmediate(resolve));
 /** Pausa pedida pelo próprio launcher, porque um jogo abriu. */
-class Playing extends Error {}
+class Playing extends Error { name = 'Playing'; }
 
 /**
  * Número de série do volume: a letra sozinha não basta, porque outro pendrive pode ganhar a mesma. Só os 32 bits de baixo,
@@ -117,14 +129,28 @@ const sameFile = async (file: string, want: { size: number; md5: string }, signa
   return !!st?.isFile() && st.size === want.size && (await sumOf(file, createHash('md5'), signal)).digest('hex') === want.md5;
 };
 
+/** A pasta mais funda que tem todos os jogos. */
+function topOf(games: Inside[]) {
+  let top = games[0].folder ? games[0].at[0] : path.dirname(games[0].at[0]);
+  for (const p of games.flatMap(g => g.folder ? g.at : g.at.map(f => path.dirname(f)))) while (p !== top && !inside(top, p)) top = path.dirname(top);
+  return top;
+}
+/** Arquivos que valem. Num jogo em pasta tudo faz parte. Em volta de um disco, programas não têm o que fazer. */
+async function contents(top: string, whole: boolean) {
+  return (await fs.readdir(top, { withFileTypes: true, recursive: true })).filter(e => e.isFile()).map(e => path.relative(top, path.join(e.parentPath, e.name))).filter(rel => !JUNK.test(rel) && (whole || !PROGRAM.test(rel)));
+}
+
 const sizeOf = (j: Pick<Job, 'files' | 'size'>) => j.files.length ? j.files.reduce((n, f) => n + f.size, 0) : j.size ?? 0;
 const BIG = 8 * MB;
 
-const goodRel = (rel: unknown) => typeof rel === 'string' && rel.length < 400 && !PROGRAM.test(rel) && rel.split('\\').every(p => !!p && safeName(p) === p);
-const goodFile = (f: FoundFile) => !!f && typeof f.id === 'string' && /^[\w-]{1,200}$/.test(f.id) && goodRel(f.rel) && Number.isSafeInteger(f.size) && f.size >= 0 && /^[a-f0-9]{32}$/.test(f.md5);
+const goodRel = (rel: unknown, any = false) => typeof rel === 'string' && rel.length < 400 && (any || !PROGRAM.test(rel)) && rel.split('\\').every(p => any ? plainName(p) : !!p && safeName(p) === p);
+const goodFile = (f: FoundFile, any = false) => !!f && typeof f.id === 'string' && /^[\w-]{1,200}$/.test(f.id) && goodRel(f.rel, any) && Number.isSafeInteger(f.size) && f.size >= 0 && /^[a-f0-9]{32}$/.test(f.md5);
+/** Pasta de uma extração. O nome muda a cada tentativa: um tar.exe que sobrou de uma queda não mexe na nova. */
+const OUT = /^x[0-9a-f]{6}$/;
 const goodVol = (v: unknown) => v === undefined || typeof v === 'string' && /^\d{1,10}$/.test(v);
 const goodJob = (j: Job) => !!j && /^[0-9a-f]{12}$/.test(j.id) && typeof j.rom === 'string' && typeof j.title === 'string' && validSystem(j.system) && absPath(j.root) && typeof j.disk === 'string' && goodVol(j.vol) &&
-  (j.folder === null || goodRel(j.folder) && !j.folder.includes('\\')) && (j.unit === undefined || typeof j.unit === 'string' && /^[\w-]{1,200}$/.test(j.unit) && j.folder !== null && Number.isSafeInteger(j.size)) && Array.isArray(j.files) && (j.files.length > 0 || !!j.unit) && j.files.every(goodFile);
+  (j.folder === null || goodRel(j.folder) && !j.folder.includes('\\')) && (j.unit === undefined || typeof j.unit === 'string' && /^[\w-]{1,200}$/.test(j.unit) && j.folder !== null && Number.isSafeInteger(j.size)) && Array.isArray(j.files) && (j.files.length > 0 || !!j.unit) && j.files.every(f => goodFile(f, j.out !== undefined)) &&
+  (j.pack === undefined ? j.out === undefined : Array.isArray(j.pack.files) && j.pack.files.length > 0 && j.pack.files.every(f => goodFile(f)) && typeof j.pack.name === 'string' && Number.isSafeInteger(j.pack.grow) && (j.out === undefined || goodRel(j.out, true) && OUT.test(j.out.split('\\')[0])));
 const goodInstalled = (g: Installed) => !!g && typeof g.rom === 'string' && typeof g.title === 'string' && validSystem(g.system) && absPath(g.root) && goodVol(g.vol) && (g.folder === null || goodRel(g.folder)) &&
   Array.isArray(g.files) && g.files.length > 0 && g.files.every(f => absPath(f?.path) && inside(consoleDir(g.root, g.system), f.path) && Number.isSafeInteger(f.size) && /^[a-f0-9]{32}$/.test(f.md5));
 
@@ -142,6 +168,8 @@ export class DriveInstaller {
   /** Partes já conferidas nesta sessão. As de antes perdem o último trecho, que uma queda de energia pode ter estragado. */
   private trusted = new Set<string>();
   private retryAt = 0;
+  /** Extração em andamento. */
+  private open?: { done: number; total: number };
   private speed = 0; private mark = { at: 0, bytes: 0 };
   private told = 0;
   private enabled = false;
@@ -153,7 +181,7 @@ export class DriveInstaller {
   private readonly t: Required<NonNullable<DriveInstallOptions['tuning']>>;
 
   constructor(private readonly o: DriveInstallOptions) {
-    this.t = { spare: 512 * MB, sync: 64 * MB, wait: 2000, maxWait: 300_000, poll: 3000, stall: 45_000, ...o.tuning };
+    this.t = { spare: 512 * MB, sync: 64 * MB, wait: 2000, maxWait: 300_000, poll: 3000, stall: 45_000, tar: undefined!, ...o.tuning };
     const queue = this.load<Job>('fila.json', 'jobs', goodJob), games = this.load<Installed>('instalados.json', 'games', goodInstalled);
     this.jobs = queue.items.map(j => ({ ...j, received: Number(j.received) || 0, phase: ['paused', 'question', 'error'].includes(j.phase) ? j.phase : 'queued' }));
     this.lastDisk = typeof queue.disk === 'string' ? queue.disk : '';
@@ -200,7 +228,7 @@ export class DriveInstaller {
 
   list(): DriveJob[] {
     return [...this.jobs.map(j => {
-      const now = this.current?.job === j, total = sizeOf(j), received = now && this.got.size ? this.received() : j.received, moving = now && j.phase === 'downloading' && this.speed > 0;
+      const now = this.current?.job === j, open = now && j.phase === 'extracting' ? this.open ?? { done: 0, total: j.pack?.grow || sizeOf(j) } : undefined, total = open?.total ?? sizeOf(j), received = open?.done ?? (now && this.got.size ? this.received() : j.received), moving = now && j.phase === 'downloading' && this.speed > 0;
       return { id: j.id, rom: j.rom, title: j.title, system: j.system, disk: j.disk, phase: j.phase, received, total, speed: moving ? Math.round(this.speed) : 0,
         eta: moving ? Math.ceil((total - received) / this.speed) : null, ...(j.code && ['error', 'waiting', 'question'].includes(j.phase) && { code: j.code, message: DRIVE_TEXT[j.code] }),
         ...(j.phase === 'waiting' && { retryAt: this.retryAt }), ...(j.placed && { placed: true }) };
@@ -230,24 +258,29 @@ export class DriveInstaller {
   }
   /** O que os outros pedidos ainda vão ocupar neste disco. */
   private pending(root: string) {
-    return this.jobs.filter(j => j.root === root).reduce((n, j) => n + Math.max(0, sizeOf(j) - (this.current?.job === j && this.got.size ? this.received() : j.received)), 0);
+    return this.jobs.filter(j => j.root === root).reduce((n, j) => n + Math.max(0, sizeOf(j) - (this.current?.job === j && this.got.size ? this.received() : j.received)) + this.growing(j), 0);
   }
 
+  /** O que a extração deste pedido ainda vai ocupar. */
+  private growing(j: Job) { return !j.pack || j.out !== undefined ? 0 : Math.max(0, this.current?.job === j && this.open ? this.open.total - this.open.done : j.pack.grow); }
+
   // ---- fila ----
-  async add(rom: { id: string; title: string; system: string; files: FoundFile[]; /** Jogo em pasta, listado depois: id no Drive e tamanho visto na busca. */ unit?: string; size: number }, token: unknown) {
+  async add(rom: { id: string; title: string; system: string; files: FoundFile[]; /** Jogo em pasta, listado depois: id no Drive e tamanho visto na busca. */ unit?: string; size: number; /** Compactado: nome do jogo e tamanho extraído esperado. */ pack?: { name: string; grow: number } }, token: unknown) {
     const volume = typeof token === 'string' ? this.tokens.get(token) : undefined;
     if (!volume) throw new Error('A lista de discos mudou. Escolha o disco de novo.');
     if (this.busy(rom.id)) throw new Error('Este jogo já está na fila.');
     if (this.jobs.length >= 200) throw new Error('A fila está cheia. Espere alguns downloads terminarem.');
     await present(volume);
-    if (!rom.unit && !rom.files.length || !rom.files.every(goodFile)) throw new DriveProblem('name');
+    if (!rom.unit && !rom.files.length || !rom.files.every(f => goodFile(f))) throw new DriveProblem('name');
     const size = sizeOf(rom), st = await fs.statfs(volume.root).catch(() => null);
     if (!st) throw new DriveProblem('disk-gone');
-    if (st.bavail * st.bsize - this.pending(volume.root) < size + this.t.spare) throw new DriveProblem('disk-full');
+    if (st.bavail * st.bsize - this.pending(volume.root) < size + (rom.pack?.grow ?? 0) + this.t.spare) throw new DriveProblem('disk-full');
     if (/^FAT/i.test(volume.system) && rom.files.some(f => f.size > FAT_LIMIT)) throw new Error('Este disco é FAT32 e não aceita arquivos de 4 GB ou mais. Escolha outro.');
     // Vários arquivos vão numa pasta própria: "track01.bin" existe em muitos jogos.
-    const folder = rom.unit || rom.files.length > 1 ? safeName(rom.title, 80) || 'Jogo' : null;
-    const job: Job = { id: randomBytes(6).toString('hex'), rom: rom.id, title: rom.title.slice(0, 200), system: rom.system, root: volume.root, disk: volume.label, ...(volume.vol && { vol: volume.vol }), folder, files: rom.files, ...(rom.unit && { unit: rom.unit, size: rom.size }), phase: 'queued', received: 0 };
+    const folder = rom.pack ? safeName(rom.pack.name, 80) || 'Jogo' : rom.unit || rom.files.length > 1 ? safeName(rom.title, 80) || 'Jogo' : null;
+    // O tar.exe só entende letras simples na linha de comando: o compactado ganha um nome nosso.
+    const packs = rom.pack ? rom.files.map((f, i) => ({ ...f, rel: `pacote${i + 1}${path.extname(f.rel).toLowerCase()}` })) : [];
+    const job: Job = { id: randomBytes(6).toString('hex'), rom: rom.id, title: rom.title.slice(0, 200), system: rom.system, root: volume.root, disk: volume.label, ...(volume.vol && { vol: volume.vol }), folder, files: rom.files, ...(rom.pack && { files: packs, pack: { ...rom.pack, files: packs } }), ...(rom.unit && { unit: rom.unit, size: rom.size }), phase: 'queued', received: 0 };
     const refused = this.o.accepts(job.system, consoleDir(job.root, job.system), folder !== null);
     if (refused) throw new Error(refused);
     if (this.targets(job).some(t => t.length > 255)) throw new DriveProblem('name');
@@ -268,7 +301,8 @@ export class DriveInstaller {
       await this.halt(job, 'paused');
     } else if (action === 'resume') {
       if (!['paused', 'error'].includes(job.phase)) { if (job.phase === 'waiting') this.wake?.(); return; }
-      if (job.code === 'changed') await this.renew(job);
+      // Um compactado que não serviu pode ter sido trocado no Drive. Sem conexão, vale o que já foi baixado.
+      if (job.code === 'changed') await this.renew(job); else if (job.pack && job.code && PACK_CODES.includes(job.code)) await this.renew(job).catch(() => {});
       job.phase = 'queued'; job.code = undefined;
     } else if (action === 'both') {
       if (job.phase !== 'question') throw new Error('Este download não está esperando uma resposta.');
@@ -304,7 +338,7 @@ export class DriveInstaller {
   async signedOut() {
     const on = this.enabled;
     await this.stop();
-    for (const j of this.jobs) if (['queued', 'waiting', 'playing', 'checking', 'downloading'].includes(j.phase)) { j.phase = 'error'; j.code = 'login'; }
+    for (const j of this.jobs) if (['queued', 'waiting', 'playing', 'checking', 'downloading', 'extracting'].includes(j.phase)) { j.phase = 'error'; j.code = 'login'; }
     this.save();
     this.enabled = on;
   }
@@ -328,16 +362,17 @@ export class DriveInstaller {
         if (job.unit && (!job.files.length || job.stale)) await this.listUnit(job, signal);
         if (!job.placing || !await this.moved(job)) {
           this.set(job, 'checking');
-          if (await this.already(job, signal)) return await this.finish(job, false);
+          if ((!job.pack || job.out !== undefined) && await this.already(job, signal)) return await this.finish(job, false);
           job.placed = undefined;
-          await this.fetchAll(job, signal);
+          if (!job.pack) await this.fetchAll(job, signal);
+          else if (await this.unpacked(job, signal) && await this.already(job, signal)) return await this.finish(job, false);
         }
         signal.throwIfAborted();
         return await this.finish(job, true);
       } catch (err) {
         // Parado enquanto conferia: vale o que já se sabia, não zero.
         if (this.got.size) job.received = this.received();
-        if (signal.aborted) { if (['checking', 'downloading', 'waiting', 'playing'].includes(job.phase)) job.phase = 'queued'; this.save(); return; }
+        if (signal.aborted) { if (['checking', 'downloading', 'waiting', 'playing', 'extracting'].includes(job.phase)) job.phase = 'queued'; this.save(); return; }
         if (err instanceof Playing) continue;
         const problem = await this.explain(job, err);
         if (problem.soft) {
@@ -361,7 +396,7 @@ export class DriveInstaller {
   private async listUnit(job: Job, signal: AbortSignal) {
     this.set(job, 'checking');
     const files = await this.o.unit(job.unit!, signal);
-    if (!files.every(goodFile)) throw new DriveProblem('name');
+    if (!files.every(f => goodFile(f))) throw new DriveProblem('name');
     const now = new Map(files.map(f => [f.rel, f.md5]));
     // O que mudou no Drive desde a última vez não serve mais.
     for (const f of job.files) if (now.get(f.rel) !== f.md5) await this.drop(job, f);
@@ -378,7 +413,14 @@ export class DriveInstaller {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'ENOSPC') return new DriveProblem('disk-full');
     if (typeof code === 'string' && /^E[A-Z]+$/.test(code)) return new DriveProblem(await diskState(job) === 'on' ? 'write' : 'disk-gone');
-    return problemOf(err);
+    const problem = problemOf(err);
+    // O tar.exe só diz que falhou. O disco que sumiu ou encheu não é defeito do compactado.
+    if (job.pack && PACK_CODES.includes(problem.code)) {
+      if (await diskState(job) !== 'on') return new DriveProblem('disk-gone');
+      const st = problem.code === 'archive' && await fs.statfs(job.root).catch(() => null);
+      if (st && st.bavail * st.bsize < 16 * MB) return new DriveProblem('disk-full');
+    }
+    return problem;
   }
   /** Espera o jogo aberto fechar. */
   private async quiet(job: Job, signal: AbortSignal) {
@@ -387,6 +429,8 @@ export class DriveInstaller {
 
   // ---- download ----
   private workDir = (job: Job) => path.join(job.root, HOME, 'baixando', job.id);
+  /** Onde os `files` do pedido esperam a mudança: a pasta de trabalho ou, num compactado, a do jogo já extraído. */
+  private stock = (job: Job) => path.join(this.workDir(job), job.out ?? '');
   private async space(job: Job, need: number) {
     await present(job);
     const st = await fs.statfs(job.root).catch(() => null);
@@ -403,7 +447,7 @@ export class DriveInstaller {
     }
     signal.throwIfAborted();
     this.got = got;
-    await this.space(job, job.files.reduce((n, f) => n + f.size, 0) - this.received());
+    await this.space(job, job.files.reduce((n, f) => n + f.size, 0) - this.received() + this.growing(job));
     this.speed = 0; this.mark = { at: Date.now(), bytes: this.received() };
     this.set(job, 'downloading');
     // Arquivos pequenos (jogos em pasta têm milhares) vão de quatro em quatro; os grandes, um por vez.
@@ -515,9 +559,121 @@ export class DriveInstaller {
     }
     if (now - this.told >= 500) { this.told = now; this.o.progress(); }
   }
+  // ---- compactados ----
+  /** Baixa, extrai e troca a lista do pedido pelo que havia dentro. true = extraiu agora. */
+  private async unpacked(job: Job, signal: AbortSignal) {
+    const pack = job.pack!, work = this.workDir(job);
+    if (job.out !== undefined) {
+      let whole = true;
+      for (const f of job.files) if ((await exists(path.join(this.stock(job), f.rel)))?.size !== f.size) { whole = false; break; }
+      if (whole) return false;
+    }
+    // Uma extração pela metade nunca é aproveitada: recomeça do zero, com o compactado que já está aqui.
+    job.out = undefined; job.files = pack.files; job.received = 0;
+    this.save();
+    await this.scrap(job);
+    await this.fetchAll(job, signal);
+    job.received = sizeOf(job); this.got.clear(); this.speed = 0;
+    this.set(job, 'extracting');
+    const out = 'x' + randomBytes(3).toString('hex'), lists = [];
+    for (const f of pack.files) lists.push(await openPacked(work, f.rel, signal, this.t.tar));
+    const total = lists.reduce((n, l) => n + l.total, 0);
+    if (/^FAT/i.test(this.o.volumes().find(v => v.root === job.root)?.system ?? '') && lists.some(l => l.entries.some(e => e.size > FAT_LIMIT))) throw new DriveProblem('fat');
+    pack.grow = total;
+    await this.space(job, total);
+    const at = await makeDir(job, [HOME, 'baixando', job.id, out]), sums = new Map<string, string>();
+    let before = 0;
+    this.open = { done: 0, total };
+    this.o.changed();
+    try {
+      for (const [i, f] of pack.files.entries()) {
+        // Dois compactados do mesmo jogo (disco 1 e disco 2) são abertos lado a lado e juntados depois.
+        const made = await unpack(work, f.rel, pack.files.length > 1 ? await this.beside(job, out, i) : out, lists[i], signal, done => {
+          this.open!.done = before + done;
+          if (this.o.playing() && !this.o.whilePlaying()) throw new Playing();
+          if (Date.now() - this.told >= 500) { this.told = Date.now(); this.o.progress(); }
+        }, this.t.tar, Math.min(this.t.spare, 64 * MB));
+        before += lists[i].total;
+        for (const m of made) if (m.md5) sums.set((pack.files.length > 1 ? i + '\\' : '') + m.rel, m.md5);
+      }
+    } finally { this.open = undefined; }
+    this.set(job, 'checking');
+    if (pack.files.length > 1) await this.join(job, at, sums);
+    const found = await this.pick(job, at, sums, signal);
+    await present(job);
+    Object.assign(job, found, { out: path.join(out, found.out), received: found.files.reduce((n, f) => n + f.size, 0) });
+    if (!job.files.every(f => goodFile(f, true)) || this.targets(job).some(t => t.length > 255)) { job.out = undefined; job.files = pack.files; throw new DriveProblem('name'); }
+    this.save();
+    return true;
+  }
+  private async beside(job: Job, out: string, i: number) { await makeDir(job, [HOME, 'baixando', job.id, out, String(i)]); return out + '\\' + i; }
+  /** Discos em compactados separados: uma pasta só, se nenhum nome se repetir. Senão, cada disco fica na sua, com o nome do jogo. */
+  private async join(job: Job, at: string, sums: Map<string, string>) {
+    const name = safeName(job.pack!.name, 80) || 'Jogo', all: { from: string; rel: string }[] = [], lists: string[] = [];
+    let apart = false;
+    const shift = async (from: string, to: string) => { const sum = sums.get(path.relative(at, from)); await moveNew(from, to); if (sum) sums.set(path.relative(at, to), sum); };
+    for (const i of job.pack!.files.keys()) {
+      const dir = path.join(at, String(i)), games = await gamesInside(job.system, dir);
+      // Um jogo em pasta tem sempre os mesmos nomes por dentro.
+      if (!games.length || games.some(g => g.folder)) { apart = true; break; }
+      const top = topOf(games);
+      for (const rel of await contents(top, false)) all.push({ from: path.join(top, rel), rel });
+      lists.push(...games.map(g => path.relative(top, g.at[0])));
+    }
+    const keys = all.map(f => f.rel.replaceAll('\\', '/').toLowerCase());
+    if (apart || new Set(keys).size < keys.length || clash(keys)) {
+      for (const i of job.pack!.files.keys()) {
+        const to = `${name} (Disc ${i + 1})`;
+        await fs.rename(path.join(at, String(i)), path.join(at, to));
+        for (const [rel, sum] of [...sums]) if (rel.startsWith(i + '\\')) sums.set(to + rel.slice(String(i).length), sum);
+      }
+      return;
+    }
+    for (const f of all) {
+      const sub = path.dirname(f.rel);
+      await makeDir({ root: at }, ['j', ...sub === '.' ? [] : sub.split('\\')]);
+      await shift(f.from, path.join(at, 'j', f.rel));
+    }
+    // Vários .cue só viram um jogo com uma lista de discos. O PCSX2 não abre essa lista.
+    if (job.system !== 'ps2' && systemById(job.system)!.exts.includes('.m3u') && lists.length > 1 && lists.every(f => /\.cue$/i.test(f))) await fs.writeFile(path.join(at, 'j', name + '.m3u'), lists.join('\n') + '\n', { flag: 'wx' });
+  }
+  /** O jogo de verdade no meio do que foi extraído: a pasta mais funda que tem tudo, sem o lixo em volta. */
+  private async pick(job: Job, at: string, sums: Map<string, string>, signal: AbortSignal) {
+    const games = await gamesInside(job.system, at), real = games.filter(g => !g.extra);
+    if (!real.length) throw new DriveProblem('empty');
+    const top = topOf(games), whole = real.some(g => g.folder), files: FoundFile[] = [], main = new Set(real.flatMap(g => g.at));
+    for (const rel of await contents(top, whole)) {
+      const file = path.join(top, rel);
+      signal.throwIfAborted();
+      files.push({ id: 'x', rel, size: (await fs.lstat(file)).size, md5: sums.get(path.relative(at, file)) ?? (await sumOf(file, createHash('md5'), signal)).digest('hex') });
+    }
+    // O arquivo que faz o jogo aparecer fica em primeiro: é o último a chegar na pasta do console.
+    const lead = (f: FoundFile) => /\.m3u$/i.test(f.rel) ? 3 : /\.(?:cue|gdi)$/i.test(f.rel) ? 2 : +(main.has(path.join(top, f.rel)) || /(?:^|\\)(?:eboot\.bin|default\.xex|title\.tmd|app\.xml)$/i.test(f.rel));
+    files.sort((a, b) => lead(b) - lead(a));
+    const stem = safeName(job.pack!.name, 80) || 'Jogo', many = real.length > 1 ? real.length : undefined;
+    if (whole || files.length > 1) return { files, out: path.relative(at, top), folder: job.folder ?? stem, many };
+    // Um arquivo só fica solto, como os outros. EBOOT.PBP e afins não dizem qual é o jogo: ganham o nome do compactado.
+    const ext = path.extname(files[0].rel), plain = path.basename(files[0].rel, ext);
+    if (/^(?:eboot|disc|disk|game|jogo|default|rom|image|track)[\s_-]*\d*$/i.test(plain)) { const rel = stem + ext; await moveNew(path.join(top, files[0].rel), path.join(top, rel)); files[0].rel = rel; }
+    return { files, out: path.relative(at, top), folder: null, many };
+  }
+  /** Tira as extrações deste pedido. São pastas que o próprio launcher criou, com nome próprio, e nada segue atalhos. */
+  private async scrap(job: Job) {
+    const work = this.workDir(job);
+    if (!await exists(work) || !await noLinks(work).catch(() => false)) return;
+    for (const name of await fs.readdir(work)) if (OUT.test(name)) await fs.rm(path.join(work, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => {});
+  }
+
   /** O arquivo do Drive é outro: o pedido passa a valer para o de agora, do zero. */
   private async renew(job: Job) {
     if (job.unit) { job.stale = true; return; }
+    if (job.pack) {
+      const files: FoundFile[] = [];
+      for (const f of job.pack.files) { const now = await this.o.reader.about(f.id); files.push({ ...f, size: now.size, md5: now.md5 }); if (now.md5 !== f.md5) { const at = path.join(this.workDir(job), f.rel); for (const end of ['', PART]) { this.live.delete(at + end); await fs.unlink(at + end).catch(() => {}); } } }
+      job.pack.files = files;
+      if (job.out === undefined) job.files = files;
+      return;
+    }
     const files: FoundFile[] = [];
     for (const f of job.files) {
       const now = job.files.length > 64 ? f : await this.o.reader.about(f.id);
@@ -543,13 +699,13 @@ export class DriveInstaller {
   /** Retomada no meio da mudança: cada arquivo ou já chegou, ou ainda está pronto na pasta de trabalho. */
   private async moved(job: Job) {
     await present(job);
-    const targets = this.targets(job), work = this.workDir(job);
+    const targets = this.targets(job), work = this.stock(job);
     for (const [i, f] of job.files.entries()) if ((await exists(path.join(work, f.rel)))?.size !== f.size && (await exists(targets[i]))?.size !== f.size) { await this.undo(job); return false; }
     return true;
   }
   private async finish(job: Job, ours: boolean) {
     this.set(job, 'finishing');
-    const dir = consoleDir(job.root, job.system), targets = this.targets(job), work = this.workDir(job);
+    const dir = consoleDir(job.root, job.system), targets = this.targets(job), work = this.stock(job);
     if (ours) {
       const resumed = !!job.placing;
       await makeDir(job, consoleParts(job.system));
@@ -594,26 +750,28 @@ export class DriveInstaller {
       job.placing = undefined;
       this.save();
     }
+    // Já estava tudo no lugar: o que foi baixado e extraído não serve mais.
+    if (!ours && job.pack) await this.clean(job);
     job.placed = true;
     let game: string | null = null;
     try { game = await this.o.deliver(job.system, dir, targets); } catch { /* fica para tentar de novo */ }
     if (!game) throw new DriveProblem('library');
     const total = job.files.reduce((n, f) => n + f.size, 0);
     this.jobs = this.jobs.filter(j => j !== job);
-    this.done = [...this.done, { id: job.id, rom: job.rom, title: job.title, system: job.system, disk: job.disk, phase: 'done' as const, received: total, total, speed: 0, eta: null, game }].slice(-10);
+    this.done = [...this.done, { id: job.id, rom: job.rom, title: job.title, system: job.system, disk: job.disk, phase: 'done' as const, received: total, total, speed: 0, eta: null, game, ...(job.many && { message: `Vieram ${job.many} jogos neste compactado. Todos estão na biblioteca, e desinstalar tira todos.` }) }].slice(-10);
     this.save();
   }
   /** Devolve à pasta de trabalho o que este pedido já tinha mudado de lugar, e só o que ainda está igual. */
   private async undo(job: Job) {
     // Com o disco desligado, tudo parece ter sumido. Nada muda no registro sem ele, nem se ele sair no meio.
     await present(job);
-    const targets = this.targets(job), work = this.workDir(job), dir = consoleDir(job.root, job.system), mine = this.games.find(g => g.rom === job.rom && g.vol === job.vol && g.files[0]?.path === targets[0]);
+    const targets = this.targets(job), work = this.stock(job), dir = consoleDir(job.root, job.system), mine = this.games.find(g => g.rom === job.rom && g.vol === job.vol && g.files[0]?.path === targets[0]);
     if (mine) for (const [i, f] of job.files.entries()) {
       const back = path.join(work, f.rel), st = await exists(targets[i]);
       // O disco saiu entre dar o nome novo e tirar o antigo: sai o novo. Só com certeza: uma cópia da pessoa, mesmo igual, fica.
       if (st && await twoNames(targets[i], back)) { await fs.unlink(targets[i]); continue; }
       if (!st || await exists(back) || !(mine.files[i]?.mtime && Math.floor(st.mtimeMs) === mine.files[i].mtime && st.size === f.size) && !await sameFile(targets[i], f)) continue;
-      await makeDir(job, [HOME, 'baixando', job.id, ...f.rel.split('\\').slice(0, -1)]);
+      await makeDir(job, [HOME, 'baixando', job.id, ...(job.out?.split('\\') ?? []), ...f.rel.split('\\').slice(0, -1)]);
       await moveNew(targets[i], back);
     }
     if (job.folder) await this.sweep(path.join(dir, job.folder), targets);
@@ -638,7 +796,7 @@ export class DriveInstaller {
       if (path.join(dir, name).length > 255) break;
       if (job.folder) job.folder = name;
       else {
-        const work = this.workDir(job);
+        const work = this.stock(job);
         for (const end of ['', PART]) await fs.rename(path.join(work, first.rel) + end, path.join(work, name) + end).catch(() => {});
         job.files = [{ ...first, rel: name }];
       }
@@ -651,7 +809,8 @@ export class DriveInstaller {
     const work = this.workDir(job);
     if (!await exists(work) || !await noLinks(work).catch(() => false)) return;
     const dirs = new Set<string>([work]);
-    for (const f of job.files) {
+    await this.scrap(job);
+    for (const f of job.pack?.files ?? job.files) {
       const file = path.join(work, f.rel);
       for (const end of ['', PART]) { this.live.delete(file + end); this.trusted.delete(file + end); await fs.unlink(file + end).catch(() => {}); }
       for (let d = path.dirname(file); inside(work, d); d = path.dirname(d)) dirs.add(d);

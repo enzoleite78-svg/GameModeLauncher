@@ -19,10 +19,10 @@ npm run dist       # instalador em release/
 - Instalador de teste local, com o `npm run build` já feito: `LAUNCHER_SAIDA=release/teste-<nome> node scripts/distribution.mjs --sem-chave`. Ele empacota o `dist/` que está pronto, então compile antes. Sem a chave, "Entrar no Google" da nuvem dos saves pede o arquivo; as ROMs do Drive não dependem dela.
 
 ## Testar
-- `tests/` — `node --test --test-concurrency=1 tests/*.cjs` (tudo, inclusive interface; em paralelo os testes de interface disputam a instância única); após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
+- `tests/` — `node --test --test-concurrency=1 tests/*.cjs` (tudo, inclusive interface; em paralelo os testes de interface disputam a instância única). O `*.cjs` também pega os arquivos de apoio, que não têm testes: não conte esses como testes; a lista está mais abaixo, em "Testes sem interface". Após o build, `node tests/instance.cjs` e os testes de interface `node tests/<nome>-ui.cjs` (Electron com perfil temporário e controle simulado; suporte em `tests/electron-ui.cjs`).
 - `tests/secondary-monitor.cjs` — com `UI_SECONDARY=1`, limita os testes de interface ao segundo monitor e emula o foco. As capturas continuam fora da tela.
 - Testes da nuvem: `tests/cloud.cjs` e `tests/cloud-ui.cjs` (`tests/cloud-kit.cjs` é apoio). Com `SAVE_HOME_SANDBOX` a nuvem é uma pasta do perfil temporário, sem internet.
-- Testes das ROMs do Google Drive: `tests/drive-roms.cjs` e `tests/drive-roms-ui.cjs` (`tests/drive-kit.cjs` é apoio: um Drive de mentira num servidor deste PC). Nunca usam conta nem chave de verdade.
+- Testes das ROMs do Google Drive: `tests/drive-roms.cjs`, `tests/drive-packs.cjs` (jogos em pasta e compactados) e `tests/drive-roms-ui.cjs`. São apoio, não testes: `drive-kit.cjs` (um Drive de mentira num servidor deste PC), `drive-launcher.cjs` (um launcher sem interface) e `archive-kit.cjs` (compactados montados byte a byte). Nunca usam conta nem chave de verdade.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 
 Variáveis só de teste, sempre com perfil temporário:
@@ -42,7 +42,7 @@ Variáveis só de teste, sempre com perfil temporário:
 
 Na prática:
 1. `npx tsc -p .`.
-2. Testes sem interface: todos os `tests/*.cjs`, menos os `*-ui.cjs`, os de apoio (`electron-ui`, `cloud-kit`, `drive-kit`, `secondary-monitor`) e os que precisam de preparo (`instance`, `performance`, `distribution`). Podem ser divididos em duas metades rodando juntas.
+2. Testes sem interface: todos os `tests/*.cjs`, menos os `*-ui.cjs`, os de apoio (`electron-ui`, `cloud-kit`, `drive-kit`, `drive-launcher`, `archive-kit`, `secondary-monitor`) e os que precisam de preparo (`instance`, `performance`, `distribution`). Podem ser divididos em duas metades rodando juntas.
 3. `npm run build` e os testes de interface das telas mexidas, **um de cada vez**: `node tests/<nome>-ui.cjs`, com `UI_SECONDARY=1` para ficar no segundo monitor (sem um segundo monitor ligado, rode sem a variável). Precisam da Steam instalada com pelo menos um jogo. Mudou foco, cor ou botão? Rode também `focus-ui`.
 
 Nenhum teste pode mexer nos saves, telas, HDR, som, energia, controles, Bluetooth ou programas reais do dono. Para testar junto com o GameModeSync, use o .exe dele com `GMS_DADOS` apontando para uma pasta temporária e `GMS_RUN_TESTE=1`, numa cópia com outro nome.
@@ -64,6 +64,18 @@ Bom saber:
 - Nunca mande esse arquivo para ninguém.
 
 Conferido nas páginas do Google em 25/12/2026: [público e prazo do login](https://support.google.com/cloud/answer/15549945), [cliente e segredo](https://support.google.com/cloud/answer/15549257), [quando não precisa de verificação](https://support.google.com/cloud/answer/13464323), [permissões do Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) e [ativar a API](https://developers.google.com/workspace/guides/enable-apis). **Falta confirmar** numa conta real: os nomes dos botões em português, o arquivo baixado vir em JSON (as páginas só falam em baixar o segredo) e o modo Pessoal funcionando com esta permissão.
+
+## Como preparar os jogos no Drive
+Guia para quem usa. Vai para o README junto com o da chave.
+
+1. Faça **uma pasta por console**, com o nome dele: `PS3`, `Xbox 360`, `Wii U`, `PS1`.
+2. Jogo que é uma pasta (PS3, Xbox 360, Wii U): compacte a pasta inteira, **um compactado por jogo**, com o nome do jogo. No Windows: botão direito na pasta, compactar em **.zip**.
+3. Prefira **.zip**. Também servem .rar e .7z, desde que os nomes de dentro não estejam em japonês ou outro alfabeto.
+4. **Sem senha e sem dividir em partes.**
+5. Jogo de vários discos: um compactado por disco, com o mesmo nome e `(Disc 1)`, `(Disc 2)` no final.
+6. Arcade: deixe o `.zip` como está. Ele não é aberto.
+
+O launcher baixa, descompacta, confere e apaga a cópia baixada. O arquivo do Drive não muda. Durante a instalação, o disco precisa caber o compactado **e** o jogo aberto.
 
 ## Publicar
 Só com a autorização do dono, dada para aquela versão. O launcher é instalado e atualizado **só pelo GameModeHub**.

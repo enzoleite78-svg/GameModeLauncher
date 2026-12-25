@@ -1,7 +1,7 @@
 // ROMs do Google Drive na interface: uma cópia do que o main conhece, em dois ritmos. A lista só muda quando algo muda;
 // o andamento (até duas vezes por segundo) fica à parte, para uma barra não redesenhar milhares de caixas.
 import { useEffect, useLayoutEffect, useState, useSyncExternalStore, type RefObject } from 'react';
-import type { DriveJob, DriveRom, DriveRomsView } from '../../shared/driveRoms';
+import { PACK_CODES, type DriveJob, type DriveRom, type DriveRomsView } from '../../shared/driveRoms';
 import { focusables, focusByKey, focusEl } from './nav';
 import { ipcMessage } from './retro';
 import { sfx } from './sound';
@@ -11,6 +11,8 @@ type DriveView = Omit<DriveRomsView, 'roms'> & { roms: DriveRom[] };
 export interface DriveState { view: DriveView | null; /** Por que não há nada para mostrar. */ error: string }
 let state: DriveState = { view: null, error: window.api.safeMode ? 'Os jogos do Google Drive ficam desligados no modo seguro.' : '' };
 let jobs: DriveJob[] = [];
+/** Jogos que vieram compactados. A lista perde essa marca assim que o jogo entra na biblioteca, antes de o pedido terminar. */
+const packs = new Set<string>();
 const lists = new Set<() => void>(), moves = new Set<() => void>();
 const tell = (all: Set<() => void>) => all.forEach(l => l());
 
@@ -28,6 +30,7 @@ export function refreshDrive(): Promise<void> {
   // A lista pode ter milhares de jogos: só vem de novo quando mudou.
   running = window.api.driveRoms(state.view?.version).then(view => {
     state = { view: { ...view, roms: view.roms ?? state.view?.roms ?? [] }, error: '' };
+    for (const r of view.roms ?? []) if (r.packed) packs.add(r.id);
     setJobs(view.jobs);
   }, err => { state = { ...state, error: ipcMessage(err, 'Não foi possível ler os jogos do Google Drive.') }; }).then(() => {
     tell(lists);
@@ -136,5 +139,20 @@ export function duration(seconds: number) {
   const min = Math.round(seconds / 60);
   return min < 60 ? `cerca de ${min} min` : `cerca de ${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ''}`;
 }
-export const SHORT: Record<DriveJob['phase'], string> = { queued: 'Na fila', checking: 'Conferindo', downloading: 'Baixando', waiting: 'Esperando', playing: 'Esperando o jogo', finishing: 'Instalando',
-  paused: 'Em pausa', question: 'Precisa de você', error: 'Parou', done: 'Instalado' };
+export const SHORT: Record<DriveJob['phase'], string> = { queued: 'Na fila', checking: 'Conferindo', downloading: 'Baixando', waiting: 'Esperando', playing: 'Esperando o jogo', extracting: 'Descompactando', finishing: 'Conferindo',
+  paused: 'Em pausa', question: 'Precisa de você', error: 'Parou', done: 'Pronto para jogar' };
+/** O andamento em uma palavra, com a porcentagem quando ela diz alguma coisa. */
+export const doing = (j: DriveJob) => (j.phase === 'checking' && !downloaded(j) ? 'Preparando' : SHORT[j.phase]) + (j.phase === 'downloading' || j.phase === 'extracting' ? ` ${percent(j)}%` : '');
+
+/** As etapas de uma instalação, na ordem em que acontecem. Só um compactado passa por `unpack`. */
+export type DriveStep = 'get' | 'unpack' | 'check' | 'ready';
+const downloaded = (j: DriveJob) => j.total > 0 && j.received >= j.total;
+/** Etapa de agora, ou aquela em que o pedido parou. Conferir antes de baixar ainda faz parte do download. */
+export function stepOf(j: DriveJob, packed: boolean): DriveStep {
+  if (j.phase === 'done') return 'ready';
+  if (j.phase === 'extracting') return 'unpack';
+  if (j.phase === 'finishing' || j.placed || j.code === 'library' || j.code === 'exists') return 'check';
+  if (j.phase === 'downloading' || !downloaded(j)) return 'get';
+  return packed && j.phase !== 'checking' ? 'unpack' : 'check';
+}
+export const isPacked = (j: DriveJob) => packs.has(j.rom) || j.phase === 'extracting' || !!j.code && PACK_CODES.includes(j.code);

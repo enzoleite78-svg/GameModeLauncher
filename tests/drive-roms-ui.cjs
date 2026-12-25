@@ -107,9 +107,55 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   await press('Escape'); await until("!document.querySelector('.drive-hub')", 'fechou'); g.state.failMedia.push([403, 'downloadQuotaExceeded']);
   await install('Estrada Longa'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await until("/Download parou/.test(document.querySelector('[data-nav-key=rp-drive]').innerText)", 'aviso na estante');
   await click('rp-drive'); await until("!!document.querySelector('.drive-job.is-error')", 'erro'); assert.match(await text('.drive-job.is-error'), /limitou os downloads[^]*Tentar de novo/); await shots('erro');
-  const again = await job('Estrada Longa'); await click('dj-main-' + again.id); await until(`document.querySelector('[data-nav-key="dj-main-${again.id}"]')?.innerText === 'Jogar'`, 'segunda tentativa');
+  const again = await job('Estrada Longa'); await click('dj-main-' + again.id); await until(`document.querySelector('[data-nav-key="dj-main-${again.id}"]')?.innerText === 'Jogar'`, 'segunda tentativa'); await until("/Estrada Longa: pronto para jogar/.test(document.querySelector('.retro-notice')?.textContent)", 'cartão com o nome do jogo');
   await click('dj-cancel-' + again.id); await until("document.querySelectorAll('.drive-job').length === 1 && document.activeElement !== document.body", 'tirado da lista');
   await press('Escape'); await until("!document.querySelector('.drive-hub')", 'fechou');
+
+  // Compactado com um jogo em pasta: o espaço na ficha, cada etapa com o nome dela e o jogo pronto.
+  const inside = [{ name: 'Barco/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot' }, ...Array.from({ length: 2500 }, (_, i) => ({ name: 'Barco/PS3_GAME/USRDIR/d/' + i, data: Buffer.alloc(6000, i) }))];
+  g.file(g.folder('PS3', [...g.items.values()].find(i => i.name === 'Minhas ROMs').id), 'Barco Noturno.zip', require('./archive-kit.cjs').zip(inside)); await js('window.api.driveRomsRefresh()');
+  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Barco Noturno'))", 'compactado na lista'); ids['Barco Noturno'] = (await rom('Barco Noturno')).id; await until(has('rp-' + ids['Barco Noturno']), 'compactado na estante');
+  await install('Barco Noturno'); await until("/Precisa de[^]*MB livres/.test(document.querySelector('.drive-dialog').innerText)", 'espaço necessário'); assert.match(await text('.drive-dialog'), /Baixa[^]*O zip baixado é apagado quando o jogo ficar pronto\. O do Drive não muda\./); await shots('ficha-compactado');
+  await press('Enter'); await until(on('dd-T:'), 'disco'); await until("/precisa de [^]*livres\\. Escolha/.test(document.querySelector('.drive-dialog').innerText)", 'espaço no disco'); await shots('disco-compactado'); await js("window.etapas = new Set(); window.relogio = setInterval(() => document.querySelectorAll('.drive-stages [aria-current] span').forEach(b => window.etapas.add(b.textContent)), 20); 0");
+  await press('Enter'); await until("!document.querySelector('dialog[open]')", 'na fila'); await click('rp-drive'); await until("document.querySelector('.drive-stages [aria-current]')?.innerText.includes('Descompactando')", 'descompactando');
+  // Pausar no meio da extração: diz que já baixou, o foco fica no botão e continuar termina.
+  const boat = (await job('Barco Noturno')).id; await js(`document.querySelector('[data-nav-key="dj-main-${boat}"]').focus()`); await press('Enter');
+  await until(`document.querySelector('[data-nav-key="dj-main-${boat}"]')?.innerText === 'Continuar'`, 'pausado na extração'); assert.equal(await key(), 'dj-main-' + boat); assert.match(await text('.drive-job'), /Em pausa[^]*Já baixou\. Falta descompactar/); await shots('pausado-descompactando');
+  await press('Enter');
+  await until("[...document.querySelectorAll('.drive-job.is-done')].some(e => e.innerText.includes('Barco Noturno'))", 'pronto'); assert.ok((await js('clearInterval(window.relogio); [...window.etapas]')).includes('Descompactando')); assert.equal(await key(), 'dj-main-' + boat, 'o foco segue até o fim'); await shots('compactado-pronto', false);
+  assert.deepEqual(fs.existsSync(at('Disco/GameModeLauncher/baixando')) ? fs.readdirSync(at('Disco/GameModeLauncher/baixando'), { recursive: true }).slice(0, 8) : [], [], 'o zip e o que foi extraído saíram do disco'); assert.ok((await js('window.api.retroState()')).data.games.some(x => x.title === 'Barco Noturno' && x.system === 'ps3'));
+
+  // Cada etapa parada na tela, com o mesmo aviso que o main manda. As de verdade passam rápido demais para olhar.
+  const made = await job('Barco Noturno'), blueRom = ids['Castelo Azul'], win = require('electron').BrowserWindow.getAllWindows()[0], show = list => win.webContents.send('driveRoms:progress', list);
+  const fake = { ...made, game: undefined, message: undefined, id: 'etapa', speed: 0, eta: null, total: 9.4e9 }, step = "document.querySelector('.drive-stages [aria-current]')?.innerText ?? ''";
+  const stage = async (name, patch, now, count = 4) => { show([{ ...fake, ...patch }]); await until(`(${step}).includes('${now}')`, name); assert.equal(await js("document.querySelectorAll('.drive-stages li').length"), count, name); await js("document.querySelector('[data-nav-key=dj-main-etapa]').focus()"); await shots(name); assert.equal(await key(), 'dj-main-etapa', 'foco em ' + name); };
+  await stage('etapa-1-baixando', { phase: 'downloading', received: 3.9e9, speed: 4.2e7, eta: 131 }, 'Baixando');
+  await stage('etapa-2-descompactando', { phase: 'extracting', received: 6.1e9, total: 14e9 }, 'Descompactando'); assert.equal(await text('.drive-pace'), '', 'velocidade só no download');
+  // Em pé, e sem animação para quem pede menos movimento.
+  await win.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride', { width: 1080, height: 1920, deviceScaleFactor: 1, mobile: false }); await wait(400); await shots('etapa-2-retrato'); await win.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride'); await wait(300);
+  const moves = () => js("getComputedStyle(document.querySelector('.drive-stages [aria-current] i')).animationName"); assert.equal(await moves(), 'drive-step'); await look({ reduceMotion: true }); await wait(100); assert.equal(await moves(), 'none'); await look({ reduceMotion: false });
+  await stage('etapa-3-conferindo', { phase: 'finishing', received: 14e9, total: 14e9 }, 'Conferindo');
+  await stage('etapa-sem-zip', { rom: blueRom, title: 'Castelo Azul', system: 'gba', phase: 'downloading', received: 3.9e9, speed: 4.2e7, eta: 131 }, 'Baixando', 3);
+  await stage('etapa-parou-espaco', { phase: 'error', received: 9.4e9, code: 'disk-full', message: 'Não há espaço livre suficiente neste disco.' }, 'Descompactando'); assert.match(await text('.drive-job'), /Libere espaço[^]*guardado: não baixa outra vez/);
+  await stage('etapa-pronto', { phase: 'done', received: 14e9, total: 14e9, game: made.game }, '', 0);
+  show([made]); await until(has('dj-main-' + made.id), 'lista de verdade de volta');
+  await click('dj-cancel-' + made.id); await press('Escape'); await until("!document.querySelector('.drive-hub')", 'fechou');
+
+  // Com senha: avisa antes na ficha, para em Descompactando e tentar de novo não baixa outra vez.
+  g.file(g.folder('PS3 com senha', [...g.items.values()].find(i => i.name === 'PS3').id), 'Cofre Fechado.zip', require('./archive-kit.cjs').zip([{ name: 'Cofre/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot', password: true }])); await js('window.api.driveRomsRefresh()');
+  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Fechado'))", 'com senha na lista'); ids['Cofre Fechado'] = (await rom('Cofre Fechado')).id; await until(has('rp-' + ids['Cofre Fechado']), 'com senha na estante');
+  await install('Cofre Fechado'); await until("/tem senha/.test(document.querySelector('.drive-dialog').innerText)", 'senha avisada antes'); await shots('ficha-senha');
+  // Com a ficha aberta, a etapa muda e o foco fica no botão principal.
+  show([{ ...fake, rom: ids['Cofre Fechado'], title: 'Cofre Fechado', phase: 'extracting', received: 6.1e9, total: 14e9 }]); await until("!!document.querySelector('.drive-dialog .drive-stages')", 'etapas na ficha'); assert.equal(await key(), 'dg-main'); assert.match(await text('.drive-dialog'), /Descompactando 43%/); await shots('ficha-descompactando');
+  show([]); await until("!document.querySelector('.drive-dialog .drive-stages')", 'sem o pedido');
+  assert.equal(await text('[data-nav-key=dg-main]'), 'Entendi', 'não leva a um disco que não vai servir'); await press('Enter'); await until("!document.querySelector('dialog[open]')", 'ficha fechada');
+  // Num .rar a senha só aparece depois de baixar.
+  g.file([...g.items.values()].find(i => i.name === 'PS3').id, 'Cofre Antigo.rar', require('./archive-kit.cjs').rar5([{ name: 'Cofre/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot', password: true }])); await js('window.api.driveRomsRefresh()');
+  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Antigo'))", 'rar na lista'); ids['Cofre Antigo'] = (await rom('Cofre Antigo')).id; await until(has('rp-' + ids['Cofre Antigo']), 'rar na estante');
+  await install('Cofre Antigo'); await until("/pelo menos/.test(document.querySelector('.drive-dialog').innerText)", 'espaço mínimo'); await shots('ficha-rar'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await until("!document.querySelector('dialog[open]')", 'na fila');
+  await click('rp-drive'); await until("!!document.querySelector('.drive-job.is-error')", 'parou pela senha'); assert.match(await text('.drive-job.is-error'), /tem senha[^]*Só baixa outra vez se[^]*Descompactando[^]*Tentar de novo/); await shots('etapa-parou-senha');
+  const vault = (await job('Cofre Antigo')).id, sentBefore = g.state.media; await click('dj-main-' + vault); await until("!!document.querySelector('.drive-job.is-error [aria-busy=false]')", 'tentou de novo'); assert.equal(await key(), 'dj-main-' + vault); assert.equal(g.state.media, sentBefore, 'não baixou outra vez');
+  await click('dj-cancel-' + vault); await until(on('dj-keep'), 'confirma'); assert.match(await text('dialog[open]'), /já foi baixado é apagado deste PC/); await click('dj-drop'); await until("window.api.driveRoms().then(v => !v.jobs.some(j => j.phase === 'error'))", 'cancelado'); await press('Escape'); await until("!document.querySelector('.drive-hub')", 'fechou');
 
   // Instalado vira um jogo normal da estante e pode ser desinstalado.
   const { data } = await js('window.api.retroState()'), mine = data.games.find(x => x.title === 'Castelo Azul'); assert.ok(mine);

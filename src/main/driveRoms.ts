@@ -12,8 +12,11 @@ import { diskState, DriveInstaller, type DiskState, type DriveInstallOptions } f
 import { findRoms, leave, readUnit, shortId, type FoundFile, type FoundList, type FoundRom, type Left } from './driveScan';
 import { ImageCache } from './imageCache';
 import { readJson, writeJson } from './jsonFile';
-import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, type DriveAccount, type DriveBrowse, type DriveLeft, type DriveRom, type DriveRomsView } from '../shared/driveRoms';
-import { LIMITS, type RetroGame } from '../shared/retro';
+import { undisc } from './retroScan';
+import { romStem } from './wiiu';
+import { zipSize } from './archive';
+import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, PACK_CODES, unpacks, type DriveAccount, type DriveBrowse, type DriveLeft, type DriveNeed, type DriveRom, type DriveRomsView } from '../shared/driveRoms';
+import { LIMITS, parseTitle, type RetroGame } from '../shared/retro';
 import { groupKey, type RetroDigests } from '../shared/retroVersions';
 
 /** A letra e o volume: outro pendrive na mesma letra é outro disco. */
@@ -52,10 +55,9 @@ export interface DriveRomsOptions {
 const UNIT: Record<string, string> = { '.wiiu': 'wiiu', '.ps3': 'ps3', '.xex': 'x360' };
 const PROBLEM: Record<NonNullable<FoundRom['problem']>, string> = {
   incomplete: 'Faltam arquivos deste jogo no Drive. Confira se todos os discos e faixas estão na mesma pasta.',
-  folder: 'Este jogo é uma pasta inteira, e o launcher ainda não instala jogos deste console assim.',
   program: 'Tem um programa no meio dos arquivos deste jogo. Por segurança, o launcher não baixa.',
   denied: DRIVE_TEXT.denied, name: DRIVE_TEXT.name,
-  parts: 'Este jogo tem partes demais para o launcher.',
+  parts: 'Este jogo tem partes demais para o launcher.', volumes: DRIVE_TEXT.volumes,
   unread: 'O Google não deixou ler a lista de arquivos deste jogo agora. Procure de novo mais tarde.',
 };
 const LEFT: Record<string, string> = {
@@ -67,6 +69,7 @@ const LEFT: Record<string, string> = {
   program: 'Programas. Por segurança, o launcher não baixa.',
   notes: 'Saves, textos e outros arquivos de apoio.',
 };
+const isRegion = (tag: string) => tag.split(',').some(t => /^(?:usa?|europ[ea]|eur?|ja?pa?n|jpn?|jap[aã]o|world|mundo|bra[sz]il|br|asia|[áa]sia|korea|china|taiwan|france|germany|spain|italy|uk|australia|canada|[uejw])$/i.test(t.trim()));
 const LIST = /\.(cue|m3u|gdi)$/i, base = (p: string) => p.split(/[/\\]/).at(-1)!.toLowerCase(), tick = () => new Promise<void>(resolve => setImmediate(resolve));
 interface Built { version: number; roms: DriveRom[]; installed: DriveRomsView['installed']; left: DriveLeft[]; skipped: number }
 const REFRESH = 6 * 3600e3, MAX_FOLDERS = 20;
@@ -99,7 +102,7 @@ export class DriveRoms {
     const saved = readJson<Choices>(this.file('pastas.json')), list = readJson<FoundList>(this.file('lista.json'));
     this.choices = { folders: Array.isArray(saved?.folders) ? saved.folders.filter(f => typeof f?.id === 'string' && /^[\w-]{1,200}$/.test(f.id) && typeof f.name === 'string').slice(0, MAX_FOLDERS) : [],
       byFolder: record(saved?.byFolder) ? saved.byFolder : {}, byRom: record(saved?.byRom) ? saved.byRom : {}, whilePlaying: saved?.whilePlaying === true };
-    this.found = list && Array.isArray(list.roms) && Array.isArray(list.missing) && list.texts && Number.isFinite(list.at) ? { ...list, left: list.left ?? {}, lost: list.lost ?? [] } : null;
+    this.found = list && Array.isArray(list.roms) && Array.isArray(list.missing) && list.texts && Number.isFinite(list.at) ? { ...list, roms: list.roms.map(r => (r.problem as string) === 'folder' ? { ...r, problem: undefined } : r), left: list.left ?? {}, lost: list.lost ?? [] } : null;
     this.covers = new ImageCache(this.file('capas'), 100 * 1024 ** 2);
     const hosts = o.hosts ?? HOSTS;
     this.login = new GoogleLogin(async () => (await this.read()).key ?? null, {
@@ -265,7 +268,7 @@ export class DriveRoms {
       this.keep({ byFolder: system === null ? rest : { ...rest, [folder.id]: system as string } });
     } else throw new Error('Escolha inválida.');
   }
-  private systems = [...new Set(['.zip', '.7z', '.iso', '.bin', '.cue', '.chd', '.nds', '.3ds', '.xci', '.vpk', '.xex', '.gdi', '.wua', '.rvz', '.pbp', '.n64', '.gba', '.gbc', '.gb'].flatMap(consolesFor))];
+  private systems = [...new Set(['.zip', '.7z', '.rar', '.iso', '.bin', '.cue', '.chd', '.nds', '.3ds', '.xci', '.vpk', '.xex', '.gdi', '.wua', '.rvz', '.pbp', '.n64', '.gba', '.gbc', '.gb'].flatMap(consolesFor))];
 
   // ---- busca ----
   refresh(): Promise<void> {
@@ -300,7 +303,7 @@ export class DriveRoms {
     if (rom.folder) return { system: UNIT[rom.ext] ?? null, options: [] as string[] };
     return guessConsole(rom.folders.map(f => ({ name: f.name, picked: this.choices.byFolder[f.id] })), rom.ext, this.choices.byRom[rom.id]);
   }
-  /** O jogo da biblioteca que abre um destes arquivos. No Wii U em pasta ele aponta só para o programa principal. */
+  /** O jogo da biblioteca que abre um destes arquivos. O jogo em pasta aponta só para o programa principal. */
   private gameAt(files: string[]) { const at = new Set(files.map(f => f.toLowerCase())); return this.o.catalog.retro.games.find(g => !g.missing && g.files.some(f => at.has(f.toLowerCase()))); }
 
   /** Conta, busca e fila são leves e vão sempre. A lista só vai quando mudou desde `known`. */
@@ -325,7 +328,7 @@ export class DriveRoms {
   /** Com milhares de jogos, cede a vez entre um pedaço e outro: nada aqui pode travar a navegação. */
   private async build(roots: Map<string, DiskState>, version: number): Promise<Built> {
     const retro = this.o.catalog.retro, digests = this.o.digests(), found = this.found, reg = this.install.installed;
-    const byPath = new Map<string, RetroGame>(), bySum = new Map<string, RetroGame>(), byName = new Map<string, RetroGame[]>(), byTitle = new Map<string, RetroGame>();
+    const inFolder = new Map<string, RetroGame>(), byPath = new Map<string, RetroGame>(), bySum = new Map<string, RetroGame>(), byName = new Map<string, RetroGame[]>(), byTitle = new Map<string, RetroGame>();
     let n = 0;
     for (const g of retro.games) {
       if (++n % 250 === 0) await tick();
@@ -336,6 +339,9 @@ export class DriveRoms {
       const same = byName.get(name);
       if (same) same.push(g); else byName.set(name, [g]);
       if (!byTitle.has(key)) byTitle.set(key, g);
+      // Um jogo em pasta pode mostrar o nome oficial. A pasta tem o nome que a pessoa conhece.
+      const own = groupKey(retro, { ...g, ...parseTitle(romStem(g.path) + '.x') });
+      if (own !== key && !inFolder.has(own)) inFolder.set(own, g);
     }
     const match = (g: RetroGame) => ({ id: g.id, title: retro.meta?.[g.id]?.title ?? g.title, tags: g.tags });
     /** `all`: todos os arquivos já estão na biblioteca. Senão, `near` é o que mais se parece. */
@@ -378,9 +384,13 @@ export class DriveRoms {
       if (game) { rom.status = 'installed'; rom.match = match(game); continue; }
       if (places.get(r.id)?.every(p => p === 'off')) { rom.status = 'away'; rom.note = 'Instalado em um disco que não está ligado agora.'; continue; }
       if (system) {
-        const { all, near } = owned(r, system), alike = near ?? byTitle.get(groupKey(retro, this.pretend(r, system)));
+        const pack = unpacks(system, r.ext), title = groupKey(retro, this.pretend(r, system)), { all, near } = pack ? { all: false, near: undefined } : owned(r, system), alike = near ?? byTitle.get(title) ?? inFolder.get(title);
         if (alike) rom.match = match(alike);
-        if (all) { rom.status = 'have'; continue; }
+        if (pack) rom.packed = true;
+        // O conteúdo de um compactado não dá para comparar: vale o nome, com a mesma região.
+        const tags = alike && [...alike.tags, ...parseTitle(romStem(alike.path) + '.x').tags].map(t => t.toLowerCase());
+        // Sem região no Drive, não dá para saber se é a mesma da biblioteca.
+        if (all || pack && tags && r.tags.every(t => tags.includes(t.toLowerCase())) && (r.tags.some(isRegion) || !tags.some(isRegion))) { rom.status = 'have'; continue; }
         if (alike) rom.note = 'Possível repetido: já existe um jogo com este nome na biblioteca.';
       }
       if (r.problem) { rom.status = r.problem === 'incomplete' ? 'incomplete' : 'blocked'; rom.note = PROBLEM[r.problem]; }
@@ -418,15 +428,37 @@ export class DriveRoms {
   }
   async disks(id: unknown) {
     const r = this.rom(id);
-    return this.install.disks(r.size, Math.max(0, ...r.files.map(f => f.size)));
+    const { need, biggest } = await this.need(id);
+    return this.install.disks(need, biggest);
+  }
+  private sizes = new Map<string, { total: number; biggest: number } | null>();
+  /** Quanto espaço a instalação pede. Num .zip, o índice no fim do arquivo já diz o tamanho extraído. */
+  async need(id: unknown): Promise<DriveNeed & { biggest: number; grow?: number }> {
+    const r = this.rom(id), { system } = this.system(r), biggest = Math.max(0, ...r.files.map(f => f.size));
+    if (r.folder || !system || !unpacks(system, r.ext)) return { download: r.size, need: r.size, sure: true, biggest };
+    let grow = 0, most = biggest, sure = true;
+    for (const f of r.files) {
+      let size = this.sizes.get(f.md5);
+      if (size === undefined) try {
+        size = r.ext === '.zip' ? await zipSize((at, n) => this.reader.bytes(f.id, at, n, AbortSignal.timeout(20_000)), f.size) : null;
+        this.sizes.set(f.md5, size);
+      } catch (err) {
+        // Senha, partes ou conteúdo suspeito: melhor saber agora do que depois de baixar tudo. Sem conexão, fica para depois.
+        if (err instanceof DriveProblem && PACK_CODES.includes(err.code)) throw new Error(err.message);
+        size = null;
+      }
+      if (size) { grow += size.total; most = Math.max(most, size.biggest); } else { grow += f.size; sure = false; }
+    }
+    return { download: r.size, need: r.size + grow, sure, biggest: most, grow };
   }
   async begin(id: unknown, disk: unknown) {
     const r = this.rom(id);
     await this.needLogin();
     const now = (await this.list()).roms.find(x => x.id === r.id);
     if (now?.status !== 'new' || !now.system) throw new Error(now?.status === 'question' ? 'Escolha o console deste jogo primeiro.' : now?.note ?? 'Você já tem este jogo.');
+    const { grow } = await this.need(id);
     this.install.start();
-    return this.install.add({ id: r.id, title: r.title, system: now.system, files: r.files, unit: r.folder, size: r.size }, disk);
+    return this.install.add({ ...(grow !== undefined && { pack: { name: r.files.length > 1 ? undisc(path.parse(r.files[0].rel).name) : path.parse(r.files[0].rel).name, grow } }), id: r.id, title: r.title, system: now.system, files: r.files, unit: r.folder, size: r.size }, disk);
   }
   review(id: unknown) { return this.install.review(String(id)); }
   async uninstall(token: unknown) { await this.o.scan(await this.install.remove(token)); this.touch(); }

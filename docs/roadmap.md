@@ -52,22 +52,26 @@ Antes de voltar para a 1.8.1, desligue o "sempre" e cancele o modo. Ela não con
 1. Criar a chave pela ajuda do launcher (o [guia](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive) tem mais detalhes) e entrar com a conta real. Anote os botões que tiverem outro nome.
 2. Escolher uma pasta pequena. Conferir consoles, capas, "Qual é o console?" e "Com aviso".
 3. Instalar um jogo pequeno e abrir no emulador. Depois, um de vários discos ou arquivos.
-4. Instalar um jogo grande: velocidade, tempo que falta e limite do Google. No meio, desligar a internet e ligar de novo.
-5. Com um download pela metade: fechar e abrir o launcher, suspender o PC e abrir um jogo (ele deve pausar).
-6. Desinstalar e ver os arquivos na Lixeira. Instalar de novo.
-7. **Dois pendrives de verdade**, sem nada importante neles: instalar no primeiro, trocar pelo segundo na mesma letra (nada pode ser gravado nele) e voltar ao primeiro. Tirar o pendrive no meio de um download. Tentar um jogo de 4 GB ou mais num FAT32. Desinstalar no pendrive, que pode não ter Lixeira: aí nada é apagado.
-8. Depois de 7 dias, conferir se o login continua valendo no modo Pessoal.
+4. **Jogos em pasta**, preparados como no [guia](compilar-testar-publicar.md#como-preparar-os-jogos-no-drive): um de PS3 e um de Xbox 360 em `.zip` feito pelo Windows, e um `.rar` feito no WinRAR. Se tiver, um de Wii U. Conferir as etapas na tela, se o zip baixado sumiu de `GameModeLauncher\baixando` e se o jogo abre no RPCS3, no Xenia e no Cemu.
+5. Instalar um jogo grande: velocidade, tempo que falta e limite do Google. No meio, desligar a internet e ligar de novo.
+6. Com um download pela metade, e depois com um jogo descompactando: fechar e abrir o launcher, suspender o PC e abrir um jogo (ele deve pausar).
+7. Desinstalar e ver os arquivos na Lixeira. Instalar de novo.
+8. **Dois pendrives de verdade**, sem nada importante neles: instalar no primeiro, trocar pelo segundo na mesma letra (nada pode ser gravado nele) e voltar ao primeiro. Tirar o pendrive no meio de um download. Tentar um jogo de 4 GB ou mais num FAT32. Desinstalar no pendrive, que pode não ter Lixeira: aí nada é apagado.
+9. Depois de 7 dias, conferir se o login continua valendo no modo Pessoal.
 
 Limites conhecidos das ROMs do Drive:
-- PS3 e Xbox 360 em pasta aparecem com aviso e não são instalados.
+- Compactado com senha ou dividido em partes não instala. `.rar` e `.7z` com nomes em japonês também não: refaça em `.zip`.
+- `.rar` comprimido de verdade ainda sem prova.
+- Dois `.cue` de PS2 em compactados separados viram dois jogos.
+- Jogo de Xbox 360 no formato do console (GOD) solto no Drive não é reconhecido: use compactado ou copie à mão.
 - Drives compartilhados de empresa não aparecem na escolha; só "Meu Drive" e "Compartilhados comigo".
 - O Museu 3D mostra só jogos instalados.
-- Jogo de vários discos em `.cue`, sem um `.m3u`, é baixado junto, mas vira dois jogos na biblioteca. É a regra antiga do scanner.
+- Jogo de vários discos em `.cue` solto (sem compactar) e sem um `.m3u` é baixado junto, mas vira dois jogos na biblioteca. É a regra antiga do scanner.
 - `neogeo.zip` é tratado como BIOS e fica fora da lista.
 - Pendrive que volta com outra letra: os jogos dele continuam como "em um disco que não está ligado".
 - Disco que trocou de número e ainda tem os jogos: abrir o Desinstalar pela primeira vez demora em jogo grande, porque o launcher confere o conteúdo inteiro.
 
-Ao publicar: levar o guia da chave para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
+Ao publicar: levar os guias da chave e de como preparar os jogos para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
 
 **Pequenas pendências**
 - Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.
