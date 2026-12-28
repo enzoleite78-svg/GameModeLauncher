@@ -1,12 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { lowSpace } from '../../shared/storage';
+import { fanText, ghz, gib } from '../../shared/meter';
+import { MeterControls } from './MeterControls';
 import { ModButtons } from './BackupControls';
 import { AudioOutputs } from './AudioOutputs';
 import { CloudPanel } from './CloudPanel';
 import { WirelessControls } from './WirelessControls';
 import { SystemControls,systemGroups,type SystemGroup } from './SystemControls';
 import { defaultShortcuts, gestureNames } from '../../shared/controllers';
-import { quickNames, type QuickAction, type QuickMetrics, type QuickModule } from '../../shared/quickPanel';
+import { quickNames, type QuickAction, type PerformanceReadout, type QuickMetrics, type QuickModule } from '../../shared/quickPanel';
 import { defaultSettings, options, type Settings } from '../../shared/settings';
 import { onAction, onNativeAction, type Action } from '../lib/input';
 import { useDesktopless } from '../lib/consoleMode';
@@ -21,6 +23,10 @@ const clock = (now:Date) => now.toLocaleTimeString('pt-BR',{hour:'2-digit',minut
 const bytes = (n?:number) => n===undefined ? 'Indisponível' : n < 1e9 ?
   (n/1e6).toLocaleString('pt-BR',{maximumFractionDigits:1})+' MB' :
   (n/1e9).toLocaleString('pt-BR',{maximumFractionDigits:1})+' GB';
+
+function sensor(data:QuickMetrics|undefined, read:(p:PerformanceReadout)=>string|0|undefined) {
+  return data?.performance ? read(data.performance) || unknown : 'Medindo…';
+}
 
 function Rows({ items }: { items: [string, string][] }) {
   return <dl>{items.map(([name,value])=><div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
@@ -42,7 +48,11 @@ function readout(id:QuickModule, data:QuickMetrics|undefined, threshold:number) 
     case 'summary': return <Summary data={data}/>;
     case 'system': return <Rows items={[
       ['CPU',data?.cpu===undefined?'Medindo…':data.cpu+'%'],['RAM',data?data.ram+'%':'Medindo…'],
-      ['Temperatura da CPU',unknown],['Temperatura da GPU',unknown],['GPU',unknown],['FPS',unknown],
+      ['Velocidade da CPU',sensor(data,p=>p.cpuMhz&&ghz(p.cpuMhz))],['Temperatura da CPU','O Windows não informa sem um driver extra'],
+      ['GPU',sensor(data,p=>p.gpu===undefined?undefined:p.gpu+'%')],
+      ['Memória de vídeo',sensor(data,p=>p.vram&&gib(p.vram.used)+(p.vram.total?' de '+gib(p.vram.total):''))],
+      ['Temperatura da GPU',sensor(data,p=>p.gpuTemp&&p.gpuTemp+' °C')],['Velocidade da GPU',sensor(data,p=>p.gpuMhz&&ghz(p.gpuMhz))],
+      ['Consumo da GPU',sensor(data,p=>p.gpuWatts&&p.gpuWatts+' W')],['Ventoinha da GPU',sensor(data,p=>p.fan&&fanText(p.fan))],['FPS',!data?.fps||data.fps.state==='off'?'Aparece com o medidor ligado num jogo':data.fps.state==='ready'?String(data.fps.fps):data.fps.state==='measuring'?'Medindo…':unknown],
     ]}/>;
     case 'pads': return <Rows items={data?.pads?.length ? data.pads.map(p=>[
       'P'+p.player, p.type===undefined?unknown:[padType[p.type]??'Tipo desconhecido',p.type>1 && p.level!==undefined?padLevel[p.level]:''].filter(Boolean).join(' · '),
@@ -65,7 +75,7 @@ function readout(id:QuickModule, data:QuickMetrics|undefined, threshold:number) 
 const actions: [QuickAction,string][] = [
   ['lower','Volume −'],['raise','Volume +'],['mute','Mudo'],['capture','Captura de tela'],
   ['keyboard','Teclado virtual'],['mouse','Modo mouse'],['home','Ir para a Home'],
-  ['settings','Configurações'],['discord','Discord'],['dnd','Não perturbe'],['hud','HUD compacto'],
+  ['settings','Configurações'],['discord','Discord'],['dnd','Não perturbe'],
   ['shelf','Conquistas'],
 ];
 
@@ -73,7 +83,7 @@ const actions: [QuickAction,string][] = [
 const tabs = {
   inicio: ['Início', ['summary','actions'], 'M4 11.5 12 4.5l8 7M6 10v9.5h12V10'],
   controles: ['Controles', ['pads','battery'], 'M7.5 7.500h9a5 5 0 0 1 4.800 6.200l-.6 2.500a2.300 2.300 0 0 1-4 .9L15 15H9l-1.700 2.100a2.300 2.300 0 0 1-4-.9l-.6-2.500a5 5 0 0 1 4.800-6.200ZM8 9.800v3M6.500 11.300h3M16 10.300h.01M17.500 12h.01'],
-  desempenho: ['Desempenho', ['system','power'], 'M4 17a8.500 8.500 0 1 1 16 0M12 15l4-5'],
+  desempenho: ['Desempenho', ['meter','system','power'], 'M4 17a8.500 8.500 0 1 1 16 0M12 15l4-5'],
   tela: ['Tela e áudio', ['display','audio'], 'M3.500 5h17v11.500h-17zM8.500 20h7'],
   nuvem: ['Saves na nuvem', ['cloud'], 'M7.500 18.500a4 4 0 0 1-.6-7.950 5.500 5.500 0 0 1 10.600-.6A4.300 4.300 0 0 1 17 18.500ZM12 15.800v-4.300M10 13.300l2-2 2 2'],
   rede: ['Rede', ['wireless','network'], 'M4 10a11.500 11.500 0 0 1 16 0M7 13.200a7.200 7.200 0 0 1 10 0M10 16.300a3 3 0 0 1 4 0M12 19h.01'],
@@ -92,7 +102,6 @@ export function QuickPanel({ external, close, deviceMode }: {
   const body = useRef<HTMLDivElement>(null);
   const [data,setData] = useState<QuickMetrics>();
   const [settings,setSettings] = useState(defaultSettings);
-  const [hud,setHud] = useState(false);
   const [error,setError] = useState('');
   const [leaving,setLeaving] = useState(false);
   const exitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -126,7 +135,6 @@ export function QuickPanel({ external, close, deviceMode }: {
         if(!live)return;
         if(reply.metrics)setData(reply.metrics);
         if(reply.settings)setSettings(reply.settings);
-        setHud(reply.hud===true);
         timer=setTimeout(()=>void receive('read'),(reply.settings?.quickInterval??2)*1000);
       } catch { if(live)setError('Não foi possível consultar o painel.'); }
     }
@@ -180,7 +188,6 @@ export function QuickPanel({ external, close, deviceMode }: {
       const reply=await window.api.quick(action);
       if(reply.error){setError(reply.error);return;}
       if(reply.settings)setSettings(reply.settings);
-      if(reply.hud!==undefined)setHud(reply.hud);
       if (['home','settings','discord','capture','mouse','keyboard','shelf'].includes(action))close();
     } catch { setError('Não foi possível aplicar a ação.'); }
     finally{busy.current=false;}
@@ -194,16 +201,18 @@ export function QuickPanel({ external, close, deviceMode }: {
   const groups=visible.filter(id=>Object.hasOwn(systemGroups,id)) as SystemGroup[];
   const other=(id:string)=>id==='cloud' ? <div key={id} data-quick-module="cloud"><CloudPanel external={external}/></div> : id==='wireless' ? <section key={id} data-quick-module="wireless">
       <h2>Wi-Fi e Bluetooth</h2><WirelessControls compact external={external}/>
+    </section> : id==='meter' ? <section key={id} data-quick-module="meter">
+      <h2>{quickNames.meter}</h2><MeterControls settings={settings} onSettings={setSettings}/>
     </section> : <section key={id} data-quick-module={id} data-nav={id==='actions'?undefined:''}
       data-nav-key={id==='actions'?undefined:'quick-read-'+id} tabIndex={id==='actions'?undefined:-1}>
       <h2>{quickNames[id as QuickModule]}</h2>
       {id==='actions'?<><AudioOutputs scope="quick"/><div className="quick-buttons">{actions.map(([action,label])=>{
         // O painel dentro do launcher continua disponível em modo seguro.
-        if (window.api.safeMode && (action === 'hud' || action === 'mouse' || action === 'keyboard' || action === 'discord')) return null;
+        if (window.api.safeMode && (action === 'mouse' || action === 'keyboard' || action === 'discord')) return null;
         if (action === 'discord' && !settings.discordTab) return null;
-        const pressed=action==='hud'?hud:action==='dnd'?settings.doNotDisturb:undefined;
+        const pressed=action==='dnd'?settings.doNotDisturb:undefined;
         return <button key={action} data-nav data-nav-key={'quick-'+action} aria-pressed={pressed}
-          disabled={(action==='capture'||action==='hud')&&!data?.game} onClick={()=>void run(action)}>
+          disabled={action==='capture'&&!data?.game} onClick={()=>void run(action)}>
           {label}{pressed!==undefined&&<small>{pressed?'Ligado':'Desligado'}</small>}
         </button>;
       })}</div><ModButtons scope="quick"/></>:readout(id as QuickModule,data,settings.diskWarning)}
@@ -261,19 +270,4 @@ export function QuickPanelSettings({ toast }: {toast:(text:string,tone?:'info'|'
       <button data-nav aria-label={'Descer '+quickNames[id]} aria-disabled={i===layout.order.length-1} data-nav-key={'quick-down-'+id} onClick={()=>void save(id,1)}>↓</button>
     </div>)}
   </section>;
-}
-
-export function QuickHud() {
-  const [metrics,setMetrics]=useState<QuickMetrics>();
-  useEffect(()=>{
-    const off=window.api.onHud(setMetrics);
-    void window.api.hudState().then(data=>{if(data)setMetrics(data);});
-    return off;
-  },[]);
-  return <aside className="quick-hud" aria-label="HUD compacto">
-    <strong>{clock(new Date())}</strong>
-    <span>CPU <b>{metrics?.cpu===undefined?'—':metrics.cpu+'%'}</b></span>
-    <span>RAM <b>{metrics?metrics.ram+'%':'—'}</b></span>
-    {metrics?.battery && <span>Bateria <b>{metrics.battery.percent===undefined?'—':metrics.battery.percent+'%'}</b></span>}
-  </aside>;
 }

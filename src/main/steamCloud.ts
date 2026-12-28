@@ -4,6 +4,7 @@ import path from 'node:path';
 import { createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parseVdf, vobj, vstr } from './vdf';
+import { isWide } from './ludusavi';
 
 /** O que a própria Steam sabe de um jogo. */
 export interface CloudInfo { listed: boolean; quota: number; rules: boolean }
@@ -107,6 +108,9 @@ export class SteamCloud {
   private data?: { stamp: string; ids: string; map: Map<number, CloudInfo> };
   constructor(private readonly steam: () => string | null) {}
 
+  /** Pasta da Steam. */
+  root() { return this.steam(); }
+
   /** Jogos com Steam Cloud, entre os pedidos. null = a Steam não está aqui ou o formato mudou. */
   async supported(ids: number[], account?: string | null): Promise<Set<number> | null> {
     const root = this.steam();
@@ -130,6 +134,37 @@ export class SteamCloud {
       for (const id of Object.keys(apps)) if (vstr(vobj(apps, id), 'cloud', 'last_sync_state')) out.add(Number(id));
     } catch { /* sem o arquivo, valem as outras pistas */ }
     return out;
+  }
+
+  /** Pastas onde a Steam anotou os saves de um jogo. `whole` falso: parte deles fica em lugar que o launcher não conhece ou solta numa pasta de vários jogos. */
+  async saves(id: number, account: string | null, dirs: Partial<Record<number, string>>): Promise<{ folders: string[]; whole: boolean }> {
+    const root = this.steam(), folders = new Set<string>();
+    let whole = true;
+    if (!root || !account) return { folders: [], whole };
+    const user = path.join(root, 'userdata', account, String(id)), byBase = new Map<string, string[][]>();
+    let list: ReturnType<typeof vobj>;
+    try { list = vobj(parseVdf(await fs.readFile(path.join(user, 'remotecache.vdf'), 'utf8')), String(id)); } catch { return { folders: [], whole }; }
+    for (const name of Object.keys(list ?? {})) {
+      const f = vobj(list, name);
+      if (!f) continue;
+      const where = Number(vstr(f, 'root')), base = dirs[where], parts = name.replace(/^%\w+%[\\/]?/, '').split(/[\\/]/).filter(Boolean);
+      if (where === 0) folders.add(path.join(user, 'remote'));
+      else if (!base || !parts.length || parts.some(p => p === '..' || p === '.')) whole = false;
+      else byBase.set(base, [...byBase.get(base) ?? [], parts.slice(0, -1)]);
+    }
+    // Desce até uma pasta que seja só deste jogo: nunca a base, uma pasta de vários jogos nem a do estúdio.
+    const down = (base: string, files: string[][], depth: number, first = true) => {
+      const groups = new Map<string, string[][]>();
+      for (const f of files) if (f.length <= depth) whole = false; else { const k = f[depth].toLowerCase(); groups.set(k, [...groups.get(k) ?? [], f]); }
+      for (const g of groups.values()) {
+        const at = path.join(base, ...g[0].slice(0, depth + 1)), direct = g.some(f => f.length === depth + 1);
+        if (isWide(at)) down(base, g, depth + 1); else if (!direct && first) down(base, g, depth + 1, false); else folders.add(at);
+      }
+    };
+    for (const [base, files] of byBase) down(base, files, 0);
+    const here: string[] = [];
+    for (const f of folders) if (await fs.stat(f).then(s => s.isDirectory(), () => false)) here.push(f);
+    return { folders: here.slice(0, 8), whole };
   }
 
   /** Compara os arquivos deste PC com os que a Steam anotou na última sincronização. Só lê. */
@@ -168,6 +203,12 @@ export class SteamCloud {
       this.data = { stamp, ids: key, map };
       return map;
     } catch { return null; }
+  }
+
+  /** Quando a Steam escreveu pela última vez a situação dos jogos e a lista de arquivos deste. 0 = nunca. */
+  async stamps(id: number, account: string | null) {
+    const root = this.steam(), at = (...p: string[]) => fs.stat(path.join(root!, 'userdata', account!, ...p)).then(s => s.mtimeMs, () => 0);
+    return !root || !account ? { state: 0, list: 0 } : { state: await at('config', 'localconfig.vdf'), list: await at(String(id), 'remotecache.vdf') };
   }
 
   /** Como a Steam deixou a nuvem deste jogo, para a conta em uso. */

@@ -1,11 +1,13 @@
 import { catalogReadOnly } from '../lib/store';
-import { useState } from 'react';
-import { choices, noFilters, type Filters, type Franchise, type Organization } from '../../shared/organization';
+import { useCallback, useEffect, useState } from 'react';
+import { choices, noFilters, type Filters, type Franchise, type FranchiseRobotState, type FranchiseSuggestion, type Organization } from '../../shared/organization';
 import type { Game } from '../../shared/types';
 import { useOrganization } from '../lib/organization';
-import { getDevice } from '../lib/input';
 import { focusByKey } from '../lib/nav';
+import { ipcMessage } from '../lib/retro';
+import { sfx } from '../lib/sound';
 import { Modal, nav, TextPad } from './Modal';
+import { Toggle } from './SettingRows';
 
 const labels = { progress: 'Progresso', installed: 'Instalação', favorite: 'Favoritos', time: 'Tempo jogado' };
 
@@ -43,7 +45,7 @@ function NameInput({ value, set, open, max }: {
   return <div className="org-name">
     <input {...nav('org-name')} data-nav-down="org-pad" aria-label="Nome" value={value} maxLength={max}
       placeholder="Digite o nome" onChange={e => set(e.target.value)}
-      onClick={() => { if (!['mouse', 'keyboard'].includes(getDevice())) open(); }} />
+      onClick={e => { e.preventDefault(); open(); }} />
     <button {...nav('org-pad')} data-nav-up="org-name" onClick={open}>Teclado</button>
   </div>;
 }
@@ -91,17 +93,49 @@ export function GameEditor({ game, close }: { game: Game; close: () => void }) {
   </Modal>;
 }
 
-export function SeriesMenu({ close, open, game }: {
-  close: () => void; open?: (id: string) => void; game?: Game;
+type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
+/** O robô das franquias: o interruptor, o que ele fez por último e o que só a pessoa decide. */
+function SeriesRobot({ toast, state, ask, undo }: { toast: Toast; state?: FranchiseRobotState; ask: (s: FranchiseSuggestion) => void; undo: () => void }) {
+  const names = new Map(useOrganization().library.map(g => [g.id, g.name]));
+  return <div className="series-robot store-settings">
+    <Toggle k="autoFranchises" label="Organizar sozinho" hint="Cria franquias e põe nelas os jogos novos. Nas que você fez, só sugere." toast={toast} />
+    {state?.last && <button {...nav('series-robot-undo')} disabled={catalogReadOnly} className="series-row" onClick={undo}><strong>{state.last.text}</strong>Desfazer</button>}
+    {!!state?.suggestions.length && <><h3>Sugestões</h3>{state.suggestions.map((s, i) => <button key={s.id} {...nav('series-tip-' + i)} disabled={catalogReadOnly} className="series-row" onClick={() => ask(s)}>
+      <strong>{s.franchise ? `Juntar a ${s.name}` : `Criar ${s.name}`}<small>{s.gameIds.map(id => names.get(id) ?? 'Jogo fora da lista').join(', ')}</small></strong>›</button>)}</>}
+  </div>;
+}
+
+export function SeriesMenu({ close, open, game, toast }: {
+  close: () => void; open?: (id: string) => void; game?: Game; toast?: Toast;
 }) {
-  const { data, save, visible } = useOrganization();
+  const { data, save, library } = useOrganization();
+  const [robot, setRobot] = useState<FranchiseRobotState>();
+  const [tip, setTip] = useState<FranchiseSuggestion>();
+  const read = useCallback(() => window.api.franchises().then(setRobot, () => {}), []);
+  useEffect(() => { if (toast) void read(); }, [data.franchises]);
+  const change = async (work: () => Promise<string | void>, done = '') => {
+    try { const text = await work() || done; await read(); sfx.accept(); toast?.(text, 'ok'); }
+    catch (err) { sfx.error(); toast?.(ipcMessage(err, 'Não foi possível concluir.'), 'warn'); }
+    setTip(undefined);
+    // A linha escolhida pode ter sumido.
+    requestAnimationFrame(() => { if (document.activeElement === document.body) focusByKey('set-autoFranchises', false); });
+  };
   const [create, setCreate] = useState(false);
   const [error, setError] = useState(false);
-  const ids = new Set(visible.map(g => g.id));
+  const ids = new Set(library.map(g => g.id));
   if (create) return <SeriesEditor close={() => setCreate(false)} game={game} />;
-  return <Modal close={close} initial={data.franchises.length ? 'series-0' : catalogReadOnly ? 'cancel' : 'series-new'}>
+  if (tip) return <Modal key="tip" close={() => setTip(undefined)} initial="tip-yes">
+    <h2 id="folder-title">{tip.franchise ? `Juntar a ${tip.name}?` : `Criar a franquia ${tip.name}?`}</h2>
+    <p>Os nomes são parecidos, mas o launcher não tem certeza.</p>
+    <ul className="series-tip">{tip.gameIds.map(id => <li key={id}>{library.find(g => g.id === id)?.name ?? 'Jogo fora da lista'}</li>)}</ul>
+    <footer><button {...nav('tip-no')} onClick={() => void change(() => window.api.answerFranchise(tip.id, false), 'Certo. Não sugiro mais.')}>Não sugerir mais</button>
+      <button {...nav('tip-back')} onClick={() => setTip(undefined)}>Voltar</button>
+      <button {...nav('tip-yes')} className="folder-primary" onClick={() => void change(() => window.api.answerFranchise(tip.id, true), tip.franchise ? 'Jogos adicionados.' : 'Franquia criada.')}>{tip.franchise ? 'Juntar' : 'Criar'}</button></footer>
+  </Modal>;
+  return <Modal key="list" close={close} initial={data.franchises.length ? 'series-0' : catalogReadOnly ? 'cancel' : 'series-new'}>
     <h2 id="folder-title">Franquias</h2>
     <p>{game?.name ?? 'Agrupe jogos e escolha a sequência em que aparecem.'}</p>
+    <div className="list-body">
     <div className="membership">
       {data.franchises.map((f, i) => {
         const member = !!game && f.gameIds.includes(game.id);
@@ -115,6 +149,8 @@ export function SeriesMenu({ close, open, game }: {
         </button>;
       })}
     </div>
+    {toast && <SeriesRobot toast={toast} state={robot} ask={setTip} undo={() => void change(() => window.api.undoFranchises(robot!.last!.id))} />}
+    </div>
     {error && <p role="alert">Não foi possível salvar a franquia.</p>}
     <footer>
       <button disabled={catalogReadOnly} {...nav('series-new')} className="folder-primary" onClick={() => setCreate(true)}>＋ Nova franquia</button>
@@ -126,13 +162,14 @@ export function SeriesMenu({ close, open, game }: {
 export function SeriesEditor({ existing, close, deleted, game }: {
   existing?: Franchise; close: () => void; deleted?: () => void; game?: Game;
 }) {
-  const { data, visible, save } = useOrganization();
+  const { data, library, save } = useOrganization();
+  const [opened] = useState(existing?.gameIds ?? []);
   const [name, setName] = useState(existing?.name ?? '');
   const [ids, setIds] = useState(existing?.gameIds ?? (game ? [game.id] : []));
   const [mode, setMode] = useState<'edit' | 'keys' | 'pick' | 'delete'>('edit');
   const [page, setPage] = useState(0);
   const [error, setError] = useState('');
-  const games = new Map(visible.map(g => [g.id, g]));
+  const games = new Map(library.map(g => [g.id, g]));
   const members = new Set(ids);
   const ordered = ids.filter(id => games.has(id));
   const back = () => mode === 'edit' ? close() : setMode('edit');
@@ -144,7 +181,9 @@ export function SeriesEditor({ existing, close, deleted, game }: {
   }
   async function submit() {
     if (!name.trim() && mode !== 'delete') return setError('Digite o nome da franquia.');
-    const item = { id: existing?.id ?? 'series:' + crypto.randomUUID(), name: name.trim(), gameIds: ids };
+    // O robô pode ter posto um jogo com esta janela aberta: ele não foi tirado por ninguém.
+    const later = data.franchises.find(f => f.id === existing?.id)?.gameIds.filter(id => !opened.includes(id) && !ids.includes(id)) ?? [];
+    const item = { id: existing?.id ?? 'series:' + crypto.randomUUID(), name: name.trim(), gameIds: [...ids, ...later] };
     const filters = { ...data.filters };
     let franchises = data.franchises.map(f => f.id === item.id ? item : f);
     if (mode === 'delete') {
@@ -166,7 +205,7 @@ export function SeriesEditor({ existing, close, deleted, game }: {
     </> : mode === 'keys' ? <TextPad value={name} change={s => setName(s.slice(0, 60))} cancel={back} />
       : mode === 'pick' ? <>
         <div className="membership">
-          {visible.slice(page * 8, page * 8 + 8).map((g, i) =>
+          {library.slice(page * 8, page * 8 + 8).map((g, i) =>
             <button key={i} {...nav('pick-' + i)} aria-pressed={members.has(g.id)}
               onClick={() => setIds(members.has(g.id) ? ids.filter(id => id !== g.id) : [...ids, g.id])}>
               <strong>{g.name}</strong>{members.has(g.id) ? '✓ Remover' : '＋ Adicionar'}
@@ -174,8 +213,8 @@ export function SeriesEditor({ existing, close, deleted, game }: {
         </div>
         <footer>
           <button {...nav('prev')} onClick={() => setPage(Math.max(0, page - 1))}>Anterior</button>
-          {page + 1} / {Math.ceil(visible.length / 8)}
-          <button {...nav('next')} onClick={() => { if ((page + 1) * 8 < visible.length) setPage(page + 1); }}>Próxima</button>
+          {page + 1} / {Math.ceil(library.length / 8)}
+          <button {...nav('next')} onClick={() => { if ((page + 1) * 8 < library.length) setPage(page + 1); }}>Próxima</button>
           <button {...nav('pick-done')} className="folder-primary" onClick={back}>Concluir</button>
         </footer>
       </> : <>
@@ -188,7 +227,7 @@ export function SeriesEditor({ existing, close, deleted, game }: {
               aria-disabled={!ordered[i + dir]} onClick={() => move(id, dir)}>{dir < 0 ? '↑' : '↓'}</button>)}
           </div>)}
         </div>
-        {visible.length > 0 && <button {...nav('pick-games')} onClick={() => setMode('pick')}>Escolher jogos</button>}
+        {library.length > 0 && <button {...nav('pick-games')} onClick={() => setMode('pick')}>Escolher jogos</button>}
         <footer>
           {existing && <button {...nav('delete')} className="danger" onClick={() => setMode('delete')}>Excluir</button>}
           <button {...nav('cancel')} onClick={close}>Cancelar</button>

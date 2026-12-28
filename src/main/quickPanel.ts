@@ -1,7 +1,9 @@
 import os from 'node:os';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { FpsReading } from '../shared/fps';
 import type { QuickMetrics } from '../shared/quickPanel';
+import { PerformanceMonitor, type PlayingGame } from './performance';
 
 export function cpuTimes(cpus: ReturnType<typeof os.cpus>) {
   return cpus.reduce((sum, { times }) => ({
@@ -59,11 +61,16 @@ export async function folderBytes(root: string, signal: AbortSignal) {
 }
 
 export interface QuickSources {
-  game(): QuickMetrics['game'];
+  game(): PlayingGame & { title: string } | undefined;
   battery(): QuickMetrics['battery'];
+  /** Processos do jogo, para achar a placa que ele usa. */
+  pids?: (game: PlayingGame) => Promise<number[]>;
   pads(): NonNullable<QuickMetrics['pads']>;
   storage(): { roots: string[]; captures: string; saves: string };
   probe?: (signal: AbortSignal) => Promise<boolean>;
+  performance?: Pick<PerformanceMonitor, 'read' | 'stop'>;
+  /** Leitura do medidor aberto. O painel nunca liga o contador de quadros. */
+  fps?: () => FpsReading;
 }
 
 /** Só o painel expandido inicia rede, discos e leitura dos controles. */
@@ -78,16 +85,33 @@ export class QuickPanelService {
   private previous?: ReturnType<typeof cpuTimes>;
   private lastBasic?: { at:number; result:QuickMetrics };
 
-  constructor(private sources: QuickSources) {}
+  private performance: Pick<PerformanceMonitor, 'read' | 'stop'>;
+
+  constructor(private sources: QuickSources) { this.performance = sources.performance ?? new PerformanceMonitor({ pids: sources.pids }); }
+  /** Medidor por cima do jogo. O painel e ele dividem as mesmas leituras. */
+  private metering = false;
   get opened() { return !!this.controller; }
   open() { this.controller ??= new AbortController(); }
   close() {
     this.controller?.abort();
+    if (this.controller && !this.metering) this.performance.stop();
     this.controller = undefined;
     this.status = undefined;
     this.disks = undefined;
     this.folders = undefined;
   }
+  /** `detail`: algum item do medidor precisa da placa de vídeo ou da velocidade da CPU. */
+  meter(detail: boolean, now = Date.now()) {
+    if (this.metering && !detail && !this.controller) this.performance.stop();
+    this.metering = detail;
+    return { ...this.basic(now), performance: detail ? this.performance.read(this.sources.game(), now) : undefined };
+  }
+  closeMeter() {
+    if (this.metering && !this.controller) this.performance.stop();
+    this.metering = false;
+    if (!this.controller) this.stopBasic();
+  }
+  private playing(): QuickMetrics['game'] { const game = this.sources.game(); return game && { title: game.title, start: game.start }; }
   invalidateFolders() {
     this.files.clear();
     this.folders=undefined;
@@ -96,11 +120,11 @@ export class QuickPanelService {
 
   basic(now = Date.now()): QuickMetrics {
     // HUD e painel podem coexistir. Compartilha o mesmo intervalo de CPU.
-    if (this.lastBasic && now - this.lastBasic.at < 800) return { ...this.lastBasic.result, game:this.sources.game() };
+    if (this.lastBasic && now - this.lastBasic.at < 800) return { ...this.lastBasic.result, game:this.playing() };
     const next = cpuTimes(os.cpus());
     const total = os.totalmem();
     const result = { cpu:cpuUsage(this.previous,next), ram:total?Math.round((1-os.freemem()/total)*100):0,
-      battery:this.sources.battery(), game:this.sources.game() };
+      battery:this.sources.battery(), game:this.playing() };
     this.previous = next;
     this.lastBasic = { at:now, result };
     return result;
@@ -118,7 +142,9 @@ export class QuickPanelService {
     }
     // Não usamos MSAcpi_ThermalZoneTemperature. Pede administrador e costuma
     // reportar zonas ACPI que não correspondem à temperatura da CPU/GPU.
-    return { ...this.basic(now), pads:this.sources.pads(), network:{kind:networkKind(os.networkInterfaces()),...this.status},
+    const basic = this.basic(now);
+    const fps = this.sources.fps?.();
+    return { ...basic, fps:fps && {state:fps.state,fps:fps.fps}, performance:this.performance.read(this.sources.game()), pads:this.sources.pads(), network:{kind:networkKind(os.networkInterfaces()),...this.status},
       disks:this.disks, folders:this.folders };
   }
 

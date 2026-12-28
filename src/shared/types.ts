@@ -188,9 +188,9 @@ export interface LauncherApi {
   defaultsCancel(): Promise<void>;
   defaultsConfirm(token: string): Promise<{ settings: Settings; homeMotion?: boolean }>;
   pause(action: import('./pause').PauseCommand, token?: string): Promise<import('./pause').PauseReply>;
-  quick(command: 'open'|'read'|'close'|import('./quickPanel').QuickAction): Promise<{
-    metrics?: import('./quickPanel').QuickMetrics; settings?: Settings; hud?: boolean; error?: string;
-  }>;
+  quick(command: 'open'|'read'|'close'|import('./quickPanel').QuickAction|import('./quickPanel').MeterCommand): Promise<{
+    metrics?: import('./quickPanel').QuickMetrics; settings?: Settings; error?: string;
+  } & import('./quickPanel').MeterReply>;
   wireless(action:'state'|'review'|'confirm'|'cancel'|'release'|'scan',value?:import('./wireless').WirelessChange|string,secret?:string):Promise<import('./wireless').WirelessReply>;
   system(action:'state'|'review'|'confirm'|'cancel'|'keep'|'revert',value?:import('./system').SystemChange|string):Promise<import('./system').SystemReply>;
   onSystemNotice(cb:(message:string)=>void):()=>void;
@@ -201,8 +201,8 @@ export interface LauncherApi {
   vibrate(kind:import('./controllers').Haptic):Promise<void>;
   onQuickToggle(cb:()=>void):()=>void;
   onQuickSettings(cb:(settings:Settings)=>void):()=>void;
-  hudState():Promise<import('./quickPanel').QuickMetrics|undefined>;
-  onHud(cb:(metrics:import('./quickPanel').QuickMetrics)=>void):()=>void;
+  hudState():Promise<import('./meter').MeterFrame|undefined>;
+  onHud(cb:(frame:import('./meter').MeterFrame)=>void):()=>void;
   onInputMode(cb:(reply:import("./pause").PauseReply)=>void):()=>void;
   onInputBlock(cb:(on:boolean)=>void):()=>void;
   onGuide(cb:(held:boolean)=>void):()=>void;
@@ -428,6 +428,9 @@ export interface LauncherApi {
   music(): Promise<import('./settings').MusicTrack | null>;
   importMusic(): Promise<import('./settings').MusicTrack | null>;
   removeMusic(): Promise<void>;
+  libraryVideo(): Promise<import('./libraryBackground').LibraryVideo | null>;
+  /** Abre o seletor do Windows. null = desistiu. */
+  libraryVideoChoose(): Promise<import('./libraryBackground').LibraryVideo | null>;
   profiles(): Promise<import('./profiles').ProfilesState>;
   createProfile(input: import('./profiles').ProfileInput, retro: boolean): Promise<import('./profiles').ProfilesState>;
   editProfile(id: string, input: import('./profiles').ProfileInput): Promise<import('./profiles').ProfilesState>;
@@ -476,7 +479,14 @@ export interface LauncherApi {
   saveGridKey(key: string): Promise<string>;
   artOptions(appId: number, kind: ArtType): Promise<ArtOptions>;
   chooseArt(appId: number, kind: ArtType, token: string | null): Promise<Artwork>;
-  saveOrganization(data: Organization): Promise<void>;
+  /** `before` = o que a tela mostrava. Devolve o que ficou gravado, já com o que o robô ou a conta mudaram nesse meio-tempo. */
+  saveOrganization(data: Organization, before?: Organization): Promise<Organization>;
+  franchises(): Promise<import('./organization').FranchiseRobotState>;
+  /** Devolve o que dizer à pessoa: o que ela já mudou não é desfeito. */
+  undoFranchises(id: string): Promise<string>;
+  /** Sugestão do robô: aceitar ou não sugerir mais. */
+  answerFranchise(id: string, yes: boolean): Promise<void>;
+  onFranchises(cb: (notice: import('./organization').FranchiseNotice) => void): () => void;
   saveCollections(data: Collections): Promise<void>;
   achievements(appId: number, refresh?: boolean): Promise<AchievementResult>;
   trailer(appId: number): Promise<string | null>;

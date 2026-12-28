@@ -23,11 +23,13 @@ exports.drive = async () => {
     const chunks = [];
     req.on('data', c => chunks.push(c)); req.on('end', () => {
       const url = new URL(req.url, 'http://x'), q = url.searchParams, json = (code, v) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(v)); };
-      log.push({ method: req.method, path: url.pathname, q: q.get('q'), scope: q.get('scope') });
+      log.push({ method: req.method, path: url.pathname, q: q.get('q'), scope: q.get('scope'), hint: q.get('login_hint'), client: q.get('client_id') });
       const refuse = ([status, reason]) => json(status, { error: { code: status, errors: [{ reason }] } });
+      if (url.pathname === '/login' && state.deny) { res.writeHead(302, { location: `${q.get('redirect_uri')}/?state=${q.get('state')}&error=access_denied` }); return res.end(); }
       if (url.pathname === '/login') { res.writeHead(302, { location: `${q.get('redirect_uri')}/?state=${q.get('state')}&code=certo&scope=${encodeURIComponent(state.scope ?? q.get('scope'))}` }); return res.end(); }
       if (url.pathname === '/token') {
         const f = new URLSearchParams(Buffer.concat(chunks).toString());
+        if (state.badKey) return json(401, { error: 'invalid_client' });
         if (f.get('grant_type') === 'refresh_token' && !state.refresh) return json(400, { error: 'invalid_grant' });
         state.valid = ++state.tokens;
         return json(200, { access_token: 'a' + state.tokens, expires_in: 3600, ...(f.get('code') && { refresh_token: 'token-longo-das-roms' }) });

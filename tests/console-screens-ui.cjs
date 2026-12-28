@@ -9,7 +9,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, press, wa
   await until("window.api.retroState().then(s => s.data.games.length === 2)", 'ROMs');
   const games = await js("window.api.retroState().then(s => s.data.games.map(g => [g.system, g.id]))");
   await js("window.api.screenList().then(l => window.api.chooseSecond(l.find(s => !s.primary).id)).then(() => 0)");
-  const end = async () => { child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0); child = undefined; await wait(500); };
+  const end = async () => { child.real.kill(); child.exitCode = 0; child.emit('exit', 0); child.emit('close', 0); child = undefined; await wait(500); };
   const fits = s => js(`[...document.querySelectorAll('${s}')].every(e => { const r = e.getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1; })`);
   for (const [system, id] of games) {
     const name = system === 'wiiu' ? 'wiiu' : '3ds', names = system === 'wiiu' ? /Pro Controller[\s\S]*GamePad/ : /Só na TV[\s\S]*Segunda tela/;
@@ -47,6 +47,11 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, press, wa
     assert.match(await m.text(), /Vale igual em todos os consoles/); await m.shot('extras-iguais-' + name);
     await m.act('back'); await wait(200); assert.equal(await m.at(), 'pause-extras'); assert.ok(!m.win.isDestroyed(), 'B volta ao menu, não ao jogo');
     await m.act('back'); await wait(300); assert.ok(m.win.isDestroyed());
+    // Fechar: uma pergunta só, com o aviso; depois mostra que está fechando e força sozinho o programa de teste, que não atende ao pedido normal.
+    const { real } = child; m = await open(); await m.act('right'); await m.act('accept'); await m.ok("/não salvou[\\s\\S]*será perdido/.test(document.body.innerText)", 'Aviso');
+    await m.act('right'); await m.act('accept'); await m.ok("/Fechando o jogo/.test(document.body.innerText) && !document.querySelector('.cs-veil button')", 'Fechando'); await m.shot('home-fechando-' + name);
+    assert.equal(real.exitCode ?? real.signalCode, null, 'o pedido normal vem primeiro');
+    await until(() => (real.exitCode ?? real.signalCode) !== null, 'Forçado'); await until(() => m.win.isDestroyed(), 'Menu fechado');
     await end();
   }
 }, dir => {
@@ -64,7 +69,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, press, wa
   put('catalog.json', JSON.stringify({ version: 1, library: null, onboardingDone: true, migrated: true, userData: { favorites: [], progress: {} }, retro: { emulators, games: [], play: {}, systems: { wiiu: system('wiiu', 'emu-cemu0001'), n3ds: system('n3ds', 'emu-azahar01') } } }));
   const cp = require('node:child_process'), spawn = cp.spawn;
   cp.spawn = (file, ...args) => {
+    if (/taskkill\.exe$/i.test(file)) assert.deepEqual(args[0].slice(0, 2), ['/PID', String(child.pid)]);
     if (file !== cemu && file !== azahar) return spawn(file, ...args);
-    child = Object.assign(new EventEmitter(), { pid: 99999999, exitCode: null }); const c = child; setImmediate(() => c.emit('spawn')); return child;
+    // Uma cópia do ping do Windows, sem janela, no lugar do emulador. Fecha sozinha se o teste for interrompido.
+    const real = spawn(path.join(process.env.SystemRoot, 'System32', 'PING.EXE'), ['-n', '120', '127.0.0.1'], { windowsHide: true, stdio: 'ignore' });
+    child = Object.assign(new EventEmitter(), { pid: real.pid, exitCode: null, real }); const c = child; setImmediate(() => c.emit('spawn')); return child;
   };
 });

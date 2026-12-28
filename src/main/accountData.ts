@@ -15,16 +15,17 @@ import type { PlaySession } from '../shared/backlog';
 import { validSettingsPatch, type Settings } from '../shared/settings';
 import type { CloudAccountData } from '../shared/cloud';
 
-export type AccountData = Pick<Catalog, 'controllers' | 'avatar' | 'homeMotion' | 'homeSections' | 'organization' | 'collections' | 'userData' | 'backlogs'> &
+export type AccountData = Pick<Catalog, 'controllers' | 'avatar' | 'homeMotion' | 'homeSections' | 'organization' | 'franchiseMemory' | 'collections' | 'userData' | 'backlogs'> &
   { settings: Partial<Settings>; play: RetroData['play'] };
 export interface SavedAchievements { source: ShelfSource; key: string; title: string; entries: ShelfEntry[] }
 
 /** Preferências que dependem deste PC, da tela ou dos programas instalados nele. */
 const LOCAL = new Set<string>(['autoUpdate', 'steamSilentStart', 'returnAfterGame', 'shutdownOnMenuExit', 'hidDirect', 'pauseFreeze', 'launchOnTop', 'cloudAuto', 'epicLibrary', 'gogLibrary',
-  'autoHdr', 'twoScreens', 'extraButtons', 'syncStart', 'diskWarning', 'fluidity', 'textScale', 'retroBox', 'volume', 'musicVolume', 'mouseSpeed'] satisfies (keyof Settings)[]);
+  'autoHdr', 'twoScreens', 'extraButtons', 'syncStart', 'diskWarning', 'fluidity', 'textScale', 'retroBox', 'volume', 'musicVolume', 'mouseSpeed',
+  'libraryBackground', 'libraryDim', 'libraryVideoVolume', 'libraryVideoMuted'] satisfies (keyof Settings)[]);
 type Tree = Record<string, unknown>;
 /** Tudo o que vai para a conta. Um campo que esta versão não conhece fica lá, intacto. */
-const FIELDS = new Set<string>(['settings', 'controllers', 'avatar', 'homeMotion', 'homeSections', 'organization', 'collections', 'userData', 'backlogs', 'play'] satisfies (keyof AccountData)[]);
+const FIELDS = new Set<string>(['settings', 'controllers', 'avatar', 'homeMotion', 'homeSections', 'organization', 'franchiseMemory', 'collections', 'userData', 'backlogs', 'play'] satisfies (keyof AccountData)[]);
 const tidy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const tree = (v: unknown): v is Tree => !!v && typeof v === 'object' && !Array.isArray(v);
 const entries = (v: unknown) => tree(v) ? Object.entries(v).filter(([k]) => k !== '__proto__') : [];
@@ -34,16 +35,16 @@ export function pick(c: Catalog, base?: AccountData): AccountData {
   const settings = Object.fromEntries(entries(c.settings).filter(([k]) => !LOCAL.has(k))) as Partial<Settings>;
   if (settings.soundPack?.startsWith('user-')) { delete settings.soundPack; if (base?.settings.soundPack) settings.soundPack = base.settings.soundPack; }
   return tidy({ settings, controllers: c.controllers, avatar: c.avatar === 'custom' ? base?.avatar : c.avatar, homeMotion: c.homeMotion, homeSections: c.homeSections,
-    organization: c.organization, collections: c.collections, userData: c.userData, backlogs: c.backlogs ?? {}, play: c.retro?.play ?? {} });
+    organization: c.organization, franchiseMemory: c.franchiseMemory, collections: c.collections, userData: c.userData, backlogs: c.backlogs ?? {}, play: c.retro?.play ?? {} });
 }
 /** Põe os dados da conta no catálogo, sem tocar no que é deste PC. */
 export function place(c: Catalog, d: AccountData): Catalog {
   const settings = { ...Object.fromEntries(entries(c.settings).filter(([k]) => LOCAL.has(k))), ...d.settings } as Partial<Settings>;
   if (c.settings?.soundPack?.startsWith('user-')) settings.soundPack = c.settings.soundPack;
-  const { controllers, homeMotion, homeSections, organization, collections, userData, backlogs } = d;
+  const { controllers, homeMotion, homeSections, organization, franchiseMemory, collections, userData, backlogs } = d;
   if (d.avatar !== undefined && !validAvatar(d.avatar) || homeMotion !== undefined && typeof homeMotion !== 'boolean' || homeSections !== undefined && !validSections(homeSections)) throw new Error('Dados inválidos.');
   return validateCatalog(tidy({ ...c, settings, avatar: c.avatar === 'custom' ? c.avatar : d.avatar ?? c.avatar,
-    controllers: controllers ?? c.controllers, homeMotion: homeMotion ?? c.homeMotion, homeSections: homeSections ?? c.homeSections, organization: organization ?? c.organization,
+    controllers: controllers ?? c.controllers, homeMotion: homeMotion ?? c.homeMotion, homeSections: homeSections ?? c.homeSections, organization: organization ?? c.organization, franchiseMemory: franchiseMemory ?? c.franchiseMemory,
     collections: collections ?? c.collections, userData: userData ?? c.userData, backlogs, retro: { ...(c.retro ?? emptyRetro()), play: d.play } }));
 }
 
@@ -87,9 +88,26 @@ export function join(base: unknown, mine: unknown, theirs: unknown, name = ''): 
   }
   return base === undefined ? theirs : mine;
 }
+/** Franquias do robô: o que foi apagado, ou tirado, em um dos PCs não volta pelo outro. */
+function keepGone(base: AccountData | undefined, sides: AccountData[], out: AccountData) {
+  const find = (d: AccountData | undefined, id: string) => d?.organization?.franchises.find(f => f.id === id), made = (d: AccountData | undefined, id: string) => d?.franchiseMemory?.made[id];
+  if (!out.organization) return;
+  out.organization = { ...out.organization, franchises: out.organization.franchises.flatMap(f => {
+    let gameIds = f.gameIds;
+    for (const side of sides) {
+      const put = made(side, f.id), here = find(side, f.id), was = find(base, f.id), before = made(base, f.id);
+      if (!put) continue;
+      // Se a falta já era conhecida e o outro lado tem, foi a pessoa que pôs de volta.
+      if (!here) { if (was || !before) return []; continue; }
+      gameIds = gameIds.filter(id => here.gameIds.includes(id) || !put.includes(id) || !!before?.includes(id) && !was?.gameIds.includes(id));
+    }
+    return [{ ...f, gameIds }];
+  }) };
+}
 /** `join` mais os cuidados que dependem do sentido dos dados. */
 export function joinData(base: AccountData | undefined, mine: AccountData, theirs: AccountData): AccountData {
   const d = join(base, mine, theirs) as AccountData;
+  keepGone(base, [mine, theirs], d);
   if (d.collections) {
     const ids = new Set([...automatic, ...d.collections.folders].map(f => f.id));
     d.collections = { ...d.collections, pinned: d.collections.pinned.filter(id => ids.has(id)) };

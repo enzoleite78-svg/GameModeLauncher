@@ -88,10 +88,10 @@ function Box({ view }: { view: PickerView }) {
 
 function Title({ view }: { view: PickerView }) {
   const [bad, setBad] = useState('');
-  return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : view.title;
+  return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : <span className="rp-name">{view.title}</span>;
 }
 
-export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false, size = 'medium', became }: {
+export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false, size = 'medium', became, start, scope = kind }: {
   kind: 'pc' | 'retro'; layout: 'classic' | 'vitrine'; filters: PickerFilter[];
   /** Jogos do filtro, já em ordem. A referência só pode mudar quando os dados mudam. */
   select: (filter: string) => T[]; view: (item: T) => PickerView;
@@ -103,11 +103,16 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
   size?: 'small' | 'medium' | 'large';
   /** O item que tomou o lugar de outro, como o jogo que acabou de ser instalado. */
   became?: (id: string) => string | undefined;
+  /** Filtro de abertura; sem ele, vale o primeiro. */
+  start?: string;
+  /** Lembrança própria do filtro e do jogo, para uma visita que não mexe na da tela. */
+  scope?: string;
 }) {
-  const memory = memoryOf(kind, filters[0]?.id ?? 'all');
+  const first = start ?? filters[0]?.id ?? '';
+  const memory = memoryOf(scope, first);
   const [filter, setFilter] = useState(memory.filter);
   const [grid, setGrid] = useState(memory.grid);
-  const current = filters.some(f => f.id === filter) ? filter : filters[0]?.id ?? 'all';
+  const current = filters.some(f => f.id === filter) ? filter : first;
   const list = useMemo(() => select(current), [select, current]);
   const [selected, setSelected] = useState(memory.game);
   // O escolhido saiu da lista: vale quem tomou o lugar dele ou, no mesmo filtro, o vizinho.
@@ -230,7 +235,7 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
       <div className="rp-info">
         <h1 key={game.id}><Title view={now} /></h1>
         <p className="rp-facts">{now.favorite && <span aria-label="Favorito">★</span>}{now.facts.map((f, i) => <span key={i}>{f}</span>)}{now.cloud && <CloudChip id={now.cloud} />}{now.missing && <span className="danger">{now.missing}</span>}</p>
-        {!grid && !vitrine && now.desc && <p className="rp-desc">{now.desc}</p>}
+        {!grid && !vitrine && now.desc && <div className="rp-about"><p className="rp-desc">{now.desc}</p></div>}
       </div>
       <div className="rp-view" ref={row}>
         <div className="rp-row" style={{ '--at': at, '--lines': Math.ceil(list.length / cols) } as CSSProperties}>

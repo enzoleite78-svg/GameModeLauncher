@@ -5,7 +5,7 @@ import type { CloudPlace, CloudPlan, CloudSlot } from '../../shared/cloud';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
-import { AccountButtons, ChooseModal, date, files, size } from './CloudSaves';
+import { AccountButtons, ChooseModal, files, size, stamp } from './CloudSaves';
 import { Modal, nav } from './Modal';
 
 type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
@@ -98,7 +98,7 @@ export function EmulatorCloudModal({ ids, close, toast }: { ids?: string[]; clos
     {plan && connected && step === 'list' && <>
       <p className="rs-note">{places.length ? 'Confira cada pasta. Selecione uma para mudar o que ela usa na nuvem. Se os saves forem diferentes, o launcher pergunta qual fica.' : 'Todas as pastas encontradas já estão na nuvem.'}</p>
       <div className="cloud-options scroll">{places.map(p => <button key={p.key} {...nav('ec-place-' + p.key)} disabled={!!busy || !!p.problem} aria-pressed={chosen.includes(p)} onClick={() => { setTarget(p); setStep('pick'); }}>
-        <b>{title(p)}</b><span className="ec-choice">{describe(p)}</span><span>{p.path} · {p.files ? `${files(p.files)} · ${size(p.bytes)} · ${date(p.newest)}` : 'vazia por enquanto'}</span></button>)}</div>
+        <b>{title(p)}</b><span className="ec-choice">{describe(p)}</span><span>{p.path} · {p.files ? `${files(p.files)} · ${size(p.bytes)} · ${stamp('mudou em', p.newest)}` : 'vazia por enquanto'}</span></button>)}</div>
       {plan.done.map((d, i) => <p key={i} className="rs-note">{d.emulator} · {d.label}: {d.by === 'sync-app' ? 'o GameModeSync deste PC já cuida.' : 'já está na nuvem do launcher.'}</p>)}
       {plan.notes.map((n, i) => <p key={i} className="rs-note">{n.emulator}: {n.text}</p>)}
       {busy && <p role="status">{busy}</p>}
@@ -107,7 +107,7 @@ export function EmulatorCloudModal({ ids, close, toast }: { ids?: string[]; clos
       <button {...nav('ec-new')} aria-pressed={choice[target.key] === 'new'} onClick={() => pick('new')}><b>Criar uma pasta nova</b><span>Este PC vira a primeira cópia</span></button>
       <button {...nav('ec-skip')} aria-pressed={choice[target.key] === 'skip'} onClick={() => pick('skip')}><b>Não ligar agora</b></button>
       {[...plan.games].filter(g => !places.some(p => p !== target && choice[p.key] === g.id)).sort((a, b) => Number(b.id === target.match) - Number(a.id === target.match)).map(g => <button key={g.id} {...nav('ec-game-' + g.id)} aria-pressed={choice[target.key] === g.id} onClick={() => pick(g.id)}>
-        <b>Usar “{g.name}”</b><span>{g.id === target.match ? 'Parece ser esta · ' : ''}{g.when ? `${size(g.bytes)} · ${date(g.when)} · ${g.device}` : 'Ainda sem save'}</span></button>)}
+        <b>Usar “{g.name}”</b><span>{g.id === target.match ? 'Parece ser esta · ' : ''}{g.when ? `${size(g.bytes)} · ${stamp('enviado em', g.when)} · ${g.device}` : 'Ainda sem save'}</span></button>)}
     </div>}
     {step === 'done' && <div className="cloud-list">{done.map(r => <div key={r.place.key}><strong>{title(r.place)}</strong><span /><span className={'cloud-status ' + r.tone}>{r.text}</span></div>)}</div>}
     <footer>

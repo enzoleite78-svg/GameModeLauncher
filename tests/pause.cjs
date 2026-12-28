@@ -3,11 +3,11 @@ const test = require('node:test');
 const { buildSync } = require('esbuild');
 
 // Carrega os módulos isolados, sem criar janela nem enviar comandos ao Windows.
-function load(entry, mocks = {}) {
+function load(entry, mocks = {}, timer = setTimeout) {
   const mod = {};
   const code = buildSync({ entryPoints: ['src/main/' + entry + '.ts'], bundle: true, platform: 'node',
     external: ['electron', 'koffi', ...Object.keys(mocks)], write: false }).outputFiles[0].text;
-  new Function('module', 'require', code)(mod, id => mocks[id] ?? require(id));
+  new Function('module', 'require', 'setTimeout', '__dirname', code)(mod, id => mocks[id] ?? require(id), timer, __dirname);
   return mod.exports;
 }
 const { NativeInput } = load('native/input');
@@ -150,15 +150,16 @@ test('Steam revalida criação, ignora novos processos e não usa /T nem /F', as
 });
 
 // Substitui todas as operações nativas para testar confirmação e troca de sessão.
+// As esperas passam 20 vezes mais rápido: 100 ms viram 5 ms.
 function menu(game) {
   const calls = [];
   const { Overlay } = load('overlay', { electron: {}, './native/windows': {
-    closeRetro: async (...args) => { calls.push(args); return true; }, alive: () => game.open !== false, hasWindow: () => true, closeTargets: async (...args) => { calls.push(args); return true; },
+    closeRetro: async (...args) => { calls.push(args); return true; }, alive: t => game.open !== false && !game.gone?.includes(t.pid), hasWindow: () => game.window !== false, processTarget: pid => ({ file: 'C:\\Emu\\emulador.exe', pid }), closeTargets: async (...args) => { calls.push(args); return true; },
     steamTargets: async () => [{ file: 'Aurora.exe', pid: 15 }],
     closeSteam: async (...args) => { calls.push(args); return true; },
     shutdown: async () => { calls.push('shutdown'); return true; },
     suspend: () => { calls.push('suspend'); return true; },
-  } });
+  } }, (fn, ms) => setTimeout(fn, ms / 20));
   const overlay = new Overlay({ isDestroyed: () => true }, '', () => game);
   overlay.window = { destroy() {} };
   overlay.game = { ...game };
@@ -180,7 +181,7 @@ test('Steam mostra nomes, sem PID, e não encerra uma sessão substituta', async
   const game = { start: 1, target: 1, dir: 'pasta' };
   const { calls, invoke } = menu(game);
   const { prompt } = await invoke('close');
-  assert.equal(prompt.detail, 'Aurora.exe');
+  assert.equal(prompt.detail, 'O que você não salvou dentro do jogo será perdido. Vai fechar: Aurora.exe');
   game.start++;
   await invoke('confirm', prompt.token);
   assert.deepEqual(calls, []);
@@ -188,7 +189,7 @@ test('Steam mostra nomes, sem PID, e não encerra uma sessão substituta', async
 test('fechar o jogo de PC fecha o menu junto, mesmo quando um processo recusa o pedido', async () => {
   const game = { start: 1, target: 1, dir: 'pasta' }, { overlay, invoke } = menu(game);
   const { prompt } = await invoke('close');
-  setTimeout(() => { game.open = false; }, 150);
+  setTimeout(() => { game.open = false; }, 100);
   assert.deepEqual(await invoke('confirm', prompt.token), {}); assert.equal(overlay.window, undefined); assert.equal(overlay.game, undefined);
 });
 test('Epic, GOG e jogo adicionado à mão também fecham pelo menu', async () => {
@@ -197,16 +198,73 @@ test('Epic, GOG e jogo adicionado à mão também fecham pelo menu', async () =>
   const { prompt } = await invoke('close'); game.open = false;
   assert.deepEqual(await invoke('confirm', prompt.token), {}); assert.equal(calls.length, 1); assert.equal(overlay.window, undefined);
 });
-test('Retrô exige outra confirmação antes de forçar a mesma árvore', async () => {
-  const { calls, invoke } = menu({ start: 1, pid: 22, target: { retro: 'Teste' } });
-  const first = await invoke('close');
+const until = async ok => { for (let i = 0; i < 400 && !ok(); i++) await new Promise(r => setTimeout(r, 5)); assert.ok(ok()); };
+test('Retrô: uma pergunta só, que avisa da perda, e depois força sozinho a mesma árvore', async () => {
+  const game = { start: 1, pid: 22, target: { retro: 'Teste' } }, { calls, overlay, invoke } = menu(game);
+  const { prompt } = await invoke('close');
+  assert.match(prompt.detail, /não salvou.*será perdido.*emulador\.exe/); assert.match(prompt.wait, /Fechando/);
   assert.deepEqual(calls, []);
-  const second = await invoke('confirm', first.prompt.token);
-  assert.match(second.prompt.title, /Forçar/);
-  assert.notEqual(first.prompt.token, second.prompt.token);
-  assert.deepEqual(calls, [[22, false]]);
-  await invoke('confirm', second.prompt.token);
+  const reply = invoke('confirm', prompt.token);
+  await until(() => calls.length === 2); game.open = false;
+  assert.deepEqual(await reply, {}); assert.equal(overlay.window, undefined);
   assert.deepEqual(calls, [[22, false], [22, true]]);
+});
+test('PC: força sozinho só os processos confirmados que continuam abertos', async () => {
+  const game = { start: 1, target: 'epic:x', gone: [] }, { calls, overlay, invoke } = menu(game);
+  overlay.targets = async () => [{ file: 'Aurora.exe', pid: 15 }, { file: 'Apoio.exe', pid: 16 }];
+  const { prompt } = await invoke('close');
+  // Um programa que abriu depois da pergunta não entra na lista.
+  overlay.targets = async () => [15, 16, 17].map(pid => ({ file: pid + '.exe', pid }));
+  const reply = invoke('confirm', prompt.token);
+  await until(() => calls.length === 1); game.gone = [16];
+  await until(() => calls.length === 2); game.open = false;
+  assert.deepEqual(await reply, {}); assert.equal(overlay.window, undefined);
+  assert.deepEqual(calls.map(([, targets, , force]) => [targets.map(t => t.pid), force]), [[[15, 16], false], [[15], true]]);
+});
+test('o emulador que fechou a janela tem mais tempo para gravar o save', async () => {
+  const game = { start: 1, pid: 22, target: { retro: 'Teste' } }, { calls, invoke } = menu(game);
+  const { prompt } = await invoke('close');
+  let checks = 0;
+  Object.defineProperty(game, 'open', { get: () => ++checks < 90 });
+  const reply = invoke('confirm', prompt.token); await until(() => calls.length === 1); game.window = false;
+  assert.deepEqual(await reply, {}); assert.deepEqual(calls, [[22, false]]);
+});
+test('partida trocada ou menu fechado durante a espera: nada é forçado', async () => {
+  for (const change of ['partida', 'menu']) {
+    const game = { start: 1, pid: 22, target: { retro: 'Teste' } }, { calls, overlay, invoke } = menu(game);
+    const { prompt } = await invoke('close'), reply = invoke('confirm', prompt.token);
+    await until(() => calls.length === 1);
+    if (change === 'menu') overlay.dismiss(); else game.start++;
+    await reply; assert.deepEqual(calls, [[22, false]]);
+  }
+});
+
+// O Windows de mentira encolhe a janela nova para a área livre e, ao mostrar, a empurra para dentro dela.
+test('o pause e o acesso rápido cobrem o monitor inteiro do jogo, com a barra do Windows em qualquer lado', () => {
+  const { EventEmitter } = require('node:events'), same = (a, b) => ['x', 'y', 'width', 'height'].every(k => a[k] === b[k]);
+  const bounds = { x: 1707, y: 0, width: 1707, height: 960 };
+  for (const workArea of [{ ...bounds, y: 34, height: 926 }, { ...bounds, height: 926 }, { ...bounds, x: 1747, width: 1667 }, { ...bounds, width: 1667 }, bounds])
+    for (const kind of [undefined, 'quick']) {
+      const display = { bounds, workArea }, screen = Object.assign(new EventEmitter(), { screenToDipPoint: p => p, getDisplayNearestPoint: p => (assert.deepEqual(p, { x: 3000, y: 500 }), display), getDisplayMatching: () => display });
+      let made;
+      class BrowserWindow extends EventEmitter {
+        constructor(o) { super(); made = this; this.now = { x: o.x, y: o.y, width: Math.min(o.width, workArea.width), height: Math.min(o.height, workArea.height) }; this.crossing = true;
+          this.webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {}, send() {} }); }
+        // Na primeira vez em outra escala, o tamanho sai errado.
+        setBounds(r) { this.now = this.crossing ? { ...r, width: r.width + 200 } : { ...r }; this.crossing = false; }
+        getBounds() { return this.now; }
+        showInactive() { if (!same(this.now, display.bounds)) this.now = { ...workArea }; }
+        setAlwaysOnTop() {} focus() {} loadURL() { return Promise.resolve(); } destroy() { this.emit('closed'); }
+      }
+      const { Overlay } = load('overlay', { electron: { BrowserWindow, screen }, './native/windows': { previousWindow: () => ({ x: 3000, y: 500 }) } });
+      const game = { start: 1, target: 1 }, overlay = new Overlay({ isDestroyed: () => true, isFocused: () => false }, '', () => game);
+      overlay.toggle(kind); made.emit('ready-to-show');
+      assert.deepEqual(made.now, bounds);
+      // A resolução volta ao normal quando um jogo em tela cheia exclusiva sai da frente.
+      display.bounds = { x: 1707, y: 0, width: 2560, height: 1440 }; screen.emit('display-metrics-changed');
+      assert.deepEqual(made.now, display.bounds);
+      overlay.dismiss(); assert.equal(screen.listenerCount('display-metrics-changed'), 0);
+    }
 });
 
 // Revisão da etapa 1: XInputGetStateEx grava 20 bytes (XINPUT_STATE_EX).

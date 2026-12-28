@@ -138,8 +138,8 @@ export function HomeMenu({ game, prompt, message, command, keys }: {
       </div>
     </Stage></div>
     {prompt && <div className="cs-veil" data-nav-layer key={prompt.token} style={paint(kind)}>
-      <section role="alertdialog" aria-modal="true" aria-labelledby="pause-title"><h2 id="pause-title">{prompt.title}</h2><p>{prompt.detail}</p>
-        <div><button {...nav('pause-cancel')} onClick={() => void command('cancel')}>Cancelar</button><button {...nav('pause-confirm')} onClick={() => void command('confirm')}>{prompt.accept}</button></div></section></div>}
+      <section role="alertdialog" aria-modal="true" aria-labelledby="pause-title"><h2 id="pause-title">{prompt.title}</h2><p role="status">{prompt.waiting ? prompt.wait : prompt.detail}</p>
+        {!prompt.waiting && <div><button {...nav('pause-cancel')} onClick={() => void command('cancel')}>Cancelar</button><button {...nav('pause-confirm')} onClick={() => void command('confirm')}>{prompt.accept}</button></div>}</section></div>}
   </main>;
 }
 

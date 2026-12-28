@@ -70,6 +70,19 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, press, pad, wa
   assert.equal(fs.readFileSync(at('Emu/Saves/a.srm'), 'utf8'), 'save do Deck');
   await click('ec-close'); await until('!' + has('rs-cloud-open'), 'nada mais a ligar');
   assert.match(await js("document.querySelector('.retro-setup').innerText"), /Todas as pastas encontradas já estão na nuvem/);
+  // Jogo do PC com duas pastas possíveis e um de mesmo nome na nuvem: nada vem marcado em nenhum dos passos.
+  const pressed = "document.querySelectorAll('.folder-dialog [aria-pressed=true]').length", off = k => js(`document.querySelector('[data-nav-key=${k}]').disabled`);
+  await js("window.__debug.go('library')"); await until(has('lib-' + ID), 'jogo'); await click('lib-' + ID); await until(has('cloud-connect-' + ID), 'botão da nuvem'); await click('cloud-connect-' + ID);
+  await until(has('cloud-folder-option-1'), 'duas pastas'); await wait(200); assert.equal(await key(), 'cloud-folder-option-0'); assert.equal(await js(pressed), 0); assert.equal(await off('cloud-ok'), true);
+  assert.match(await js(dialog), /mais de uma pasta/); assert.match(await js(dialog), /cuida só da pasta que você escolher/); await capture('pasta-duas');
+  await click('cloud-rescan'); await until("document.activeElement.dataset.navKey === 'cloud-rescan'", 'procurou de novo'); assert.equal(await js(pressed), 0);
+  await click('cloud-folder-option-0'); await until("document.querySelector('[data-nav-key=cloud-ok]')?.innerText === 'Continuar'", 'próximo passo'); await click('cloud-ok');
+  await until(has('cloud-join-ok'), 'juntar'); await wait(200); assert.match(await key(), /^cloud-game-/); assert.equal(await js(pressed), 0); assert.equal(await off('cloud-join-ok'), true);
+  assert.match(await js(dialog), /Já existe na nuvem[\s\S]*Steam Deck[\s\S]*1 arquivo[\s\S]*Criar separado: Castelo Azul 2/); await capture('juntar');
+  await pad(1); await until(has('cloud-ok'), 'B volta para as pastas'); assert.ok(await js("!!document.querySelector('.folder-dialog')")); await click('cloud-folder-option-0'); await click('cloud-ok'); await until(has('cloud-join-ok'), 'juntar de novo');
+  await js("document.querySelector('.folder-dialog [data-nav-key^=cloud-game-]').click()"); await wait(150); await click('cloud-join-ok'); await until(has('cloud-choose-local'), 'qual save fica');
+  assert.equal(await key(), 'cloud-choose-cancel'); assert.match(await js(dialog), /não é somado/); await capture('juntar-escolha');
+  await click('cloud-choose-local'); await until("!document.querySelector('.folder-dialog')", 'juntou'); assert.equal(fs.readFileSync(at('Documents/Castelo A/1'), 'utf8'), 'daqui A'); assert.equal(fs.readFileSync(at('Documents/Castelo B/1'), 'utf8'), 'daqui B');
   await js("window.__debug.settings({ retroTheme: 'light' })"); await wait(500); await capture('emus-claro');
   console.log('Robots OK');
 }, dir => {
@@ -79,6 +92,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, press, pad, wa
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) dots.set([90 + x / 8, 60 + y / 5 + 40 * Math.sin(x / 40), 120 + 60 * Math.sin((x + y) / 60), 255], (y * w + x) * 4);
   fs.writeFileSync(shot, require('electron').nativeImage.createFromBitmap(dots, { width: w, height: h }).toPNG()); process.on('exit', () => fs.rmSync(shot, { force: true }));
   put('local-games.json', JSON.stringify({ version: 1, games: [{ id: ID, name: 'Castelo Azul', exe: put('Jogos/Castelo/castelo.exe'), args: [], cwd: at('Jogos/Castelo') }] }));
+  put('Documents/Castelo A/1', 'daqui A'); put('Documents/Castelo B/1', 'daqui B');
+  put('nuvem/pastas.json', JSON.stringify([{ name: 'Castelo Azul', steam: 0, saves: ['<winDocuments>/Castelo A', '<winDocuments>/Castelo B'] }]));
   put('boxart/base.json', JSON.stringify({ v: 1, at: Date.now() }));
   put('boxart/base-pc.json', JSON.stringify([{ s: 0, t: 'Castelo Azul', n: ['castelo azul'], i: ['a.jpg', 'b.jpg'] }]));
   put('boxart/base-snes.json', JSON.stringify([{ t: 'Grande Aurora do Norte', n: ['grande aurora do norte'], i: [['back', 'Brazil', 'verso.png']] }, { t: 'Norte e Sul', n: ['norte sul'], i: [['back', '', 'x.png']] }]));

@@ -39,9 +39,11 @@ main.pause[hidden]{display:none}
 .quick-settings button[aria-disabled=true]{opacity:.55}
 .quick-order{display:grid;grid-template-columns:1fr auto auto;gap:.35rem;margin:.3rem 0}
 .quick-order button:first-child{text-align:left}
-.quick-hud{position:absolute;inset:0 0 auto auto;min-height:3.3rem;padding:.55rem .7rem;color:#e9f7ff;background:#101b2bed;border:1px solid #80dbff66;
-  border-radius:.75rem;display:flex;align-items:center;gap:.65rem;font-size:.9rem;font-variant-numeric:tabular-nums}
-.quick-hud strong,.quick-hud b{color:#7ceaff}
+/* Com a tela em pé, os títulos do Sistema cresciam mais que os outros do painel. */
+.quick-drawer .system-quick-layout .system-card h2{font-size:1rem}
+.meter-controls p{margin:.5rem 0;font-size:.88rem;line-height:1.4;color:#bbcee2}
+.meter-controls h3{margin:.9rem 0 .2rem;font-size:.95rem;color:#88e7ff}
+.quick-drawer .meter-controls button[aria-pressed=true]:not(:focus){border-color:var(--accent);background:#5ce4ff22}
 @media (prefers-reduced-motion:reduce){.quick-drawer[data-leaving]{animation:none}}
 @media (orientation:portrait){
   /* Tudo cresce junto: letras, linhas e ícones mantêm a mesma proporção da paisagem. */

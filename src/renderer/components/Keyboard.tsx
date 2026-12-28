@@ -2,7 +2,7 @@ import { useLayoutEffect,useRef,useState } from 'react';
 import { nav } from './Modal';
 import { activate,focusByKey,move } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { onNativeAction,padMoving,type Action } from '../lib/input';
+import { onNativeAction,type Action } from '../lib/input';
 import './keyboard.css';
 
 type Props={value:string;change:(s:string)=>void;cancel:()=>void;pad?:'hex'|'name'|'secret'|'note'|'args'|'url';masked?:boolean;native?:boolean;external?:(token:string)=>void;theme?:string};
@@ -71,6 +71,7 @@ export function Keyboard({value,change,cancel,pad='name',masked,native,external,
  </section>;
 }
 
+// Abre com A ou clique no campo; só passar o foco não abre. Quem tem teclado próprio usa preventDefault no clique.
 // Campos HTML existentes continuam usando seus eventos input e validações React.
 export function AutoKeyboard(){
  const [preview,setPreview]=useState('');
@@ -80,14 +81,13 @@ export function AutoKeyboard(){
  },[]);
  const [field,set]=useState<HTMLInputElement|HTMLTextAreaElement>();
  const [value,change]=useState('');
- const restoring=useRef(false);
  useLayoutEffect(()=>{
- const focus=(e:FocusEvent)=>{
+ const click=(e:MouseEvent)=>{
  const el=e.target;
- if(restoring.current||!padMoving||!(el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement&&['text','password','search','url'].includes(el.type))||el.readOnly||el.disabled)return;
+ if(e.defaultPrevented||!(el instanceof HTMLTextAreaElement||el instanceof HTMLInputElement&&['text','password','search','url'].includes(el.type))||el.readOnly||el.disabled)return;
  change(el.value);set(el);
  };
- document.addEventListener('focusin',focus);return()=>document.removeEventListener('focusin',focus);
+ document.addEventListener('click',click);return()=>document.removeEventListener('click',click);
  },[]);
  const dialog=useRef<HTMLDialogElement>(null);
  useLayoutEffect(()=>{if(field){dialog.current?.showModal();focusByKey('key-0',false);}},[field]);
@@ -97,5 +97,5 @@ export function AutoKeyboard(){
  const proto=field instanceof HTMLInputElement?HTMLInputElement.prototype:HTMLTextAreaElement.prototype;
  Object.getOwnPropertyDescriptor(proto,'value')?.set?.call(field,field.maxLength>=0?s.slice(0,field.maxLength):s);
  field.dispatchEvent(new Event('input',{bubbles:true}));change(field.value);
- }} cancel={()=>{restoring.current=true;dialog.current?.close();set(undefined);change('');field.focus();queueMicrotask(()=>restoring.current=false);}}/></dialog>:null;
+ }} cancel={()=>{dialog.current?.close();set(undefined);change('');field.focus();}}/></dialog>:null;
 }

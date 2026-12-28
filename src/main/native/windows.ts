@@ -191,7 +191,7 @@ export function sessionStart(): number | null {
     return time > 0n ? Number(time / 10000n) - 11644473600000 : null;
   } finally { freeInfo(at); }
 }
-export interface TopWindow { hwnd: number | bigint; pid: number; title: string; owned: boolean; width?: number; height?: number }
+export interface TopWindow { hwnd: number | bigint; pid: number; title: string; owned: boolean; /** Canto, em pixels do Windows. */ x?: number; y?: number; width?: number; height?: number }
 export function topWindows(pids: ReadonlySet<number>, minimized = false): TopWindow[] {
   const found: TopWindow[] = [];
   if (!findWindow || !owner || !visible || !pids.size) return found;
@@ -208,6 +208,7 @@ export function topWindows(pids: ReadonlySet<number>, minimized = false): TopWin
     const area = Buffer.alloc(16);
     const sized = !!rect?.(hwnd, area);
     found.push({ hwnd, pid: pid.readUInt32LE(), title: buffer.toString('utf16le', 0, length * 2), owned: !!ownerWindow?.(hwnd, 4),
+      x: sized ? area.readInt32LE(0) : undefined, y: sized ? area.readInt32LE(4) : undefined,
       width: sized ? area.readInt32LE(8) - area.readInt32LE(0) : undefined, height: sized ? area.readInt32LE(12) - area.readInt32LE(4) : undefined });
   }
   return found;

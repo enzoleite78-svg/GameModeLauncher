@@ -37,7 +37,9 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   assert.ok((await sections()).includes('system'));
   // Os cartões só de leitura também podem ser alcançados com o direcional.
   await pad(0);
-  assert.match(await key(),/^quick-read-/);
+  assert.equal(await key(),'meter-level-off');
+  for(let i=0;i<12&&!/^quick-read-/.test(await key());i++)await pad(13);
+  assert.equal(await key(),'quick-read-system');
   await pad(14);
   assert.equal(await key(),'quick-tab-desempenho');
   await pad(1);
@@ -46,6 +48,8 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
 
   await js("window.__debug.go('quick-panel-settings')");await until(()=>js("!!document.querySelector('.quick-settings')"),'Configurações do painel');
   await click('quick-module-network');
+  // O medidor entra entre o Resumo e o Sistema: são duas subidas até o topo.
+  await click('quick-up-system');
   await click('quick-up-system');
   const saved=(await catalog()).settings.quickLayout;
   assert.deepEqual(saved.hidden,['network']);
@@ -80,6 +84,15 @@ require('./electron-ui.cjs')(__filename,async({js, key, click, pad, wait, catalo
   quickShortcut();
   await until(()=>run("document.querySelector('.quick-drawer[open]')!==null"),'Painel no overlay');
   assert.ok(await run("!!document.querySelector('.cs-home')&&!document.querySelector('.pause')"),'O Menu HOME continua atrás do painel');
+  // Sobre o jogo, a dúvida do save aparece e aponta para a página do jogo; ali não se escolhe nem se envia.
+  const {ipcMain}=require('electron'),overview=ipcMain._invokeHandlers.get('cloud:overview'),base=await js('window.api.cloudOverview()');
+  const swap=fn=>{ipcMain.removeHandler('cloud:overview');ipcMain.handle('cloud:overview',fn);};
+  swap(()=>({...base,account:{state:'connected',ownKey:false},entries:[{key:'local:castelo',name:'Castelo Azul',status:'conflict',detail:'Escolha qual fica.',busy:false,at:0}]}));
+  await run("document.querySelector('[data-nav-key=quick-tab-nuvem]').click()");
+  await until(()=>run("!!document.querySelector('[data-nav-key=cloud-panel-later-0]')"),'Dúvida sobre o jogo');
+  assert.match(await run("document.querySelector('.quick-drawer').innerText"),/Conflito[\s\S]*Escolha qual fica[\s\S]*volte ao launcher e abra a página do jogo/);
+  assert.equal(await run("!!document.querySelector('[data-nav-key^=cloud-panel-choose-],[data-nav-key^=cloud-panel-sync-]')"),false);
+  swap(overview);
   overlay.webContents.send('pause:action','back');
   await until(()=>run("!document.querySelector('.quick-drawer')"),'Voltar no overlay');
   await until(()=>run("document.activeElement?.dataset.navKey==='pause-resume'"),'Foco de volta no Menu HOME');

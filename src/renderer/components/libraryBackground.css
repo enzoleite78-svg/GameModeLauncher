@@ -1,0 +1,69 @@
+/* Fundo da Biblioteca. Cada camada é desenhada uma vez e só se move ou acende (transform e opacity). */
+.library-bg { position: absolute; inset: 0; overflow: hidden; contain: strict; pointer-events: none; animation: lb-in .4s ease-out; }
+@keyframes lb-in { from { opacity: 0; } }
+.lb-paper { position: absolute; inset: 0; display: block; overflow: hidden; }
+.lb-layer { position: absolute; inset: 0; display: block; opacity: var(--o, 1); }
+.lb-layer svg { display: block; width: 100%; height: 100%; }
+.library-bg .lb-layer { will-change: transform, opacity; }
+/* A folga em volta esconde as bordas quando a camada anda. */
+.library-bg .lb-layer:is(.is-drift, .is-sway, .is-float, .is-float-late) { inset: -6%; }
+.library-bg .lb-layer:is(.is-slide, .is-slide-slow, .is-slide-back) { inset: 0 auto 0 0; width: 200%; }
+.library-bg .lb-layer:is(.is-spin, .is-spin-back) { inset: auto; left: calc(50% - 75vmax); top: calc(50% - 75vmax); width: 150vmax; height: 150vmax; }
+.library-bg .is-drift { animation: lb-drift 38s ease-in-out infinite alternate; }
+.library-bg .is-sway { animation: lb-drift 47s -20s ease-in-out infinite alternate-reverse; }
+.library-bg .is-float { animation: lb-float 21s ease-in-out infinite alternate; }
+.library-bg .is-float-late { animation: lb-float 29s -12s ease-in-out infinite alternate-reverse; }
+.library-bg .is-glow { animation: lb-glow 7s ease-in-out infinite alternate; }
+.library-bg .is-glow-late { animation: lb-glow 9s -9s ease-in-out infinite alternate; }
+.library-bg .is-slide { animation: lb-slide 46s linear infinite; }
+.library-bg .is-slide-slow { animation: lb-slide 80s linear infinite; }
+.library-bg .is-slide-back { animation: lb-slide 62s linear infinite reverse; }
+.library-bg .is-spin { animation: lb-spin 260s linear infinite; }
+.library-bg .is-spin-back { animation: lb-spin 340s linear infinite reverse; }
+@keyframes lb-drift { from { transform: translate3d(-2.5%, -1.5%, 0); } to { transform: translate3d(2.5%, 1.5%, 0); } }
+@keyframes lb-float { from { transform: translate3d(-1%, 3%, 0); } to { transform: translate3d(1%, -3%, 0); } }
+@keyframes lb-glow { from { opacity: .06; } to { opacity: var(--o, 1); } }
+@keyframes lb-slide { to { transform: translate3d(-50%, 0, 0); } }
+@keyframes lb-spin { to { transform: rotate(360deg); } }
+.library-bg.is-still .lb-layer { animation-play-state: paused; }
+html[data-motion=reduced] .library-bg .lb-layer { animation: none !important; }
+.lb-video { position: absolute; inset: 0; background: var(--bg); }
+.lb-video video { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s; }
+.lb-video video.is-ready { opacity: 1; }
+.library-video-leaving { display: none; }
+/* Os papéis já nascem com contraste. O vídeo pode ter qualquer cor e nunca fica sem um véu mínimo. */
+.lb-veil { position: absolute; inset: 0; background: rgb(var(--scrim)); }
+.lb-veil.is-soft { opacity: 0; } .lb-veil.is-medium { opacity: .25; } .lb-veil.is-strong { opacity: .5; }
+.lb-video ~ .lb-veil.is-soft { opacity: .62; } .lb-video ~ .lb-veil.is-medium { opacity: .72; } .lb-video ~ .lb-veil.is-strong { opacity: .82; }
+
+/* Textos e botões por cima: cor cheia e fundo firme, sem borrar de novo a cada quadro do que passa atrás. */
+html[data-library-bg] .library { --muted: color-mix(in srgb, var(--text) 88%, transparent); }
+html[data-library-bg] .library.folder-list { background: none; }
+html[data-library-bg] .library .folder-card small, html[data-library-bg] .library .search input::placeholder { color: var(--muted); }
+html[data-library-bg]:not([data-library-bg=color]) .library :is(.lib-head, .card-label, h2, .empty) { text-shadow: 0 0 .5rem rgb(var(--scrim) / .75); }
+html[data-library-bg] :is(.library .glass, .library .btn-ghost, .topnav) { backdrop-filter: none; }
+html[data-library-bg] :is(.library .glass, .library .btn-ghost:not(.folder-primary), .topnav):not(:focus, :focus-within) { background: rgb(var(--scrim) / .72); }
+html[data-library-bg] :is(.library .segmented, .topnav):focus-within { background: rgb(var(--scrim) / .72); }
+
+/* ---- Janela de escolha ---- */
+.folder-dialog:has(.background-picker) { width: min(82rem, 95vw); overflow-y: auto; }
+.lb-tiles, .lb-colors { display: grid; gap: .7rem; padding: .3rem; margin-bottom: .6rem; }
+.lb-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lb-colors { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.folder-dialog :is(.lb-tiles, .lb-colors) button { display: block; min-width: 0; height: auto; padding: .4rem .4rem .55rem; border-radius: .9rem; font-size: 1rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-dialog .lb-colors button { padding: .3rem .3rem .5rem; font-size: .92rem; }
+.lb-thumb { position: relative; display: block; aspect-ratio: 16 / 9; margin-bottom: .45rem; border-radius: .6rem; overflow: hidden; }
+.lb-colors .lb-thumb { aspect-ratio: 2; }
+.folder-dialog :is(.lb-tiles, .lb-colors) button[aria-pressed=true]:not(:focus) { box-shadow: inset 0 0 0 .16rem var(--accent); }
+.folder-dialog :is(.lb-tiles, .lb-colors) button[aria-pressed=true] { color: var(--accent); }
+.lb-plain { background: var(--bg); }
+.lb-film { display: grid; place-items: center; background: linear-gradient(135deg, #30527a, #6b3f86); }
+.lb-film svg { width: 34%; fill: #fff; }
+.background-picker .setup-line { display: flex; align-items: center; justify-content: space-between; width: 100%; height: auto; min-height: 3.6rem; margin-top: .5rem; padding: .5rem 1.2rem; text-align: left; }
+.background-picker .setup-line i { flex: none; width: 3.3rem; padding: .24rem; border-radius: 2rem; background: #657284; }
+.background-picker .setup-line i::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform 160ms var(--ease); }
+.background-picker .setup-line[aria-checked=true] i { background: var(--accent); }
+.background-picker .setup-line[aria-checked=true] i::before { transform: translateX(1.47rem); }
+/* No meio: à direita, o direcional pularia da última peça de uma fileira para o Voltar. */
+.folder-dialog .background-picker footer { justify-content: center; margin-top: 1.2rem; }
+@media (orientation: portrait) { .lb-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lb-colors { grid-template-columns: repeat(5, minmax(0, 1fr)); } }

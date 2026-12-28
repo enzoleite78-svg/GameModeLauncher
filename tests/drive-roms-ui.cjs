@@ -9,6 +9,17 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   const until = async (code, what) => { for (let i = 0; i < 120; i++) { if (await js(code)) return; await wait(100); } await capture('drive-falha'); assert.fail('não aconteceu: ' + what + ' · foco em ' + await key()); };
   const has = k => `!!document.querySelector('[data-nav-key="${k}"]')`, text = s => js(`document.querySelector(${JSON.stringify(s)})?.innerText ?? ''`), on = k => `document.activeElement.dataset.navKey === '${k}'`;
   const view = () => js('window.api.driveRoms()'), rom = async title => (await view()).roms.find(r => r.title === title), look = patch => js(`window.__debug.settings(${JSON.stringify(patch)})`);
+  /** Põe o foco em um jogo da estante, no console em que ele estiver. */
+  const reach = async id => {
+    for (let i = 0; i < 20; i++) {
+      for (const f of ['', ...await js("[...document.querySelectorAll('.rp-filters button')].map(b => b.dataset.navKey)")]) {
+        if (f) await click(f);
+        if (await js(has('rp-' + id))) { await js(`document.querySelector('[data-nav-key="rp-${id}"]').focus()`); return; }
+      }
+      await wait(200);
+    }
+    assert.fail('fora da estante: ' + id);
+  };
   /** A mesma tela no escuro, no claro e com texto grande. Nada pode passar da largura nem ficar por cima. */
   const shots = async (name, big = true) => {
     const cut = async when => assert.deepEqual(await js(`(() => { const layers = document.querySelectorAll('[data-nav-layer]'), root = layers[layers.length - 1] ?? document.querySelector('.stage');
@@ -35,7 +46,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   // Com texto grande, descer passo a passo mostra tudo, até o botão.
   await look({ textScale: 130 }); for (const k of ['dh-1', 'dh-2', 'dh-3', 'dh-4', 'dh-5', 'drive-help-ok']) { await press('Down'); assert.equal(await key(), k); await wait(350); assert.ok(await js("(() => { const a = document.activeElement.getBoundingClientRect(), d = document.querySelector('dialog[open]').getBoundingClientRect(); return a.top >= d.top - 1 && a.bottom <= d.bottom + 1; })()"), k + ' inteiro na tela'); } await capture('drive-ajuda-grande-fim'); await look({ textScale: 100 }); await press('Escape'); await until(on('drive-help'), 'foco de volta na ajuda');
   await click('drive-key'); await until(on('drive-enter'), 'chave aceita, foco no próximo passo'); await capture('drive-entrar'); assert.ok(await js(has('drive-help')), 'a ajuda continua à mão depois da chave');
-  await click('drive-enter'); await until(has('drive-add'), 'ligado'); await until("document.activeElement !== document.body", 'foco depois do login');
+  await click('drive-enter'); await until(on('drive-login-go'), 'explicação antes do navegador'); assert.match(await text('dialog[open]'), /não verificou este app[^]*Avançado[^]*Acesso bloqueado/); await shots('login'); await click('drive-login-go'); await until(has('drive-add'), 'ligado'); await until(on('db-0'), 'a escolha da pasta abre sozinha'); await press('Escape'); await until("!document.querySelector('dialog[open]') && document.activeElement !== document.body", 'foco depois do login');
   assert.match(await text('.drive-setup'), /Ligado como teste@exemplo/);
 
   // Pastas: abrir, mostrar mais, voltar no mesmo lugar e escolher.
@@ -72,21 +83,21 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   const [card, note] = await js("['.retro-notice', '.toast'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return { top: r.top, bottom: r.bottom, right: r.right }; })"); assert.ok(note.bottom <= card.top, JSON.stringify([note, card])); assert.ok(card.right <= await js('innerWidth')); await capture('drive-avisos-canto');
   ids = Object.fromEntries((await view()).roms.map(r => [r.title, r.id])); await until("window.api.driveRoms().then(v => !!v.roms.find(r => r.title === 'Rio Verde').match)", 'repetido');
   await look({ retroLayout: 'vitrine' }); await wait(600);
-  await js(`document.querySelector('[data-nav-key="rp-${ids['Castelo Azul']}"]').focus()`); await until("!!document.querySelector('.rp-item[aria-current] .rp-cover')", 'capa achada'); assert.match(await text('.rp-item[aria-current]'), /Para instalar/); await shots('vitrine');
+  await reach(ids['Castelo Azul']); await until("!!document.querySelector('.rp-item[aria-current] .rp-cover')", 'capa achada'); assert.match(await text('.rp-item[aria-current]'), /Para instalar/); await shots('vitrine');
   // A rede voltou: a capa aparece com a caixa parada na tela.
-  await js(`document.querySelector('[data-nav-key="rp-${ids['Estrada Longa']}"]').focus()`); await wait(600); assert.equal(await js("!!document.querySelector('.rp-item[aria-current] .rp-cover')"), false); await js('window.semRede = false');
+  await reach(ids['Estrada Longa']); await wait(600); assert.equal(await js("!!document.querySelector('.rp-item[aria-current] .rp-cover')"), false); await js('window.semRede = false');
   for (let i = 0; i < 4 && !await js("!!document.querySelector('.rp-item[aria-current] .rp-cover')"); i++) await wait(8000);
   await until("!!document.querySelector('.rp-item[aria-current] .rp-cover')", 'capa depois de a rede voltar');
-  await look({ retroLayout: 'classic' }); await wait(400); await js(`document.querySelector('[data-nav-key="rp-${ids['Castelo Azul']}"]').focus()`); await shots('classico'); await click('rp-view'); await wait(300); await capture('drive-classico-grade'); await click('rp-view'); await look({ retroLayout: 'vitrine' }); await wait(300);
-  const total = await js("Number(document.querySelector('.rp-filters small').textContent)");
-  await click('rp-show'); await wait(150); assert.equal(await js("Number(document.querySelector('.rp-filters small').textContent)"), 1, 'só os instalados');
-  await click('rp-show'); await wait(150); assert.equal(await js("Number(document.querySelector('.rp-filters small').textContent)"), total - 1, 'só os para instalar'); await click('rp-show'); await wait(150);
-  await js(`document.querySelector('[data-nav-key="rp-${ids['Rio Verde']}"]').focus()`); await press('Enter'); await until(on('dg-main'), 'ficha com Instalar em foco'); assert.match(await text('.drive-dialog'), /Pode ser repetido[^]*Europe/); await shots('repetido');
+  await look({ retroLayout: 'classic' }); await wait(400); await reach(ids['Castelo Azul']); await shots('classico'); await click('rp-view'); await wait(300); await capture('drive-classico-grade'); await click('rp-view'); await look({ retroLayout: 'vitrine' }); await wait(300);
+  const shown = () => js("[...document.querySelectorAll('.rp-filters small')].reduce((n, s) => n + Number(s.textContent), 0)"); const total = await shown();
+  await click('rp-show'); await wait(150); assert.equal(await shown(), 1, 'só os instalados');
+  await click('rp-show'); await wait(150); assert.equal(await shown(), total - 1, 'só os para instalar'); await click('rp-show'); await wait(150);
+  await reach(ids['Rio Verde']); await press('Enter'); await until(on('dg-main'), 'ficha com Instalar em foco'); assert.match(await text('.drive-dialog'), /Pode ser repetido[^]*Europe/); await shots('repetido');
   await press('Escape'); await until(on('rp-' + ids['Rio Verde']), 'foco de volta na caixa');
 
   // Instalar escolhendo o disco; pausar, continuar e cancelar.
   g.state.slow = 60;
-  const install = async title => { await js(`document.querySelector('[data-nav-key="rp-${ids[title]}"]').focus()`); await press('Enter'); await until(on('dg-main'), 'ficha: ' + title); };
+  const install = async title => { await reach(ids[title]); await press('Enter'); await until(on('dg-main'), 'ficha: ' + title); };
   await install('Castelo Azul'); await shots('ficha'); await press('Enter'); await until(on('dd-T:'), 'disco sugerido em foco');
   assert.match(await text('.drive-dialog'), /livres de[^]*GameModeLauncher › roms › Nintendo › Game Boy Advance/); await shots('disco'); await press('Enter');
   await until("!document.querySelector('dialog[open]')", 'na fila'); await until(on('rp-' + ids['Castelo Azul']), 'foco na caixa');
@@ -114,7 +125,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   // Compactado com um jogo em pasta: o espaço na ficha, cada etapa com o nome dela e o jogo pronto.
   const inside = [{ name: 'Barco/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot' }, ...Array.from({ length: 2500 }, (_, i) => ({ name: 'Barco/PS3_GAME/USRDIR/d/' + i, data: Buffer.alloc(6000, i) }))];
   g.file(g.folder('PS3', [...g.items.values()].find(i => i.name === 'Minhas ROMs').id), 'Barco Noturno.zip', require('./archive-kit.cjs').zip(inside)); await js('window.api.driveRomsRefresh()');
-  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Barco Noturno'))", 'compactado na lista'); ids['Barco Noturno'] = (await rom('Barco Noturno')).id; await until(has('rp-' + ids['Barco Noturno']), 'compactado na estante');
+  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Barco Noturno'))", 'compactado na lista'); ids['Barco Noturno'] = (await rom('Barco Noturno')).id; await reach(ids['Barco Noturno']);
   await install('Barco Noturno'); await until("/Precisa de[^]*MB livres/.test(document.querySelector('.drive-dialog').innerText)", 'espaço necessário'); assert.match(await text('.drive-dialog'), /Baixa[^]*O zip baixado é apagado quando o jogo ficar pronto\. O do Drive não muda\./); await shots('ficha-compactado');
   await press('Enter'); await until(on('dd-T:'), 'disco'); await until("/precisa de [^]*livres\\. Escolha/.test(document.querySelector('.drive-dialog').innerText)", 'espaço no disco'); await shots('disco-compactado'); await js("window.etapas = new Set(); window.relogio = setInterval(() => document.querySelectorAll('.drive-stages [aria-current] span').forEach(b => window.etapas.add(b.textContent)), 20); 0");
   await press('Enter'); await until("!document.querySelector('dialog[open]')", 'na fila'); await click('rp-drive'); await until("document.querySelector('.drive-stages [aria-current]')?.innerText.includes('Descompactando')", 'descompactando');
@@ -143,7 +154,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
 
   // Com senha: avisa antes na ficha, para em Descompactando e tentar de novo não baixa outra vez.
   g.file(g.folder('PS3 com senha', [...g.items.values()].find(i => i.name === 'PS3').id), 'Cofre Fechado.zip', require('./archive-kit.cjs').zip([{ name: 'Cofre/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot', password: true }])); await js('window.api.driveRomsRefresh()');
-  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Fechado'))", 'com senha na lista'); ids['Cofre Fechado'] = (await rom('Cofre Fechado')).id; await until(has('rp-' + ids['Cofre Fechado']), 'com senha na estante');
+  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Fechado'))", 'com senha na lista'); ids['Cofre Fechado'] = (await rom('Cofre Fechado')).id; await reach(ids['Cofre Fechado']);
   await install('Cofre Fechado'); await until("/tem senha/.test(document.querySelector('.drive-dialog').innerText)", 'senha avisada antes'); await shots('ficha-senha');
   // Com a ficha aberta, a etapa muda e o foco fica no botão principal.
   show([{ ...fake, rom: ids['Cofre Fechado'], title: 'Cofre Fechado', phase: 'extracting', received: 6.1e9, total: 14e9 }]); await until("!!document.querySelector('.drive-dialog .drive-stages')", 'etapas na ficha'); assert.equal(await key(), 'dg-main'); assert.match(await text('.drive-dialog'), /Descompactando 43%/); await shots('ficha-descompactando');
@@ -151,7 +162,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   assert.equal(await text('[data-nav-key=dg-main]'), 'Entendi', 'não leva a um disco que não vai servir'); await press('Enter'); await until("!document.querySelector('dialog[open]')", 'ficha fechada');
   // Num .rar a senha só aparece depois de baixar.
   g.file([...g.items.values()].find(i => i.name === 'PS3').id, 'Cofre Antigo.rar', require('./archive-kit.cjs').rar5([{ name: 'Cofre/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot', password: true }])); await js('window.api.driveRomsRefresh()');
-  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Antigo'))", 'rar na lista'); ids['Cofre Antigo'] = (await rom('Cofre Antigo')).id; await until(has('rp-' + ids['Cofre Antigo']), 'rar na estante');
+  await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Antigo'))", 'rar na lista'); ids['Cofre Antigo'] = (await rom('Cofre Antigo')).id; await reach(ids['Cofre Antigo']);
   await install('Cofre Antigo'); await until("/pelo menos/.test(document.querySelector('.drive-dialog').innerText)", 'espaço mínimo'); await shots('ficha-rar'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await until("!document.querySelector('dialog[open]')", 'na fila');
   await click('rp-drive'); await until("!!document.querySelector('.drive-job.is-error')", 'parou pela senha'); assert.match(await text('.drive-job.is-error'), /tem senha[^]*Só baixa outra vez se[^]*Descompactando[^]*Tentar de novo/); await shots('etapa-parou-senha');
   const vault = (await job('Cofre Antigo')).id, sentBefore = g.state.media; await click('dj-main-' + vault); await until("!!document.querySelector('.drive-job.is-error [aria-busy=false]')", 'tentou de novo'); assert.equal(await key(), 'dj-main-' + vault); assert.equal(g.state.media, sentBefore, 'não baixou outra vez');
@@ -159,8 +170,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
 
   // Instalado vira um jogo normal da estante e pode ser desinstalado.
   const { data } = await js('window.api.retroState()'), mine = data.games.find(x => x.title === 'Castelo Azul'); assert.ok(mine);
-  await until(has('rp-' + mine.id) + ' && !' + has('rp-' + ids['Castelo Azul']), 'trocou de lugar na estante');
-  await js(`document.querySelector('[data-nav-key="rp-${mine.id}"]').focus()`); await press('Enter'); await until(has('sheet-uninstall'), 'desinstalar na ficha'); await wait(200); await capture('drive-ficha-instalado');
+  await reach(mine.id); await until(has('rp-' + mine.id) + ' && !' + has('rp-' + ids['Castelo Azul']), 'trocou de lugar na estante');
+   await press('Enter'); await until(has('sheet-uninstall'), 'desinstalar na ficha'); await wait(200); await capture('drive-ficha-instalado');
   await click('sheet-uninstall'); await until(on('du-no'), 'revisão com Cancelar em foco'); assert.match(await text('dialog dialog'), /1 arquivo vai para a Lixeira[^]*saves ficam/); await shots('desinstalar'); await press('Enter'); await until(on('sheet-uninstall'), 'cancelado'); await press('Escape');
   assert.ok(fs.existsSync(at('Disco/GameModeLauncher/roms/Nintendo/Game Boy Advance/Castelo Azul.gba')));
 
@@ -175,12 +186,12 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   await js("window.__debug.go('settings-retro')"); await until(has('drive-playing'), 'configurações'); await click('drive-playing'); await until("document.querySelector('[data-nav-key=drive-playing]').getAttribute('aria-checked') === 'true'", 'opção');
   await js("document.querySelector('[data-nav-key=drive-add]').focus()"); await shots('configuracoes'); await click((await js("document.querySelector('[data-nav-key^=drive-folder-]').dataset.navKey"))); await until(on('df-console'), 'pasta'); await capture('drive-pasta'); await press('Escape');
   g.state.refresh = false; g.state.valid = -1; await click('drive-scan'); await until("/venceu/.test(document.querySelector('.drive-setup').innerText)", 'login vencido'); await until("document.activeElement !== document.body", 'foco'); await capture('drive-vencido');
-  g.state.refresh = true; await click('drive-enter'); await until(has('drive-leave'), 'entrou de novo'); await until("window.api.driveRoms().then(v => !v.scan.running)", 'busca');
+  g.state.refresh = true; await click('drive-enter'); await until(on('drive-login-go'), 'explicação'); await click('drive-login-go'); await until(has('drive-scan'), 'entrou de novo'); await until("window.api.driveRoms().then(v => !v.scan.running)", 'busca');
   await click('drive-leave'); await until(on('drive-leave-no'), 'confirma desligar'); await capture('drive-desligar'); await click('drive-leave-yes'); await until(has('drive-enter'), 'desligado');
   assert.equal((await view()).roms.length, 0); assert.ok((await js('window.api.retroState()')).data.games.some(x => x.title === 'Estrada Longa' && !x.missing), 'os instalados ficam');
 
   // Com a conta desligada, o que foi instalado ainda pode ser desinstalado.
-  await js("window.__debug.go('retro')"); const kept = (await js('window.api.retroState()')).data.games.find(x => x.title === 'Estrada Longa').id; await until(has('rp-' + kept), 'estante'); await js(`document.querySelector('[data-nav-key="rp-${kept}"]').focus()`); await press('Enter');
+  await js("window.__debug.go('retro')"); const kept = (await js('window.api.retroState()')).data.games.find(x => x.title === 'Estrada Longa').id; await until("!!document.querySelector('.rp-item')", 'estante'); await reach(kept); await press('Enter');
   await until(has('sheet-uninstall'), 'desinstalar sem a conta'); await click('sheet-uninstall'); await until(on('du-no'), 'revisão'); assert.match(await text('dialog dialog'), /1 arquivo vai para a Lixeira[^]*não está mais na lista/); await capture('drive-desinstalar-sem-conta'); await press('Enter');
 
   // A ponte recusa o que não veio dela.

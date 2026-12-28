@@ -98,6 +98,22 @@ img {
   background: linear-gradient(180deg, rgba(7, 9, 13, 0.85), rgba(7, 9, 13, 0));
   transition: background 400ms var(--ease);
 }
+/* Página rolada: o conteúdo some embaixo do topo, como no rodapé. A própria rolagem acende o véu, sem JavaScript. */
+.app { timeline-scope: --page; }
+.stage > .screen.scroll:not(.retro-setup) { scroll-timeline: --page block; }
+.topbar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -1.5rem;
+  background: linear-gradient(180deg, rgb(var(--scrim)) 72%, rgb(var(--scrim) / 0));
+  pointer-events: none;
+  opacity: 0;
+  animation: topbar-veil linear both;
+  animation-timeline: --page;
+  animation-range: 0 5rem;
+}
+@keyframes topbar-veil { from { opacity: 0; } to { opacity: 1; } }
 
 .profile {
   display: flex;
@@ -594,6 +610,7 @@ img {
   border-radius: inherit;
   overflow: hidden;
   background: linear-gradient(160deg, #222a38, #11151c);
+  color: #eef2f7; /* fundo escuro nos dois temas */
   text-align: left;
   font-weight: 700;
   font-size: 1.1rem;
@@ -906,7 +923,7 @@ img {
 /* Jogos locais têm uma capa tipográfica quando a loja não fornece arte ao launcher. */
 .gp-store-cover { display:flex; flex-direction:column; justify-content:end; gap:1rem; min-height:16rem;
   padding:1.5rem; border:1px solid #ffffff24; border-radius:1rem; background:linear-gradient(145deg,#253f58,#141d2e);
-  overflow-wrap:anywhere; font-size:1.65rem; }
+  overflow-wrap:anywhere; font-size:1.65rem; color:#eef2f7; }
 .gp-store-cover span { font-size:1rem; color:#a9c6df; }
 .gp-cover img {
   display: block;
@@ -1540,9 +1557,24 @@ html[data-theme=light] .glyph-keyboard { color: #3a3548; }
 .folder-keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: .7rem; }
 .folder-keys button { padding: 0; }
 .membership { max-height: 44vh; overflow: auto; padding: .4rem; }
+/* Título e botões sempre inteiros: só a lista do meio rola. */
+.folder-dialog[open]:has(> .list-body) { display: flex; flex-direction: column; overflow: hidden; }
+.folder-dialog > :not(.list-body) { flex: none; }
+.folder-dialog > .list-body { flex: 0 1 auto; min-height: 0; max-height: none; overflow: auto; }
+.folder-dialog:has(> .list-body) > footer { margin-top: 1.2rem; }
+.list-body > .membership { max-height: none; overflow: visible; }
 .membership button { width: 100%; display: flex; align-items: center; gap: 1rem; margin-bottom: .65rem; height: 4rem; }
 .membership i { width: 1.6rem; height: 1.6rem; border-radius: .45rem; }
 .membership strong { flex: 1; text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.series-notice { background: var(--glass-strong); color: var(--text); border-color: var(--glass-border); max-width: 30rem; }
+.series-notice div { display: flex; gap: .6rem; }
+.series-notice button { flex: 1; background: #ffffff1c; color: inherit; }
+.series-robot { display: grid; gap: .65rem; margin-top: 1.2rem; padding: .4rem; }
+.series-robot h3 { margin: .8rem 0 0; }
+.folder-dialog .series-robot button { width: 100%; height: auto; min-height: 4rem; display: flex; align-items: center; gap: 1rem; text-align: left; }
+.series-row strong { flex: 1; min-width: 0; }
+.series-robot small { display: block; margin-top: .2rem; font-size: 1rem; font-weight: 400; opacity: .78; }
+.series-tip { max-height: 34vh; overflow: auto; margin: 0; padding-left: 1.4rem; font-size: 1.2rem; line-height: 1.6; }
 .membership [aria-pressed=true] { color: var(--accent); background: #5ce4ff18; }
 @media (max-width: 1360px) {
   .lib-toolbar, .gp-actions, .folder-head { flex-wrap: wrap; }
@@ -1824,6 +1856,7 @@ html[data-fluidity='eco'] *, html[data-fluidity='eco'] *::backdrop { backdrop-fi
 html[data-fluidity='eco'] .glass { background: rgba(18, 22, 30, .9); }
 html[data-fluidity='eco'] [data-nav]:focus { box-shadow: 0 0 0 .2rem var(--accent) !important; }
 html[data-playing] *, html[data-playing] *::before, html[data-playing] *::after { animation-play-state: paused !important; }
+html[data-playing] .topbar::before { animation-play-state: running !important; }
 .setup-line.cycle span { color: var(--accent); font-weight: 600; }
 .setting-note { color: var(--muted); font-size: 1rem; line-height: 1.5; margin: .4rem .2rem 1.6rem; }
 /* ---- Tela OLED e descanso (v0.4) ---- */
@@ -2140,7 +2173,7 @@ html[data-rail] .retro-game-page { left: var(--rail); }
 
 /* ---- Ajustes à mão do modo claro ---- */
 html[data-theme=light] .backdrop-shade { background: linear-gradient(0deg, var(--bg) 0%, rgb(var(--scrim) / .94) 34%, rgb(var(--scrim) / 0) 72%); }
-html[data-theme=light] .topbar { background: linear-gradient(180deg, rgb(var(--scrim) / .92), rgb(var(--scrim) / 0)); }
+html[data-theme=light] .topbar { background: linear-gradient(180deg, rgb(var(--scrim) / .92) 68%, rgb(var(--scrim) / 0)); }
 html[data-theme=light] .btn-play { background: linear-gradient(135deg, #3ecfbf, #14998f); color: #fff; }
 html[data-theme=light] .card, html[data-theme=light] .folder-dialog { --shadow-ink: #3c285a; }
 html[data-theme=light] .folder-dialog { background: #fff; }

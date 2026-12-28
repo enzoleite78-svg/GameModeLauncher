@@ -9,7 +9,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 
 ---
 
-## O que falta (24/12/2026)
+## O que falta
 
 **Testar no uso real, com a 1.8.1**
 - Conquistas da conta do RetroAchievements, filtro da família Steam e troca da pasta da nuvem no Google Drive.
@@ -57,7 +57,7 @@ Limites do ícone: fechar com Alt+F4 a janela "O Windows está reiniciando…" d
 Antes de voltar para a 1.8.1, escolha **Área de trabalho normal**, cancele o modo e desligue o ícone. Ela não conhece o Modo Console: com ele armado, a área de trabalho só volta depois de cerca de 90 segundos.
 
 **Parte 2: ROMs do Google Drive**
-1. Criar a chave pela ajuda do launcher (o [guia](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive) tem mais detalhes) e entrar com a conta real. Anote os botões que tiverem outro nome.
+1. Em **Configurações → Nuvem e Google Drive**, na parte **2. Jogos**, entrar com a conta real. O instalador precisa ter sido feito com a chave do launcher. Anote o que o Google mostrar de diferente do aviso na tela. Depois, conferir que a nuvem dos saves continua ligada.
 2. Escolher uma pasta pequena. Conferir consoles, capas, "Qual é o console?" e "Com aviso".
 3. Instalar um jogo pequeno e abrir no emulador. Depois, um de vários discos ou arquivos.
 4. **Jogos em pasta**, preparados como no [guia](compilar-testar-publicar.md#como-preparar-os-jogos-no-drive): um de PS3 e um de Xbox 360 em `.zip` feito pelo Windows, e um `.rar` feito no WinRAR. Se tiver, um de Wii U. Conferir as etapas na tela, se o zip baixado sumiu de `GameModeLauncher\baixando` e se o jogo abre no RPCS3, no Xenia e no Cemu.
@@ -65,7 +65,23 @@ Antes de voltar para a 1.8.1, escolha **Área de trabalho normal**, cancele o mo
 6. Com um download pela metade, e depois com um jogo descompactando: fechar e abrir o launcher, suspender o PC e abrir um jogo (ele deve pausar).
 7. Desinstalar e ver os arquivos na Lixeira. Instalar de novo.
 8. **Dois pendrives de verdade**, sem nada importante neles: instalar no primeiro, trocar pelo segundo na mesma letra (nada pode ser gravado nele) e voltar ao primeiro. Tirar o pendrive no meio de um download. Tentar um jogo de 4 GB ou mais num FAT32. Desinstalar no pendrive, que pode não ter Lixeira: aí nada é apagado.
-9. Depois de 7 dias, conferir se o login continua valendo no modo Pessoal.
+9. Depois de 7 dias, conferir se o login continua valendo.
+
+**Parte 3: novidades de 28/12/2026.** O passo a passo está no [guia de novidades](guia-novidades.md).
+1. Pausa: cobre a tela toda, inclusive a barra do Windows. Fechar um jogo de PC e um emulador, e conferir o save do emulador.
+2. Teclado da tela: só abre com A ou clique.
+3. Retrô: "Últimos jogados", texto sem cobrir a caixa e perfil pelo controle.
+4. Fundos da Biblioteca: um papel, um vídeo com som e a música do launcher voltando depois.
+5. Medidor em um jogo de PC e um emulador, comparando com o Gerenciador de Tarefas. Conferir se o jogo não perde fluidez.
+6. FPS: responder Não, depois Sim, sair da conta, medir e remover.
+7. Franquias: ler o aviso, desfazer, e ver se nada volta sozinho.
+8. Saves, **primeiro num jogo sem importância**:
+   - Ligar um jogo com nuvem da Steam, jogar, fechar e ver a cópia no Drive.
+   - Repetir em outro PC e conferir que a Steam traz o save e o Drive não atrapalha.
+   - Provocar a pergunta "Qual save fica?", usar "Decidir depois" e ver que nada foi enviado. Depois escolher e voltar uma versão.
+   - Trocar de conta da Steam. Ligar um jogo sem nuvem da Steam.
+   - Conferir se o jogo aparece no GameModeSync de verdade.
+   - Só então ligar um jogo importante.
 
 Limites conhecidos das ROMs do Drive:
 - Compactado com senha ou dividido em partes não instala. `.rar` e `.7z` com nomes em japonês também não: refaça em `.zip`.
@@ -79,7 +95,7 @@ Limites conhecidos das ROMs do Drive:
 - Pendrive que volta com outra letra: os jogos dele continuam como "em um disco que não está ligado".
 - Disco que trocou de número e ainda tem os jogos: abrir o Desinstalar pela primeira vez demora em jogo grande, porque o launcher confere o conteúdo inteiro.
 
-Ao publicar: levar os guias da chave e de como preparar os jogos para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
+Ao publicar: conferir a lista do Google em [Publicar](compilar-testar-publicar.md#publicar), levar o guia de como preparar os jogos para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
 
 **Pequenas pendências**
 - Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.

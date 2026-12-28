@@ -7,12 +7,13 @@ const { buildSync } = require('esbuild');
 
 function load(entry) {
   const module = {};
-  const { text } = buildSync({entryPoints:['src/'+entry+'.ts'],bundle:true,platform:'node',write:false}).outputFiles[0];
+  const { text } = buildSync({entryPoints:['src/'+entry+'.ts'],bundle:true,platform:'node',write:false,external:['koffi']}).outputFiles[0];
   new Function('module','require',text)(module,require);
   return module.exports;
 }
 const { QuickPanelService, cpuTimes, cpuUsage, networkKind, diskReadout, folderBytes } = load('main/quickPanel');
 const { normalizeSettings,validSettingsPatch } = load('shared/settings');
+const still={read(){},stop(){}};
 const settle=()=>new Promise(resolve=>setTimeout(resolve,25));
 
 test('CPU mede a diferença entre leituras e RAM não depende da rede',()=>{
@@ -38,7 +39,7 @@ test('armazenamento respeita cancelamento e mantém contagem em cache por cinco 
   await fs.writeFile(path.join(dir,'a'),Buffer.alloc(8));
   const service=new QuickPanelService({
     game:()=>undefined,battery:()=>undefined,pads:()=>[],storage:()=>({roots:[],captures:dir,saves:path.join(dir,'ausente')}),
-    probe:async()=>true,
+    probe:async()=>true,performance:still,
   });
   const stopped=new AbortController();stopped.abort();
   assert.equal(await folderBytes(dir,stopped.signal),undefined);
@@ -52,18 +53,19 @@ test('armazenamento respeita cancelamento e mantém contagem em cache por cinco 
   service.close();await settle();
 });
 test('sensores do painel param ao fechar e o HUD não consulta rede, controles ou discos',async()=>{
-  let controllers=0, disks=0, probes=0, aborted=false;
+  let controllers=0, disks=0, probes=0, aborted=false, reads=0, stops=0;
   const service=new QuickPanelService({
     game:()=>undefined,battery:()=>undefined,pads:()=>{controllers++;return [];},
     storage:()=>{disks++;return {roots:[],captures:'-',saves:'-'};},
+    performance:{read(){reads++;return {gpu:12};},stop(){stops++;}},
     probe:signal=>{probes++;return new Promise(resolve=>signal.addEventListener('abort',()=>{aborted=true;resolve(false);},{once:true}));},
   });
   assert.equal(service.snapshot(0),undefined);
   service.basic();
-  assert.deepEqual([controllers,disks,probes],[0,0,0]);
-  service.open();service.snapshot(0);service.snapshot(9000);
+  assert.deepEqual([controllers,disks,probes,reads],[0,0,0,0]);
+  service.open();service.snapshot(0);assert.deepEqual(service.snapshot(9000).performance,{gpu:12});
   assert.equal(probes,1);
-  service.close();assert.ok(aborted);
+  service.close();service.close();assert.ok(aborted);assert.deepEqual([reads,stops],[2,1]);
   await settle();
   assert.equal(service.snapshot(20000),undefined);
   assert.deepEqual([controllers,disks,probes],[2,1,1]);

@@ -5,11 +5,13 @@ import type { CloudEntry, CloudFolders, CloudOverview, CloudStatus } from '../..
 import { ipcMessage } from '../lib/retro';
 import { focusByKey } from '../lib/nav';
 import { sfx } from '../lib/sound';
-import { ago, ChooseModal, LABEL, TONE } from './CloudSaves';
+import { ago, ChooseModal, HOW, LABEL, TONE } from './CloudSaves';
 import { nav } from './Modal';
 import './cloudPanel.css';
 
 const ORDER: Record<string, number> = { alert: 0, wait: 1, ok: 2 };
+/** Dúvida que só a pessoa resolve: nada é enviado até ela escolher. */
+const doubt = (s: CloudStatus) => ['conflict', 'strange', 'empty'].includes(s);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function Row({ name, status, detail, at, busy, children }: { name: string; status: CloudStatus; detail: string; at: number; busy?: boolean; children?: React.ReactNode }) {
@@ -94,10 +96,11 @@ export function CloudPanel({ external }: { external?: boolean }) {
     {(entries.length > 0 || !folders.length) && <section className="cloud-quick">
       <h2>Launcher</h2>
       {entries.map(({ key, ...e }, i) => <Row key={key} {...e}><div className="cp-actions">
-        {['conflict', 'strange', 'empty'].includes(e.status) && !external ? <button {...nav('cloud-panel-choose-' + i)} disabled={!on || !!busy} onClick={() => setChoose({ key, ...e })}>Resolver</button>
+        {doubt(e.status) ? external ? <div className="cp-text" data-nav data-nav-key={'cloud-panel-later-' + i} tabIndex={-1}>Para escolher qual save fica, volte ao launcher e abra a página do jogo.</div> : <button {...nav('cloud-panel-choose-' + i)} disabled={!on || !!busy} onClick={() => e.local || e.cloud ? setChoose({ key, ...e }) : void act(key, async () => { const r = await window.api.cloudSync(key, null); if (r.local || r.cloud) { if (doubt(r.status)) { setChoose({ key, ...e, ...r }); return; } if (r.status === 'synced') return `${e.name}: ${r.detail}`; } throw new Error(`${e.name}: ${r.detail}`); })}>Resolver</button>
           : <button {...nav('cloud-panel-sync-' + i)} disabled={!on || !!busy || e.busy} onClick={() => void act(key, async () => { const r = await window.api.cloudSync(key, null); if (r.status !== 'synced' && r.status !== 'no-save') throw new Error(`${e.name}: ${r.detail}`); return `${e.name}: ${r.detail}`; })}>{busy === key ? 'Sincronizando…' : 'Sincronizar'}</button>}
       </div></Row>)}
-      {!entries.length && <p className="cp-text">Abra a página de um jogo e use “Conectar à nuvem do launcher”.</p>}
+      {entries.length > 0 && <p className="cp-text">Para trazer uma cópia do Drive ou mudar quem cuida do save, abra a página do jogo.</p>}
+      {!entries.length && <p className="cp-text">{HOW}</p>}
     </section>}
     {on && <section className="cloud-quick" data-nav data-nav-key="cloud-panel-account" tabIndex={-1}>
       <h2>Conta</h2>

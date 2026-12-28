@@ -10,7 +10,7 @@ const big = (n, seed = 1) => { const b = Buffer.alloc(n); for (let i = 0; i < n;
 const until = async (fn, what = 'condição', ms = 8000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw new Error('Tempo esgotado: ' + what); await new Promise(r => setTimeout(r, 15)); } };
 
 /** Um launcher de mentira ligado ao Drive de mentira. `open()` abre de novo, como depois de fechar. */
-async function setup(t, { volumes, digests = {}, enter = true } = {}) {
+async function setup(t, { volumes, digests = {}, enter = true, embeddedKey = '', suggest } = {}) {
   const w = world(), g = await drive(), live = []; t.after(async () => { for (const r of live) await r.stop(); g.end(); w.end(); });
   fs.mkdirSync(w.at('disco'));
   const c = { w, g, digests, playing: false, trash: [], scans: 0, covers: 0 };
@@ -21,7 +21,7 @@ async function setup(t, { volumes, digests = {}, enter = true } = {}) {
     await c.catalog.saveRetroGames([...all.filter(x => x.system !== system), ...r.games]);
   };
   c.open = (tuning = {}) => {
-    const roms = c.roms = new DriveRoms({ dir: w.at('roms-drive'), catalog: c.catalog, digests: () => c.digests, digestRevision: () => JSON.stringify(c.digests), embeddedKey: '', hosts: g.hosts, pause: 1,
+    const roms = c.roms = new DriveRoms({ dir: w.at('roms-drive'), catalog: c.catalog, digests: () => c.digests, digestRevision: () => JSON.stringify(c.digests), embeddedKey, suggest, hosts: g.hosts, pause: 1,
       protect: async s => Buffer.from(s).toString('base64'), unprotect: async s => Buffer.from(s, 'base64').toString(), openUrl: url => fetch(url).then(r => r.text()),
       volumes: volumes ?? (() => [{ root: w.at('disco'), label: 'T:', system: 'NTFS', removable: false }]), playing: () => c.playing, changed: () => {}, progress: () => {},
       register: async (system, dir) => { const cfg = c.catalog.retroSystem(system); await c.catalog.saveRetroSystem(system, { ...cfg, dirs: [...cfg.dirs, dir] }); }, scan: c.scan,

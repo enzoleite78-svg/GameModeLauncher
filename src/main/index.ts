@@ -1,6 +1,6 @@
 // Precisa vir antes dos módulos que inicializam DLLs ao serem importados.
 import { safeMode } from './safeBoot';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { setTimeout as later } from 'node:timers';
@@ -11,6 +11,9 @@ import { app, BrowserWindow, clipboard, dialog, globalShortcut, ipcMain, nativeI
 import { hapticDuration, hapticPower, nativeButtons, standard, profileFor, sessionControls, type Family, type Haptic } from '../shared/controllers';
 import { inputAvailable } from './native/sendInput';
 import { QuickPanelService } from './quickPanel';
+import { demoMeter, gameArea, Hud, meterCommand, meterWindow } from './hud';
+import { FpsMonitor } from './fps';
+import { FpsAccess, pretendSystem } from './fpsAccess';
 import { pauseSkin } from '../shared/pause';
 import type { PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from '../shared/gameplay';
 import { AutoHdr } from './autoHdr';
@@ -89,6 +92,7 @@ import type { StatGame, StatisticsReport } from '../shared/statistics';
 import { SteamFriends, SteamNews, newsGames } from './social';
 import type { FriendsResult, NewsResult } from '../shared/social';
 import { OwnedGames } from './ownedGames';
+import { FranchiseRobot, type RobotGame } from './franchises';
 import { SteamFamily } from './steamFamily';
 import { OwnedStores, type OwnedEntry } from './ownedStores';
 import { LocalGames } from './localGames';
@@ -118,6 +122,7 @@ import { protect, unprotect } from './steamKey';
 import { Profiles } from './profiles';
 import { MAIN_PROFILE, type ProfileInput, type ProfilesState } from '../shared/profiles';
 import { Music } from './music';
+import { LibraryVideos } from './libraryBackground';
 import { keyPages, type KeyProvider } from '../shared/keyPages';
 import { Releases } from './releases';
 import { createUpdateSource } from './updateRuntime';
@@ -163,9 +168,7 @@ let discordView: DiscordView | undefined;
 let input: NativeInput | undefined;
 let padsNow: (() => Pad[]) | undefined;
 let systemService: SystemService | undefined;
-let toggleHud: (()=>void) | undefined;
-let hudWindow: BrowserWindow | undefined;
-let closeHud: (()=>void) | undefined;
+let hud: Hud | undefined;
 // Cada janela só pode usar seus próprios canais, inclusive no servidor de desenvolvimento.
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]) {
   const failed = (error: unknown) => {
@@ -178,10 +181,10 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
     const pause = channel === 'pause:command' ||
       (['quick:command','controllers:get','system:command','wireless:command','mods:status','mods:open',
         'audio:list','audio:choose','cloud:overview','cloud:folders','cloud:sync','cloud:syncAll','cloud:ask','mode:state','mode:toggle','extras:state','extras:set','extras:prepare'].includes(channel) && event.sender === overlay?.window?.webContents);
-    const hud = channel === 'quick:hudState', asking = channel === 'console:ask';
-    const owner = asking ? consoleAsk.window : hud ? hudWindow : pause ? overlay?.window : win;
-    if (!owner || !frame || event.sender !== owner.webContents ||
-        frame !== owner.webContents.mainFrame || frame.url !== (asking ? rendererURL+'#console' : hud ? rendererURL+'#hud' : pause ? overlay?.url : rendererURL)) {
+    const meter = channel === 'quick:hudState', asking = channel === 'console:ask';
+    const owner = asking ? consoleAsk.window?.webContents : meter ? hud?.contents : pause ? overlay?.window?.webContents : win?.webContents;
+    if (!owner || !frame || event.sender !== owner ||
+        frame !== owner.mainFrame || frame.url !== (asking ? rendererURL+'#console' : meter ? rendererURL+'#hud' : pause ? overlay?.url : rendererURL)) {
       void logs.write(`IPC recusado (${channel})`);
       throw new Error('Origem IPC inválida.');
     }
@@ -330,6 +333,9 @@ function previewLibrary(){
   return {...simulated.library,games:[...simulated.library.games,...(storeDemo?demoStores().filter(g=>storeVisible(g.source as Installation['store'])):[])]};
 }
 const artApps = new Map<string,number>();
+/** A última biblioteca lida, e o aviso ao robô das franquias de que ela pode ter mudado. */
+let libraryGames: Game[] | undefined;
+let offerFranchises: (() => void) | undefined;
 function externalGames(){
   return [...installations.values()].filter(entry=>storeVisible(entry.store)).map(entry=>{
     const game=externalGame(entry);
@@ -357,6 +363,8 @@ function refreshLibrary() {
     await backdrops?.attach(games);
     // Só depois da entrega: a busca de fundos nunca segura a biblioteca.
     setImmediate(()=>backdrops?.auto(games));
+    libraryGames=games;
+    offerFranchises?.();
     return {...steam,games};
   })().finally(() => { refreshing = undefined; });
 }
@@ -477,7 +485,9 @@ async function finishSession(partial = false) {
 }
 
 function sendState(s: GameState) {
-  if (s.phase === 'stopped') { cloudAfter('steam:' + s.appId); overlay?.dismiss('quit'); closeHud?.(); endGameWindow(!session || session.appId === s.appId); }
+  // Antes de tudo: a foto do save precisa sair antes de o jogo gravar por cima.
+  if (s.phase === 'running') void cloud?.playing('steam:' + s.appId).catch(() => {});
+  if (s.phase === 'stopped') { offerFranchises?.(); cloudAfter('steam:' + s.appId); overlay?.dismiss('quit'); hud?.close(); endGameWindow(!session || session.appId === s.appId); }
   if (s.phase === 'running') { armCapture(s.appId); gameFront.confirmed(); }
   else if (s.phase === 'stopped' && s.appId === shortcutApp) disarmCapture();
   win?.webContents.send('game:state', s);
@@ -692,8 +702,8 @@ function runCapture(dir: string) {
           pc: pcFixture!, retro: retroFixture, cycles: process.env.CAPTURE_CYCLES === '1',
           started: Number(process.env.CAPTURE_STARTED),
           overlay: () => overlay,
-          showHud: () => toggleHud?.(),
-          hideHud: () => closeHud?.(),
+          showHud: () => hud?.sync(),
+          hideHud: () => hud?.close(),
         });
         app.quit();
       } catch (error) { console.error(error); app.exit(1); }
@@ -713,20 +723,13 @@ function runCapture(dir: string) {
       }
       // Exercita a própria janela de pause, isolada das ações do sistema.
       if (step === 'hud') {
-        toggleHud?.();
-        const contents = hudWindow!.webContents;
-        const loaded = new Promise<void>(resolve=>contents.once('did-finish-load',()=>resolve()));
-        const debug = contents.debugger;
-        debug.attach('1.3');
-        await debug.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-        await loaded;
-        await wait(450);
-        const shot = await debug.sendCommand('Page.captureScreenshot',{
-          format:'png',captureBeyondViewport:true,clip:{x:0,y:0,width,height,scale:1},
-        });
-        await fs.writeFile(path.join(dir,'hud.png'),Buffer.from(shot.data,'base64'));
+        hud!.sync();
+        const contents = hud!.contents!;
+        await new Promise<void>(resolve=>contents.once('did-finish-load',()=>resolve()));
+        await wait(1500);
+        await fs.writeFile(path.join(dir,'hud.png'),(await contents.capturePage()).toPNG());
         console.log('[capture] hud');
-        closeHud?.();
+        hud!.close();
         continue;
       }
       if (['pause','pause-confirm-close','keyboard-external','mouse-indicator'].includes(step)) {
@@ -1101,6 +1104,7 @@ async function start() {
   else if ((!pcFixture || process.env.CAPTURE_CYCLES === '1') && captureDir && process.env.CAPTURE_REAL !== '1') await seedRetro();
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const music = new Music(catalog, path.join(app.getPath('userData'), 'sounds'));
+  const libraryVideos = new LibraryVideos(path.join(app.getPath('userData'), 'library-video.json'), () => catalog.snapshot().readOnly);
   const consoleSounds = new ConsoleSounds(catalog, path.join(app.getPath('userData'), 'sounds', 'consoles'));
   const screenArt = new ScreenArt(path.join(app.getPath('userData'), 'fundos'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
@@ -1383,6 +1387,8 @@ async function start() {
     const url = new URL(req.url);
     if (safeMode && (url.hostname === 'sound' || url.hostname === 'model')) return new Response(null, { status: 404 });
     if (url.hostname === 'sound' && url.pathname.startsWith('/music/')) return await music.serve(url, req.headers.get('range')) ?? new Response(null, { status: 404 });
+    const clip = await libraryVideos.serve(url, req.headers.get('range'));
+    if (clip) return clip;
     if (url.hostname === 'sound' && url.pathname.startsWith('/console/')) {
       return safeMode ? new Response(null, { status: 404 }) : consoleSounds.serve(url);
     }
@@ -1505,6 +1511,9 @@ async function start() {
   // v1.5: pasta única de saves. Copia, confere e só depois muda a opção do próprio emulador.
   // Testes e capturas usam pastas do perfil descartável, nunca as dos emuladores reais.
   const sandbox = captureDir || process.env.SAVE_HOME_SANDBOX ? app.getPath('userData') : null;
+  // A chave que vem na versão publicada. Os testes nunca usam a de verdade: a de mentira vem do arquivo em GOOGLE_KEY_FIXTURE.
+  const googleKey = sandbox ? process.env.GOOGLE_KEY_FIXTURE ? readFileSync(process.env.GOOGLE_KEY_FIXTURE, 'utf8') : '' : typeof __GOOGLE_KEY__ === 'string' ? __GOOGLE_KEY__ : '';
+  const franchiseTest = sandbox && process.env.FRANCHISES_FIXTURE || null, testGames = () => JSON.parse(readFileSync(path.join(franchiseTest!, 'jogos.json'), 'utf8')) as RobotGame[];
   const saveHomeMachine = {
     documents: sandbox ? path.join(sandbox, 'Documents') : app.getPath('documents'),
     roaming: sandbox ? path.join(sandbox, 'Roaming') : app.getPath('appData'),
@@ -1554,7 +1563,7 @@ async function start() {
     return { id: 'retro:' + g.id, name: g.title, emulator, note: emulator ? undefined : 'Configure um emulador para este console.' };
   };
   const steamTarget = (g: Game): CloudTarget => ({ id: g.id, name: g.name, steam: g.appId, dir: installed.get(g.appId) });
-  const outsideTarget = (id: string, x: Installation): CloudTarget => ({ id, name: x.name, dir: x.only ? undefined : x.dir });
+  const outsideTarget = (id: string, x: Installation): CloudTarget => ({ id, name: x.name, dir: x.only ? undefined : x.dir, exe: x.exe });
   const steamGames = () => (catalog.snapshot().library?.games ?? []).filter(g => g.source === 'steam');
   const syncOpen = () => processFiles(file => /^GameModeSync\b.*\.exe$/i.test(path.basename(file)))[0]?.file;
   /** O GameModeSync deste PC: aberto agora, escolhido no launcher, no início do Windows ou instalado pelo GameModeHub. */
@@ -1581,7 +1590,7 @@ async function start() {
     places: { home, documents: machine.documents, roaming: machine.roaming, local: machine.local, publicDir: process.env.PUBLIC, programData: process.env.ProgramData, windows: process.env.SystemRoot },
     forbidden: () => [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, machine.documents, machine.roaming, machine.local, path.dirname(machine.local), home, path.dirname(home),
       app.getPath('desktop'), app.getPath('downloads'), path.join(home, 'Saved Games'), path.join(machine.documents, 'My Games')].filter((p): p is string => !!p),
-    deviceName: hostname().slice(0, 40) + ' · Launcher', embeddedKey: typeof __GOOGLE_KEY__ === 'string' ? __GOOGLE_KEY__ : '', protect, unprotect,
+    deviceName: hostname().slice(0, 40) + ' · Launcher', embeddedKey: googleKey, protect, unprotect,
     steam: new SteamCloud(() => steamDir), steamAccount: () => steamId64 ? String(BigInt(steamId64) - 76561197960265728n) : null,
     target: id => {
       if (id.startsWith('retro:')) { const g = catalog.retro.games.find(x => 'retro:' + x.id === id); return g ? retroTarget(g) : null; }
@@ -1678,7 +1687,8 @@ async function start() {
   const driveTest = sandbox && /^http:\/\/127\.0\.0\.1:\d+$/.test(process.env.DRIVE_ROMS_FIXTURE ?? '') ? process.env.DRIVE_ROMS_FIXTURE! : null;
   driveRoms = captureDir ? undefined : new DriveRoms({
     dir: path.join(app.getPath('userData'), 'roms-drive'), catalog, digests: () => hashes.snapshot, digestRevision: () => hashes.revision, protect, unprotect,
-    embeddedKey: typeof __GOOGLE_KEY__ === 'string' ? __GOOGLE_KEY__ : '',
+    embeddedKey: googleKey,
+    suggest: async () => (await clouds().state()).name,
     // Nos testes, o próprio launcher faz o papel do navegador.
     openUrl: url => driveTest ? fetch(url).then(r => r.text()) : shell.openExternal(url),
     volumes: () => { if (!sandbox) return localVolumes(); const root = path.join(sandbox, 'Disco'); mkdirSync(root, { recursive: true }); return [{ root, label: 'T:', system: 'NTFS', removable: false }]; },
@@ -1983,7 +1993,7 @@ async function start() {
       endGameWindow();
       extraButtons.playing(false);
       settleScreens();
-      closeHud?.();
+      hud?.close();
       overlay?.dismiss('quit');
       if (typeof shortcutApp === 'string') disarmCapture();
       win?.webContents.send('retro:changed');
@@ -2095,6 +2105,11 @@ async function start() {
     return music.import(needWin());
   });
   handle('music:remove', () => music.remove());
+  handle('library-video:get', () => libraryVideos.current());
+  handle('library-video:choose', () => {
+    if (captureDir) throw new Error('Indisponível na captura.');
+    return libraryVideos.choose(needWin());
+  });
   handle('sounds:remove', (_, id) => {
     if (safeMode) throw new Error('Indisponível no modo seguro.');
     return sounds.remove(id);
@@ -2409,6 +2424,7 @@ async function start() {
     overlay?.window?.webContents.send('quick:settings',saved);
     if (saved.detailsURL !== before) detailsView.reset();
     if (!saved.discordTab) discordView?.destroy();
+    if (saved.autoFranchises && !previous.autoFranchises) offerFranchises?.();
     if (saved.epicLibrary!==previous.epicLibrary || saved.gogLibrary!==previous.gogLibrary) {
       // Aguarda a leitura anterior e usa as opções já persistidas para evitar resultados obsoletos.
       if(refreshing)await refreshing;
@@ -2472,10 +2488,13 @@ async function start() {
   const owned = new OwnedGames(path.join(app.getPath('userData'), 'owned.json'));
   handle('steam:owned', async (_, force): Promise<OwnedResult> => {
     if (simulated) return { status: 'ok', games: demoOwned() };
+    if (franchiseTest) offerFranchises?.();
+    if (franchiseTest) return { status: 'ok', games: testGames().filter(g => g.id.startsWith('steam:')).map(g => ({ id: g.id, source: 'steam', store: 'steam', appId: Number(g.id.slice(6)), name: g.name, installed: false, sizeBytes: 0, playtimeMin: 0, lastPlayed: 0 })) };
     await refreshing;
     const player = steamId64;
     if (!player) return { status: 'no-player', games: [] };
     const result = await owned.read(player, await readSteamKey(catalog).catch(() => null), force === true);
+    offerFranchises?.();
     return player === steamId64 ? result : { status: 'unavailable', games: [] };
   });
   const family = new SteamFamily(() => captureDir ? null : steamDir, () => steamId64 ? String(BigInt(steamId64) - 76561197960265728n) : null);
@@ -2645,7 +2664,27 @@ async function start() {
     return result;
   });
   handle('app:isFullscreen', () => win?.isFullScreen() ?? false);
-  handle('catalog:organization', (_, data) => catalog.saveOrganization(data));
+  handle('catalog:organization', (_, data, before) => catalog.saveOrganization(data, before));
+  // Robô das franquias. Nos testes ele só trabalha com FRANCHISES_FIXTURE: uma pasta com `steam` e `jogos.json`, no lugar da biblioteca de verdade.
+  const franchises = captureDir || safeMode || sandbox && !franchiseTest ? undefined : new FranchiseRobot({ file: path.join(app.getPath('userData'), 'franquias.json'), catalog,
+    steam: () => franchiseTest ? path.join(franchiseTest, 'steam') : steamDir, enabled: () => catalog.settings.autoFranchises, playing: inGame, changed: () => win?.webContents.send('cloud:applied') });
+  if (franchises) {
+    let soon: NodeJS.Timeout | undefined;
+    const everything = async (): Promise<RobotGame[]> => {
+      if (franchiseTest) return testGames();
+      const conta = steamId64 ? await owned.cached(steamId64) : [], emprestados = (await family.read())?.games ?? [], lojas = [...storeOwned.values()].map(g => ({ id: g.id, name: g.name, artAppId: artApps.get(g.id) }));
+      // O instalado vem por último e vale no lugar do mesmo jogo da conta.
+      return [...new Map<string, RobotGame>([...conta, ...emprestados, ...lojas, ...libraryGames ?? []].map(g => [g.id, g])).values()];
+    };
+    // A conta, a família e as lojas chegam uma depois da outra: espera assentar para fazer um aviso só.
+    offerFranchises = () => { clearTimeout(soon); soon = later(() => void everything().then(games => franchises.offer(games)).then(notice => { if (notice) win?.webContents.send('franchises:notice', notice); })
+      .catch(() => console.warn('As franquias não puderam ser organizadas agora.')), 3000); soon.unref(); };
+    if (libraryGames) offerFranchises();
+  }
+  const organizer = () => { if (!franchises) throw new Error('Indisponível agora.'); return franchises; };
+  handle('franchises:state', () => franchises?.state() ?? { suggestions: [], last: null });
+  handle('franchises:undo', (_, id) => organizer().undo(id));
+  handle('franchises:answer', (_, id, yes) => organizer().answer(id, yes));
   handle('catalog:collections', (_, data) => catalog.saveCollections(data));
   handle('catalog:sections', (_, sections) => catalog.saveSections(sections));
   handle('images:size', () => images.cache.size());
@@ -2832,7 +2871,7 @@ async function start() {
       if(current.missing===undefined){current.missing=now;return;}
       const saved=await finishExternal(!storeVisible(current.entry.store));
       if(shortcutApp===current.id)disarmCapture();
-      overlay?.dismiss('quit'); closeHud?.();
+      overlay?.dismiss('quit'); hud?.close();
       emitExternal(current.id,'stopped',{historyFailed:!saved,hoursUpdated:saved});
       const updated=await refreshLibrary();
       win?.webContents.send('library:updated',updated);
@@ -2912,6 +2951,7 @@ async function start() {
   const discord = new DiscordPresence();
   let presenceKey = '';
   const presenceTimer = setInterval(() => {
+    if (!captureDir) hud?.sync();
     // Conquistas: só com a partida confirmada (Steam) ou o emulador aberto (Retrô).
     const retroGame = retroLauncher.pauseSession;
     watchAchievements?.(retroGame ? { kind: retroGame.game.system === 'ps3' && trophyReader?.configured ? 'rpcs3' : 'retro', game: displayTitle(catalog.retro, retroGame.game) }
@@ -3059,14 +3099,18 @@ async function start() {
   handle('controllers:vibrate',(_,kind)=>{
     if(!main.isFocused() && typeof kind==='string' && Object.hasOwn(hapticDuration,kind))vibrate(kind as Haptic);
   });
+  // Processos do jogo aberto, na mesma lista que o menu de pausa usa. Vale para PC e Retrô.
+  const gamePids = async () => { const game = currentGame(); return game ? (await menu?.targets?.(game) ?? []).map(t => t.pid) : []; };
+  const fpsMonitor = new FpsMonitor({ worker:path.join(__dirname,'fpsWorker.cjs'), home:app.getPath('userData'), pids:()=>hud?.pids??[] });
+  const fpsAccess = new FpsAccess(app.getPath('userData'), captureDir || process.env.SAVE_HOME_SANDBOX ? pretendSystem() : undefined);
   const sensors = new QuickPanelService({
-    game:currentGame, battery:pcBattery,
+    game:currentGame, battery:pcBattery, pids:async()=>hud?.pids.length?hud.pids:gamePids(), fps:()=>hud?.contents?fpsMonitor.read():{state:'off'},
     pads:()=>pads?.read().map(p=>({player:p.player,...pads.battery(p.player)})) ?? [],
     storage:()=>({ roots:diskRoots(),
       captures:captures.base(), saves:path.join(app.getPath('userData'),'retro-saves') }),
   });
   // Capturas usam métricas rotuladas de demonstração e nunca consultam rede ou discos.
-  const demoMetrics = () => ({game:currentGame(),cpu:24,ram:58,battery:{percent:76,charging:false},
+  const demoMetrics = () => ({...demoMeter,fps:{state:demoMeter.fps.state,fps:demoMeter.fps.fps},game:{title:currentGame()!.title,start:currentGame()!.start},
     pads:[{player:1,type:2,level:3}],network:{kind:'Wi-Fi',online:true,ms:22},
     disks:[{label:'C:',total:512000000000,free:42500000000},{label:'D:',total:2000000000000,free:725000000000}],
     folders:{captures:21000000,saves:8700000}});
@@ -3076,48 +3120,35 @@ async function start() {
     subscribers.delete(owner);
     if (!subscribers.size) {
       sensors.close();
-      if (!hudWindow) sensors.stopBasic();
+      if (!hud?.contents) sensors.stopBasic();
     }
   };
-  let hudTimer: NodeJS.Timeout | undefined;
-  closeHud = () => hudWindow?.destroy();
-  toggleHud = () => {
-    if (!menu) return;
-    if (hudWindow) { closeHud?.(); return; }
-    if (!currentGame()) return;
-    const display = screen.getDisplayMatching(menu.window?.getBounds() ?? main.getBounds());
-    const {x,y,width} = display.workArea;
-    const hud = hudWindow = new BrowserWindow({
-      x:x+width-310,y:y+16,width:294,height:64,show:false,focusable:false,frame:false,
-      transparent:true,skipTaskbar:true,resizable:false,
-      webPreferences:{preload:path.join(__dirname,'../preload/index.cjs'),sandbox:true,contextIsolation:true,offscreen:!!captureDir},
+  if (menu) {
+    const meter = hud = new Hud({
+      settings:()=>captureDir ? {...catalog.settings,meterLevel:'all'} : catalog.settings,
+      game:currentGame, pids:gamePids,
+      sensors:captureDir ? {meter:()=>demoMeter,closeMeter(){}} : sensors,
+      fps:captureDir ? {start(){},stop(){},read:()=>demoMeter.fps} : fpsMonitor,
+      access:()=>fpsAccess.state().state,
+      // Some no menu de pausa e quando o launcher está na frente do jogo. No modo mouse ele continua.
+      hidden:()=>!captureDir&&(!!menu.window&&!menu.mode||main.isDestroyed()||main.isFocused()),
+      window:(closed,ready)=>meterWindow(rendererURL+'#hud',!!captureDir,closed,ready),
+      area:(pids,last)=>gameArea(pids,()=>screen.getDisplayMatching(main.getBounds()).bounds,last),
     });
-    hud.setIgnoreMouseEvents(true);
-    hud.setAlwaysOnTop(true,'screen-saver');
-    hud.webContents.setWindowOpenHandler(()=>({action:'deny'}));
-    hud.webContents.on('will-navigate',e=>e.preventDefault());
-    hud.webContents.on('render-process-gone',()=>hud.destroy());
-    hud.once('closed',()=>{
-      clearInterval(hudTimer);
-      hudWindow=undefined;
-      if (!subscribers.size) sensors.stopBasic();
-    });
-    function refresh() {
-      if (!currentGame()) { hud.destroy(); return; }
-      hud.webContents.send('quick:hud',captureDir ? demoMetrics() : sensors.basic());
-    }
-    hud.webContents.once('did-finish-load',()=>{
-      if (!captureDir) hud.showInactive();
-      refresh();
-      if (!hud.isDestroyed() && !captureDir) hudTimer=setInterval(refresh,2000);
-    });
-    void hud.loadURL(rendererURL+'#hud').catch(()=>{if(!hud.isDestroyed())hud.destroy();});
-  };
-  handle('quick:hudState',()=>captureDir?demoMetrics():currentGame()?sensors.basic():undefined);
+    menu.changed = () => { if (meter.contents) meter.sync(); };
+  }
+  handle('quick:hudState',()=>hud?.frame());
   handle('quick:command', async (event, action) => {
     const owner = event.sender;
     const external = !!menu && owner === menu.window?.webContents;
-    const state = () => ({ settings:catalog.settings, hud:!!hudWindow });
+    const state = () => ({ settings:catalog.settings });
+    // Antes da conferência do painel aberto: a aba pergunta pela permissão assim que aparece.
+    if (action && typeof action === 'object') {
+      if (!hud) return { error: 'Indisponível no modo seguro.' };
+      const reply = await meterCommand(action, { save:patch=>catalog.saveSettings(patch), access:fpsAccess, hud });
+      if (reply.settings) for (const w of [main, menu?.window]) if (w && !w.isDestroyed() && w.webContents !== owner) w.webContents.send('quick:settings',reply.settings);
+      return reply;
+    }
     if (action === 'open') {
       if (external && (!menu?.quick || menu.mode)) return {};
       if (!subscribers.has(owner)) {
@@ -3134,7 +3165,6 @@ async function start() {
     if (action === 'close') { unwatch(owner); return {}; }
     if (!subscribers.has(owner)) return {};
     if (action === 'read') return {...state(),metrics:captureDir?demoMetrics():sensors.snapshot()};
-    if (action === 'hud') { if (!menu) return { error: 'Indisponível no modo seguro.' }; toggleHud?.(); return state(); }
     if (action === 'dnd') {
       await catalog.saveSettings({doNotDisturb:!catalog.settings.doNotDisturb});
       main.webContents.send('quick:settings',catalog.settings);
@@ -3256,7 +3286,7 @@ async function start() {
     input?.stop();
     resetVibration();
     menu?.dismiss('quit');
-    closeHud?.();
+    hud?.close();
     sensors.close();
     gameKeys?.off();
     gameKeys = undefined;

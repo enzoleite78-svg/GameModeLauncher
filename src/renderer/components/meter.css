@@ -1,0 +1,9 @@
+/* Por cima do jogo: sem animação, sombra ou desfoque. Os tamanhos seguem meterSize() em shared/meter.ts. */
+.meter{position:fixed;inset:0;box-sizing:border-box;padding:.5em .65em;overflow:hidden;color:#fff;background:#070b12b8;border-radius:.45em;
+  line-height:1.4;font-variant-numeric:tabular-nums}
+.meter div{display:flex;justify-content:space-between;gap:.6em;height:1.4em;white-space:nowrap}
+.meter span{color:#b9c8d8}
+.meter b{font-weight:650}
+.meter [data-item=fps] b{color:#7ceaff}
+.meter svg{display:block;width:100%;height:2.8em;margin-top:.4em;background:#ffffff12}
+.meter path{fill:none;stroke:#7ceaff;stroke-width:1.5;vector-effect:non-scaling-stroke}

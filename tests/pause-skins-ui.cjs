@@ -47,5 +47,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   const bytes = Buffer.alloc(1070); [17, 18, 31, 32].forEach((c, i) => Buffer.from([1, c, 0, 0, 0, 0]).copy(bytes, 178 + 169 * i)); put('controle-de-teste.bin', bytes);
   put('catalog.json', JSON.stringify({ version: 1, library: null, onboardingDone: true, migrated: true, userData: { favorites: [], progress: {} }, retro: { emulators: [{ id: 'emu-teste001', preset: null, name: 'Teste', exe, args: ['{rom}'], workdir: null, systems: Object.keys(exts) }], games: [], play: {}, systems } }));
   const cp = require('node:child_process'), spawn = cp.spawn;
-  cp.spawn = (file, ...args) => { if (file !== exe) return spawn(file, ...args); const c = child = Object.assign(new EventEmitter(), { pid: 99999999, exitCode: null }); setImmediate(() => c.emit('spawn')); return c; };
+  // Uma cópia do ping do Windows, sem janela, no lugar do emulador: o menu confere se o programa existe antes de perguntar. Nada o fecha.
+  const real = spawn(path.join(process.env.SystemRoot, 'System32', 'PING.EXE'), ['-n', '300', '127.0.0.1'], { windowsHide: true, stdio: 'ignore' }); process.on('exit', () => real.kill());
+  cp.spawn = (file, ...args) => { assert.doesNotMatch(file, /taskkill\.exe$/i); if (file !== exe) return spawn(file, ...args); const c = child = Object.assign(new EventEmitter(), { pid: real.pid, exitCode: null }); setImmediate(() => c.emit('spawn')); return c; };
 });

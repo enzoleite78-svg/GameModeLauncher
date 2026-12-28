@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { AddCandidate, LocalDetails } from '../../shared/localGames';
 import type { Game } from '../../shared/types';
-import { getDevice } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
@@ -14,7 +13,7 @@ const PAGE = 60;
 function Field({ id, label, value, max, open, change }: { id: string; label: string; value: string; max: number; open: () => void; change: (v: string) => void }) {
   return <label className="add-field"><span>{label}</span><div className="org-name">
     <input {...nav(id)} value={value} maxLength={max} spellCheck={false} onChange={e => change(e.target.value)}
-      onClick={() => { if (!['mouse', 'keyboard'].includes(getDevice())) open(); }} />
+      onClick={e => { e.preventDefault(); open(); }} />
     <button {...nav(id + '-pad')} onClick={open}>Teclado</button>
   </div></label>;
 }

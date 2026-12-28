@@ -4,11 +4,13 @@ import { emptyBacklog, gameId, guideURL, validBacklogs, validJournal, validSessi
   type Backlog, type Journal, type PlaySession } from '../shared/backlog';
 import type { ArtType, Artwork } from '../shared/artwork';
 import { validArt, validSelections, type Selection, type Selections } from './artSelection';
-import { defaults, validOrganization, type Organization } from '../shared/organization';
+import { defaults, validMemory, validOrganization, type FranchiseMemory, type Organization } from '../shared/organization';
+import { join } from './accountData';
 import { emptyCollections, validCollections, type Collections } from '../shared/collections';
 import { defaultSections, validSections, type HomeSection } from '../shared/preferences';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { validModApp, type ModApp } from '../shared/backup';
 import { isUserData } from '../shared/userData';
@@ -31,6 +33,8 @@ function validPacks(value: unknown): value is SoundPack[] {
 export interface Catalog {
   version: 1;
   organization?: Organization;
+  /** Memória do robô das franquias. */
+  franchiseMemory?: FranchiseMemory;
   collections?: Collections;
   homeSections?: HomeSection[];
   homeMotion?: boolean;
@@ -115,6 +119,7 @@ export function validateCatalog(raw:unknown):Catalog {
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     if(data.accountMark!==undefined&&(typeof data.accountMark!=='string'||data.accountMark.length>64))throw new Error('Catálogo incompatível');
+    if(data.franchiseMemory!==undefined&&!validMemory(data.franchiseMemory))throw new Error('Catálogo incompatível');
     if(data.music!==undefined&&!validMusic(data.music))throw new Error('Catálogo incompatível');
     if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
     if(data.hubSuggestions!==undefined&&!validSuggestions(data.hubSuggestions))throw new Error('Catálogo incompatível');
@@ -483,10 +488,41 @@ export class CatalogStore {
     return this.update((current) => ({ ...current, fullscreen }));
   }
 
-  saveOrganization(data: Organization) {
-    if (!validOrganization(data)) throw new Error('Organização inválida');
-    const organization = structuredClone(data);
-    return this.update(current => ({ ...current, organization }));
+  get organization() { return this.data.organization ?? defaults; }
+  get franchiseMemory(): FranchiseMemory { return this.data.franchiseMemory ?? { made: {} }; }
+  private edits = 0;
+  private edited = new Map<string, number>();
+  /** Conta as edições da pessoa. O robô guarda o número e depois pergunta se uma franquia foi mexida desde então, mesmo que tenha voltado a ficar igual. */
+  get franchiseEdits() { return this.edits; }
+  franchiseEditedSince(id: string, mark: number) { return (this.edited.get(id) ?? 0) > mark; }
+  /** `before` é o que a tela mostrava: o que o robô ou a conta gravaram depois disso não se perde. Devolve o que ficou gravado. */
+  saveOrganization(data: Organization, before?: Organization) {
+    if (!validOrganization(data) || before !== undefined && !validOrganization(before)) throw new Error('Organização inválida');
+    const mine = structuredClone(data), was = structuredClone(before), kept = new Set(mine.franchises.map(f => f.id)), deleted = new Set(was?.franchises.map(f => f.id).filter(id => !kept.has(id)));
+    let organization = mine;
+    return this.update(current => {
+      const now = current.organization?.franchises ?? [], shown = was?.franchises ?? now;
+      for (const id of new Set([...shown, ...mine.franchises].map(f => f.id))) if (!isDeepStrictEqual(shown.find(f => f.id === id), mine.franchises.find(f => f.id === id))) this.edited.set(id, ++this.edits);
+      if (was && current.organization) organization = join(was, mine, current.organization) as Organization;
+      // Apagada na tela, apagada fica, mesmo que tenha ganhado um jogo nesse meio-tempo.
+      organization = { ...organization, franchises: organization.franchises.filter(f => !deleted.has(f.id)) };
+      // Jogo que a pessoa pôs numa franquia do robô: se ela tirar depois, ele não devolve.
+      const made = { ...current.franchiseMemory?.made };
+      for (const f of organization.franchises) if (Object.hasOwn(made, f.id)) made[f.id] = [...new Set([...made[f.id], ...f.gameIds])];
+      // Qualquer franquia apagada fica lembrada como estava: o robô não refaz o grupo, nem com outro nome ou com jogos novos.
+      const lost = shown.filter(f => !kept.has(f.id)).map(f => now.find(x => x.id === f.id) ?? f);
+      const gone = lost.length ? Object.fromEntries([...Object.entries(current.franchiseMemory?.gone ?? {}), ...lost.map(f => [f.id, { name: f.name, gameIds: f.gameIds }] as const)].slice(-500)) : current.franchiseMemory?.gone;
+      return { ...current, organization, ...((current.franchiseMemory || gone) && { franchiseMemory: { ...current.franchiseMemory, made, ...(gone && { gone }) } }) };
+    }).then(() => structuredClone(organization));
+  }
+  /** Troca feita pelo robô, sempre a partir da última versão gravada. Sem mudança, nada é gravado. */
+  updateFranchises(change: (organization: Organization, memory: FranchiseMemory) => { organization: Organization; memory: FranchiseMemory }) {
+    return this.update(current => {
+      const was = current.organization ?? defaults, old = current.franchiseMemory ?? { made: {} }, { organization, memory } = change(was, old);
+      if (organization === was && memory === old) return current;
+      if (!validOrganization(organization) || !validMemory(memory)) throw new Error('Organização inválida');
+      return { ...current, organization: structuredClone(organization), franchiseMemory: structuredClone(memory) };
+    });
   }
 
   saveCollections(data: Collections) {

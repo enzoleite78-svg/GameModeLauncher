@@ -31,7 +31,7 @@ interface Checked { manifest:Manifest; hash:string; summary:BackupSummary }
 
 // O pacote leva somente dados portáteis. Instalações, comandos e credenciais são vínculos da máquina.
 export function portable(raw:Catalog):Catalog {
-  const {version,organization,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,
+  const {version,organization,franchiseMemory,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,
     settings,prefsMigrated,customAvatar,soundPacks,selections,backlogs,userData,migrated}=raw;
   const library=raw.library&&{
     steamId64:raw.library.steamId64,
@@ -40,7 +40,7 @@ export function portable(raw:Catalog):Catalog {
       ({id,source,appId,name,installed,sizeBytes,playtimeMin,lastPlayed})),
   };
   const {meta,art,artHidden,versions,regionOrder,play}=raw.retro??emptyRetro();
-  return tidy({version,organization,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,
+  return tidy({version,organization,franchiseMemory,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,
     settings,prefsMigrated,customAvatar,soundPacks,selections,backlogs,userData,migrated,library,
     retro:{...emptyRetro(),meta,art,artHidden,versions,regionOrder,play}});
 }

@@ -24,6 +24,18 @@ export interface Organization {
   layout: Layout;
   filters: Record<string, Filters>;
 }
+/** O que o robô das franquias já fez. Fora da Organization, que tem campos fixos. O que está aqui e sumiu de lá, a pessoa tirou. */
+export interface FranchiseMemory {
+  /** Por franquia, os jogos que o robô pôs. Só cresce. */
+  made: Record<string, string[]>;
+  /** Sugestões já respondidas. */
+  no?: string[];
+  /** Franquias que a pessoa apagou, do robô ou feitas à mão, como estavam. O robô não refaz o grupo delas. */
+  gone?: Record<string, { name: string; gameIds: string[] }>;
+}
+export interface FranchiseSuggestion { id: string; /** Presente = juntar a esta franquia. Ausente = criar uma nova. */ franchise?: string; name: string; gameIds: string[] }
+export interface FranchiseNotice { id: string; text: string; franchises: string[] }
+export interface FranchiseRobotState { suggestions: FranchiseSuggestion[]; /** O que o robô fez por último, enquanto dá para desfazer. */ last: FranchiseNotice | null }
 export const defaults: Organization = { hidden: [], titles: {}, franchises: [], layout: 'vertical', filters: {} };
 
 const record = (x: unknown) => !!x && typeof x === 'object' && Object.getPrototypeOf(x) === Object.prototype;
@@ -51,6 +63,13 @@ export function validOrganization(o: Organization) {
     (!Object.hasOwn(filters, 'family') || typeof filters.family === 'string' && Object.hasOwn(familyChoices, filters.family)) &&
     (Object.keys(choices) as (keyof typeof choices)[]).every(k =>
       typeof filters[k] === 'string' && Object.hasOwn(choices[k], filters[k])));
+}
+
+export function validMemory(m: FranchiseMemory) {
+  return record(m) && record(m.made) && Object.keys(m).every(k => k === 'made' || k === 'no' || k === 'gone') &&
+    Object.entries(m.made).every(([id, list]) => seriesId.test(id) && ids(list)) &&
+    (m.gone === undefined || record(m.gone) && Object.entries(m.gone).every(([id, f]) => seriesId.test(id) && record(f) && Object.keys(f).length === 2 && name(f.name, 60) && ids(f.gameIds))) &&
+    (m.no === undefined || Array.isArray(m.no) && m.no.length <= 50_000 && m.no.every(s => typeof s === 'string' && s.length <= 250));
 }
 
 export function organize(games: Game[], o: Organization) {

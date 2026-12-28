@@ -1,4 +1,4 @@
-// Leitura do Google Drive da pessoa (ROMs). Separada da nuvem dos saves: outra permissão, outra chave e outro cofre.
+// Leitura do Google Drive da pessoa (ROMs). Separada da nuvem dos saves: outra permissão, outro login e outro cofre.
 // Só existe o pedido GET aqui: nada desta função pode gravar, mover ou apagar no Drive.
 import { CloudOffline, HOSTS, LoginExpired, type GoogleHosts, type GoogleLogin } from './cloudStore';
 import { DRIVE_TEXT, type DriveCode } from '../shared/driveRoms';
@@ -17,7 +17,7 @@ export const problemOf = (err: unknown) => err instanceof DriveProblem ? err
 
 export interface DriveFile { id: string; name: string; size: number; md5: string; when: string; /** O dono deixa baixar. */ ok: boolean }
 export interface DriveEntry { id: string; name: string }
-export interface DriveListing { folders: DriveEntry[]; files: DriveFile[] }
+export interface DriveListing { folders: DriveEntry[]; files: DriveFile[]; /** Parou no limite: há mais itens do que os daqui. */ more?: boolean }
 interface Raw { id?: string; name?: string; mimeType?: string; size?: string; md5Checksum?: string; modifiedTime?: string; parents?: string[]; trashed?: boolean;
   shortcutDetails?: { targetId?: string; targetMimeType?: string }; capabilities?: { canDownload?: boolean } }
 const ITEM = 'id,name,mimeType,size,md5Checksum,modifiedTime,trashed,capabilities(canDownload)';
@@ -42,6 +42,7 @@ function refused(status: number, body: string): DriveCode {
   if (has(/accessNotConfigured|SERVICE_DISABLED/)) return 'api-off';
   if (has(/insufficientPermissions|ACCESS_TOKEN_SCOPE_INSUFFICIENT/)) return 'scope';
   if (has(/cannotDownloadAbusiveFile/)) return 'abusive';
+  if (has(/domainPolicy/)) return 'policy';
   return status === 403 ? 'denied' : 'other';
 }
 
@@ -116,15 +117,16 @@ export class DriveReader {
       }
       next = typeof r.nextPageToken === 'string' ? r.nextPageToken : '';
     } while (next && seen < limit);
+    if (next) for (const l of out.values()) l.more = true;
     // Em pastas de outra pessoa o Drive às vezes não diz de qual pasta veio: aí vai uma por vez.
     if (lost && parents.length > 1) {
       for (const id of parents) out.set(id, (await this.inside([id], limit, signal)).get(id)!);
       return out;
     }
     // O atalho não traz tamanho nem MD5; os dados vêm do arquivo de verdade. Um atalho quebrado só fica de fora.
-    for (const link of links.slice(0, 500)) {
-      const file = await this.about(link.id, signal).catch(err => { if (err instanceof DriveProblem && (err.code === 'gone' || err.code === 'denied')) return null; throw err; });
-      if (file) link.to.files.push(file);
+    for (let i = 0; i < links.length; i += 8) {
+      const part = links.slice(i, i + 8), found = await Promise.all(part.map(link => this.about(link.id, signal).catch(err => { if (err instanceof DriveProblem && (err.code === 'gone' || err.code === 'denied')) return null; throw err; })));
+      found.forEach((file, n) => { if (file) part[n].to.files.push(file); });
     }
     return out;
   }

@@ -28,7 +28,8 @@ export function Rest({ games }: { games: Game[] }) {
       setState('active');
       return true;
     });
-    const busy = () => gamePlaying() || document.hidden || [...document.querySelectorAll('video')].some(v => !v.paused);
+    // O vídeo de fundo da Biblioteca roda sem parar e não conta como alguém assistindo.
+    const busy = () => gamePlaying() || document.hidden || [...document.querySelectorAll('video')].some(v => !v.paused && v.dataset.library === undefined);
     const timer = setInterval(() => {
       if (busy()) { touch(); return; }
       const idleMin = (Date.now() - last.current) / 60000;

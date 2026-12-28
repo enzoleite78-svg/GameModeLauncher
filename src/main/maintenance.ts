@@ -11,7 +11,7 @@ import { redact } from './diagnosticLog';
 const settingsByArea: Record<RestoreArea, readonly (keyof Settings)[]> = {
   appearance: ['textScale', 'contrast', 'reduceMotion', 'fluidity', 'dimAfter', 'restAfter', 'hideClock', 'hideHints', 'focusGlow', 'glass', 'pixelShift'],
   controls: ['mouseSpeed', 'repeat', 'haptics', 'hapticStrength', 'keyboardTheme'],
-  quick: ['quickLayout', 'quickInterval', 'quickOpacity', 'quickDim', 'doNotDisturb'],
+  quick: ['quickLayout', 'quickInterval', 'quickOpacity', 'quickDim', 'doNotDisturb', 'meterLevel', 'meterItems', 'meterCorner', 'meterSize'],
   retro: [],
 };
 

@@ -63,7 +63,8 @@ type Synth = Record<PackSound | 'error', () => void>;
 
 const packs: Record<keyof typeof builtinPacks, Synth> = {
   default: {
-    move: () => blip(2100, 0.035, 'triangle', 0.35),
+    // Grave e curto: acaba antes da próxima repetição do direcional segurado (55 ms na mais rápida).
+    move: () => blip(370, 0.05, 'triangle', 0.5, 0, 300),
     select: () => { blip(880, 0.06, 'sine', 0.5); blip(1320, 0.08, 'sine', 0.45, 0.045); },
     back: () => blip(700, 0.07, 'sine', 0.45, 0, 420),
     open: () => { blip(1500, 0.045, 'square', 0.12); blip(1900, 0.04, 'triangle', 0.3, 0.03); },

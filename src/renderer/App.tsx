@@ -2,7 +2,7 @@ import { HomeShowcase } from './screens/HomeShowcase';
 import { showMode } from './lib/appearance';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Artwork } from '../shared/artwork';
-import { defaults, organize, orderedGames, type Organization } from '../shared/organization';
+import { defaults, organize, orderedGames, type FranchiseNotice, type Organization } from '../shared/organization';
 import { Organizer } from './lib/organization';
 import { emptyCollections, resolveFolders, type Collections } from '../shared/collections';
 import { FolderList, Folders } from './components/Folders';
@@ -19,6 +19,8 @@ import { Backdrop, GameLogo, glyphText, Hints, type Hint, Toasts, type ToastMsg 
 import { cleanName } from './lib/format';
 import { onAction, type Action } from './lib/input';
 import { activate, focusByKey, move } from './lib/nav';
+import { useVideoSound } from './lib/libraryVideo';
+import { LibraryBackground } from './components/LibraryBackground';
 import { sfx } from './lib/sound';
 import { catalogReadOnly, loadCatalog, useUserData } from './lib/store';
 import { GamePage } from './screens/GamePage';
@@ -193,19 +195,20 @@ export function App() {
     const list = [...(owned?.games ?? []), ...(family?.games ?? []).filter(g => !mine.has(g.id)), ...ownedStores].filter(g => !here.has(g.id)).map(g => g.source === 'steam' && artwork[g.appId] ? { ...g, artwork: artwork[g.appId] } : g);
     return organize(list, organization);
   }, [owned, ownedStores, family, all, organization.titles, organization.hidden, artwork]);
-  const inLibrary = route.name === 'library' && mode === 'pc';
+  const inLibrary = (route.name === 'library' || route.name === 'series') && mode === 'pc';
+  const library = useMemo(() => [...games, ...missing.visible], [games, missing]);
   useEffect(() => { if (inLibrary) void loadOwned(); }, [inLibrary, lib?.steamId64]);
   useEffect(() => { if (inLibrary) void window.api.ownedStoreGames().then(setOwnedStores, () => {}); }, [inLibrary, lib]);
   useEffect(() => { if (inLibrary) void window.api.familyGames().then(f => setFamily({ ids: new Set(f.ids), games: f.games }), () => {}); }, [inLibrary, lib]);
   const series = route.name === 'series' ? organization.franchises.find(f => f.id === route.id) : undefined;
-  const sequence = useMemo(() => series && orderedGames(series, games), [series, games]);
+  const sequence = useMemo(() => series && orderedGames(series, library), [series, library]);
+  const [seriesNotice, setSeriesNotice] = useState<FranchiseNotice>();
   const pending = useRef(false);
   async function saveOrganization(next: Organization) {
     if (pending.current) return false;
     pending.current = true;
     try {
-      await api.saveOrganization(next);
-      setOrganization(next);
+      setOrganization(await api.saveOrganization(next, organization));
       return true;
     } catch {
       return false;
@@ -252,6 +255,12 @@ export function App() {
     setToasts((t) => [...t.slice(-2), { id, text, tone }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
+  useEffect(() => window.api.onFranchises(n => { if (!getSettings().doNotDisturb) setSeriesNotice(n); }), []);
+  useEffect(() => {
+    if (!seriesNotice) return;
+    const t = setTimeout(() => setSeriesNotice(undefined), 30000);
+    return () => clearTimeout(t);
+  }, [seriesNotice]);
   useEffect(() => window.api.onRetroSaveError(() => toast('Não foi possível criar o backup automático de saves.', 'warn')), [toast]);
   useEffect(() => window.api.onRetroRun(r => {
     setRetroRun(r.phase === 'stopped' ? null : r);
@@ -498,7 +507,7 @@ export function App() {
             return true;
           case 'start':
             // Dá acesso ao aviso mesmo quando o direcional está reservado ao Museu.
-            return focusByKey('retro-notice', false);
+            return focusByKey('retro-notice', false) || focusByKey('series-notice', false);
           case 'back':
             goBack();
             return true;
@@ -696,7 +705,9 @@ export function App() {
   }, [setTab, setMode, openGame]);
 
   const discordCall = useDiscordState().call;
-  useMusic(!!lib && mode === 'pc' && !launching && !runningId && !retroRun && !discordCall);
+  // Sem jogo aberto ou abrindo e sem chamada. Na Biblioteca, o som do vídeo de fundo passa à frente da música.
+  const quiet = !launching && !runningId && !retroRun && !discordCall, videoSound = useVideoSound();
+  useMusic(!!lib && mode === 'pc' && quiet && !videoSound);
 
   if (!lib) return <div className="boot" />;
 
@@ -849,7 +860,8 @@ export function App() {
         onMenu={() => setQuick(true)}
       />
       <main className="stage">
-        <Organizer.Provider value={{ data: organization, visible: games, hidden, save: saveOrganization }}>
+        {tab === 'library' && <LibraryBackground allowed={quiet} toast={toast} />}
+        <Organizer.Provider value={{ data: organization, visible: games, library, hidden, save: saveOrganization }}>
           <Folders.Provider value={{ data, folders, save }}>{screen}</Folders.Provider>
         </Organizer.Provider>
       </main>
@@ -865,6 +877,20 @@ export function App() {
             setRetroView('shelf');
             setMode('retro');
           }}>Ver recém-adicionados <small>· {glyphText('start')}</small></button>
+        </aside>}
+        {seriesNotice && mode === 'pc' && <aside className="retro-notice series-notice" aria-label="Franquias organizadas">
+          <span>{seriesNotice.text}</span>
+          <div><button data-nav data-nav-key="series-notice" onClick={() => {
+            const [only, ...rest] = seriesNotice.franchises;
+            setSeriesNotice(undefined);
+            setStack([{ name: 'home' }, { name: 'library' }, ...(rest.length ? [] : [{ name: 'series' as const, id: only }])]);
+            if (rest.length) setTimeout(() => window.dispatchEvent(new Event('open-franchises')), 50);
+          }}>Ver <small>· {glyphText('start')}</small></button>
+          <button data-nav data-nav-key="series-undo" onClick={() => {
+            const { id } = seriesNotice;
+            setSeriesNotice(undefined);
+            void api.undoFranchises(id).then(text => toast(text, 'ok'), err => toast(ipcMessage(err, 'Não foi possível desfazer.'), 'warn'));
+          }}>Desfazer</button></div>
         </aside>}
       </Toasts>
       <CloudGuard toast={toast}/>

@@ -13,11 +13,13 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   await js("window.__debug.go('retro')");
   await until("!!document.querySelector('.rp-item[aria-current]') && document.activeElement?.dataset.navKey?.startsWith('rp-r')", 'seletor aberto');
   assert.equal(await js('!!window.Museum'), false, 'a estante 3D não é carregada');
-  assert.equal(await title(), 'Corrida');
+  // Quem nunca jogou começa no primeiro console, sem "Todos" nem uma lista de últimos jogados vazia.
+  assert.deepEqual(await js("[...document.querySelectorAll('.rp-filters button')].map(b => b.dataset.navKey)"), ['rp-filter-snes', 'rp-filter-gba']);
+  assert.equal(await title(), 'Jogo 01');
   assert.ok(await js("document.querySelectorAll('.rp-item').length") < 25, 'só as caixas próximas são montadas');
   for (let i = 0; i < 30; i++) await js("window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))");
   await wait(150);
-  assert.equal(await title(), 'Jogo 30', 'repetição rápida passa da área montada');
+  assert.equal(await title(), 'Jogo 31', 'repetição rápida passa da área montada');
   assert.match(await key(), /^rp-r/);
   // Mudar o foco entre a caixa e os filtros nunca rola a tela inteira.
   const steady = async where => {
@@ -55,15 +57,14 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   await send('ArrowRight');
   await js('void (navigator.getGamepads = () => [])'); await wait(100);
   // RB filtra por console e mantém o foco na fileira.
-  await send('e');
-  await until("document.querySelector('.rp-filters [aria-current]').textContent.startsWith('Super Nintendo')", 'filtro do SNES');
-  assert.match(await key(), /^rp-r/);
+  assert.ok(await js("document.querySelector('.rp-filters [aria-current]').textContent.startsWith('Super Nintendo')"), 'filtro do SNES');
   await send('e');
   await until("document.querySelectorAll('.rp-item').length === 1", 'filtro do GBA');
+  assert.match(await key(), /^rp-r/);
   assert.equal(await title(), 'Corrida');
   await send('f');
   await until("!!document.querySelector('[data-nav-key=rp-filter-fav]')", 'favoritar cria o filtro');
-  await click('rp-filter-all'); await wait(100);
+  await click('rp-filter-snes'); await wait(100);
   await click('rp-view'); await wait(150);
   assert.ok(await js("!!document.querySelector('.is-grid')"));
   await send('ArrowDown'); await wait(80);
@@ -104,6 +105,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, key, capture 
   assert.equal(await title(), 'Jogo 05');
   await send('Escape');
   assert.equal(await key(), 'mode-retro');
+  await send('Escape');
+  assert.equal(await key(), 'rp-' + id, 'B no menu volta para a caixa');
   // Duas trocas de modo antes de a tela redesenhar: vale a última.
   await js("window.__debug.go('performance-reset')");
   await wait(300);

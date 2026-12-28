@@ -1,6 +1,8 @@
 // Preferências da v0.4 (acessibilidade, fluidez, OLED, áudio, haptics, aba Detalhes).
 // Validadas aqui e no processo principal; a interface só aplica após a gravação confirmada.
 
+import { validBackground, type LibraryBackground } from './libraryBackground';
+import { defaultMeter, isMeterKey, validMeter, type MeterSettings } from './meter';
 import { quickLayout, validQuickLayout, quickOrder, type QuickLayout } from './quickPanel';
 
 export const options = {
@@ -21,6 +23,9 @@ export const options = {
   volume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
   // v1.3: música de fundo do modo PC.
   musicVolume: [0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+  // Fundo da Biblioteca do modo PC: véu por cima dele e som do vídeo.
+  libraryDim: ['soft', 'medium', 'strong'],
+  libraryVideoVolume: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
   hapticStrength: ['low', 'normal', 'high'],
   // v1.4: desenho e cores de cada modo.
   pcLayout: ['classic', 'vitrine'],
@@ -33,7 +38,8 @@ export const options = {
 
 type Choice<K extends keyof typeof options> = (typeof options)[K][number];
 
-export interface Settings {
+/** Medidor por cima do jogo: `meterLevel`, `meterItems`, `meterCorner` e `meterSize` (shared/meter.ts). */
+export interface Settings extends MeterSettings {
   // v1.1: atualização automática, Steam em segundo plano, Discord e pop-up de conquistas.
   autoUpdate: boolean;
   steamSilentStart: boolean;
@@ -53,6 +59,8 @@ export interface Settings {
   achievementCorner: Choice<'achievementCorner'>;
   /** v1.7: nuvem de saves antes de abrir, ao fechar e de tempos em tempos. */
   cloudAuto: boolean;
+  /** Franquias da Biblioteca: o robô cria e completa as dele. */
+  autoFranchises: boolean;
   epicLibrary: boolean;
   gogLibrary: boolean;
   returnAfterGame: boolean;
@@ -84,6 +92,11 @@ export interface Settings {
   soundPack: string;
   music: boolean;
   musicVolume: Choice<'musicVolume'>;
+  /** Fundo da Biblioteca do modo PC. O arquivo do vídeo fica em userData/library-video.json. */
+  libraryBackground: LibraryBackground;
+  libraryDim: Choice<'libraryDim'>;
+  libraryVideoVolume: Choice<'libraryVideoVolume'>;
+  libraryVideoMuted: boolean;
   haptics: boolean;
   hapticStrength: Choice<'hapticStrength'>;
   pcLayout: Choice<'pcLayout'>;
@@ -108,14 +121,15 @@ export interface Settings {
 }
 
 export const defaultSettings: Settings = {
+  ...defaultMeter,
   autoUpdate:true, steamSilentStart:false, discordPresence:false, discordTab:true, pauseFreeze:true, launchOnTop:true, retroAutoArt:true, pcAutoArt:true, hidDirect:false, achievementPopup:true, achievementCorner:'bottom-right',
-  cloudAuto:true, epicLibrary:false, gogLibrary:false,
+  cloudAuto:true, autoFranchises:true, epicLibrary:false, gogLibrary:false,
   returnAfterGame:true, shutdownOnMenuExit:false,
   diskWarning: 10, quickLayout, quickInterval: 2, quickOpacity: 100, quickDim: true, doNotDisturb: false,
   keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
-  sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, haptics: false, hapticStrength: 'normal',
+  sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, libraryBackground: 'default', libraryDim: 'soft', libraryVideoVolume: 50, libraryVideoMuted: false, haptics: false, hapticStrength: 'normal',
   pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', menuPlace: 'top', retroBox: 'medium', pcBox3d: false, syncStart: false,
   autoHdr: false, twoScreens: true, extraButtons: true,
   detailsURL: null,
@@ -133,7 +147,7 @@ export const packSounds = ['move', 'select', 'back', 'open', 'launch', 'capture'
 export type PackSound = (typeof packSounds)[number];
 export interface SoundPack { id: string; name: string; sounds: PackSound[] }
 
-const booleans = ['pcAutoArt','autoHdr','twoScreens','extraButtons','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
+const booleans = ['autoFranchises','libraryVideoMuted','pcAutoArt','autoHdr','twoScreens','extraButtons','pcBox3d','syncStart','autoUpdate','steamSilentStart','discordPresence','discordTab','pauseFreeze','launchOnTop','retroAutoArt','hidDirect','achievementPopup','cloudAuto','epicLibrary','gogLibrary','returnAfterGame','shutdownOnMenuExit','quickDim', 'doNotDisturb', 'contrast', 'reduceMotion', 'trailerAutoplay', 'hideClock', 'hideHints', 'pixelShift', 'sound', 'music', 'haptics'] as const;
 
 /** Endereço da aba Detalhes: só https, sem credenciais, normalizado. */
 export function detailsURL(value: unknown): string | null {
@@ -153,9 +167,11 @@ export function packId(value: unknown): value is string {
 
 function validValue(key: string, value: unknown) {
   if (key === 'quickLayout') return validQuickLayout(value);
+  if (isMeterKey(key)) return validMeter(key, value);
   if (key === 'consoleSound' || (booleans as readonly string[]).includes(key)) return typeof value === 'boolean';
   if (Object.hasOwn(options, key)) return (options[key as keyof typeof options] as readonly unknown[]).includes(value);
   if (key === 'soundPack') return packId(value);
+  if (key === 'libraryBackground') return validBackground(value);
   if (key === 'detailsURL') return value === null || detailsURL(value) === value;
   return false;
 }
@@ -173,7 +189,10 @@ export function normalizeSettings(value: unknown): Settings {
       if (Object.hasOwn(defaultSettings, key) && validValue(key, v)) (result as Record<string, unknown>)[key] = v;
     }
   }
-  result.quickLayout={...result.quickLayout,order:[...result.quickLayout.order,...quickOrder.filter(id=>!result.quickLayout.order.includes(id))]};
+  const order=[...result.quickLayout.order,...quickOrder.filter(id=>id!=='meter'&&!result.quickLayout.order.includes(id))];
+  // O medidor é novo: entra logo antes do Sistema, sem mudar a ordem que a pessoa escolheu.
+  if(!order.includes('meter'))order.splice(order.indexOf('system'),0,'meter');
+  result.quickLayout={...result.quickLayout,order};
   return result;
 }
 

@@ -15,7 +15,7 @@ import { readJson, writeJson } from './jsonFile';
 import { undisc } from './retroScan';
 import { romStem } from './wiiu';
 import { zipSize } from './archive';
-import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, PACK_CODES, unpacks, type DriveAccount, type DriveBrowse, type DriveLeft, type DriveNeed, type DriveRom, type DriveRomsView } from '../shared/driveRoms';
+import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, PACK_CODES, unpacks, type DriveAccount, type DriveBrowse, type DriveCode, type DriveLeft, type DriveNeed, type DriveRom, type DriveRomsView } from '../shared/driveRoms';
 import { LIMITS, parseTitle, type RetroGame } from '../shared/retro';
 import { groupKey, type RetroDigests } from '../shared/retroVersions';
 
@@ -33,8 +33,10 @@ export interface DriveRomsOptions {
   digestRevision: () => number;
   protect: (text: string) => Promise<string>;
   unprotect: (text: string) => Promise<string>;
-  /** Chave que vem na versão publicada. Nunca serve para esta permissão. */
+  /** Chave que vem na versão publicada. A da pessoa, se houver, vale no lugar dela. */
   embeddedKey: string;
+  /** Conta da nuvem dos saves, só para o Google já sugerir a mesma. */
+  suggest?: () => Promise<string | undefined>;
   openUrl: (url: string) => Promise<unknown>;
   volumes: DriveInstallOptions['volumes'];
   playing: () => boolean;
@@ -72,6 +74,8 @@ const LEFT: Record<string, string> = {
 const isRegion = (tag: string) => tag.split(',').some(t => /^(?:usa?|europ[ea]|eur?|ja?pa?n|jpn?|jap[aã]o|world|mundo|bra[sz]il|br|asia|[áa]sia|korea|china|taiwan|france|germany|spain|italy|uk|australia|canada|[uejw])$/i.test(t.trim()));
 const LIST = /\.(cue|m3u|gdi)$/i, base = (p: string) => p.split(/[/\\]/).at(-1)!.toLowerCase(), tick = () => new Promise<void>(resolve => setImmediate(resolve));
 interface Built { version: number; roms: DriveRom[]; installed: DriveRomsView['installed']; left: DriveLeft[]; skipped: number }
+/** Recusas que valem para a conta inteira, e não para um arquivo. */
+const BLOCKED: DriveCode[] = ['api-off', 'policy', 'scope'];
 const REFRESH = 6 * 3600e3, MAX_FOLDERS = 20;
 const record = (v: unknown): v is Record<string, string> => !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'string');
 
@@ -82,6 +86,7 @@ export class DriveRoms {
   private readonly covers: ImageCache;
   private account?: Promise<Account>;
   private expired = false;
+  private problem?: string;
   private signing?: AbortController;
   private choices: Choices;
   private found: FoundList | null;
@@ -105,7 +110,7 @@ export class DriveRoms {
     this.found = list && Array.isArray(list.roms) && Array.isArray(list.missing) && list.texts && Number.isFinite(list.at) ? { ...list, roms: list.roms.map(r => (r.problem as string) === 'folder' ? { ...r, problem: undefined } : r), left: list.left ?? {}, lost: list.lost ?? [] } : null;
     this.covers = new ImageCache(this.file('capas'), 100 * 1024 ** 2);
     const hosts = o.hosts ?? HOSTS;
-    this.login = new GoogleLogin(async () => (await this.read()).key ?? null, {
+    this.login = new GoogleLogin(() => this.key(), {
       read: async () => (await this.read()).token ?? null,
       save: async token => { if (!token) this.expired = true; await this.save({ token: token ?? undefined }); this.touch(); },
     }, hosts, o.request, DRIVE_READ);
@@ -126,7 +131,7 @@ export class DriveRoms {
 
   /** Ao abrir o launcher: retoma a fila e confere as pastas se a última busca já tem algumas horas. */
   async start() {
-    if (!(await this.read()).token) return;
+    if ((await this.state()).state !== 'connected') return;
     this.install.start();
     if (this.choices.folders.length && Date.now() - (this.found?.at ?? 0) > REFRESH) void this.refresh().catch(() => {});
   }
@@ -150,20 +155,22 @@ export class DriveRoms {
     await fs.rename(file + '.tmp', file);
     this.account = Promise.resolve(next);
   }
+  private async key() { return (await this.read()).key ?? googleKey(this.o.embeddedKey); }
   private async state(): Promise<DriveAccount> {
-    const a = await this.read();
-    if (this.signing) return { state: 'signing-in' };
-    if (a.token) return { state: 'connected', name: a.name };
-    return { state: !a.key ? 'no-key' : this.expired ? 'expired' : 'signed-out' };
+    const a = await this.read(), ownKey = !!a.key;
+    if (this.signing) return { state: 'signing-in', ownKey };
+    if (!await this.key()) return { state: 'no-key', ownKey };
+    if (a.token) return { state: 'connected', name: a.name, ownKey };
+    return { state: this.expired ? 'expired' : 'signed-out', ownKey, ...(this.problem && { problem: this.problem }) };
   }
   /** Guarda a chave da pessoa, cifrada. O conteúdo nunca vai para a tela nem para o registro. */
   async useKey(file: string) {
     const stat = await fs.stat(file), key = stat.size < 20_000 ? googleKey(await fs.readFile(file, 'utf8')) : null;
     if (!key) throw new Error('Esse arquivo não é a chave de aplicativo do Google (JSON do tipo "App para computador").');
-    if (key.id === googleKey(this.o.embeddedKey)?.id) throw new Error('Esta é a chave do próprio launcher. Para ler o Drive é preciso criar a sua.');
-    if ((await this.read()).key?.id !== key.id) await this.save({ token: undefined, name: undefined });
-    await this.save({ key });
-    this.expired = false;
+    // O login só vale com a chave que o pediu.
+    if ((await this.key())?.id !== key.id) await this.login.leave();
+    await this.save({ key: key.id === googleKey(this.o.embeddedKey)?.id ? undefined : key });
+    this.expired = false; this.problem = undefined;
     this.touch();
     return this.state();
   }
@@ -171,30 +178,46 @@ export class DriveRoms {
     if (this.signing) throw new Error('O login já está aberto no navegador.');
     const cancel = this.signing = new AbortController();
     this.touch();
-    let off = false;
+    this.problem = undefined;
+    const a = await this.read(), who = [a.name, await this.o.suggest?.().catch(() => undefined)].find(x => /^[^\s@]+@[^\s@]+$/.test(x ?? ''));
+    let off: DriveProblem | undefined;
     try {
-      await this.login.enter(this.o.openUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]));
+      await this.login.enter(url => this.o.openUrl(url + (who ? '&login_hint=' + encodeURIComponent(who) : '')), AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]));
       this.expired = false;
       this.message = undefined;
-      await this.reader.owner(AbortSignal.timeout(20_000)).then(name => this.save({ name }), err => { off = problemOf(err).code === 'api-off'; /* o nome é só enfeite */ });
-      if (off) this.message = DRIVE_TEXT['api-off'];
+      // O nome é só enfeite, mas uma recusa aqui vale para tudo.
+      await this.reader.owner(AbortSignal.timeout(20_000)).then(name => this.save({ name }), err => { const p = problemOf(err); if (BLOCKED.includes(p.code)) off = p; });
+      if (off) await this.refused(off);
+    } catch (err) {
+      if (cancel.signal.aborted) throw err;
+      const text = err instanceof Error ? err.message : '';
+      this.problem = /arquivo da chave/.test(text) && !a.key ? 'O Google recusou a chave deste launcher. Não é problema da sua conta: procure uma versão nova no GameModeHub.' : text;
+      throw new Error(this.problem);
     } finally { this.signing = undefined; this.touch(); }
+    if (off?.code === 'scope') throw off;
     this.install.start();
     this.install.signedIn();
     // Entrou, mas nada vai abrir antes disso: melhor saber já.
-    if (off) throw new DriveProblem('api-off');
+    if (off) throw off;
     if (this.choices.folders.length) void this.refresh().catch(() => {});
     return this.state();
   }
   cancelEnter() { this.signing?.abort(); }
+  /** Sem a permissão, o login não serve para nada: a tela volta a oferecer a entrada, com o motivo. */
+  private async refused(p: DriveProblem) {
+    if (p.code !== 'scope') { this.message = p.message; return; }
+    this.problem = p.message;
+    await this.login.leave();
+  }
   /** Desliga: apaga o login, as pastas escolhidas e a lista. Os jogos instalados e o registro deles ficam. */
   async leave() {
     this.signing?.abort();
     await this.halt();
     await this.install.signedOut();
-    await this.save({ token: undefined, name: undefined });
+    // Sem a chave do launcher, a da pessoa fica: ela não teria como entrar de novo.
+    await this.save({ token: undefined, name: undefined, ...(googleKey(this.o.embeddedKey) && { key: undefined }) });
     await this.login.leave();
-    this.expired = false; this.message = undefined; this.found = null;
+    this.expired = false; this.problem = undefined; this.message = undefined; this.found = null;
     this.choices = { ...this.choices, folders: [], byFolder: {}, byRom: {} };
     this.places.clear(); this.uncovered.clear(); this.failed.clear();
     writeJson(this.file('pastas.json'), this.choices);
@@ -203,7 +226,7 @@ export class DriveRoms {
     this.touch();
     return this.state();
   }
-  private async needLogin() { if (!(await this.read()).token) throw new Error('Entre na sua conta do Google primeiro.'); }
+  private async needLogin() { if ((await this.state()).state !== 'connected') throw new Error('Entre na sua conta do Google primeiro.'); }
 
   // ---- pastas ----
   private place(p: Place) {
@@ -222,9 +245,9 @@ export class DriveRoms {
     }
     const at = typeof token === 'string' ? this.places.get(token) : undefined;
     if (!at) throw new Error('A lista mudou. Abra as pastas de novo.');
-    const { folders, next } = await this.reader.folders(at.id, at.page, AbortSignal.timeout(60_000)), chosen = new Set(this.choices.folders.map(f => f.id));
-    // Abriu: a API que faltava já vale.
-    if (this.message === DRIVE_TEXT['api-off']) { this.message = undefined; this.touch(); }
+    const { folders, next } = await this.reader.folders(at.id, at.page, AbortSignal.timeout(60_000)).catch(async err => { const p = problemOf(err); if (BLOCKED.includes(p.code)) { await this.refused(p); this.touch(); } throw err; }), chosen = new Set(this.choices.folders.map(f => f.id));
+    // Abriu: o que faltava já vale.
+    if (BLOCKED.some(code => this.message === DRIVE_TEXT[code])) { this.message = undefined; this.touch(); }
     // A página seguinte aponta para o mesmo lugar: "voltar" continua subindo um nível.
     const self = at.page ? this.place({ ...at, page: '' }) : token as string;
     return { title: at.name, up: at.up, choose: at.real ? self : null, chosen: !!at.id && chosen.has(at.id), more: next ? this.place({ ...at, page: next }) : null,
@@ -287,7 +310,9 @@ export class DriveRoms {
         this.uncovered.clear(); this.failed.clear();
         writeJson(this.file('lista.json'), list);
       } catch (err) {
-        if (!stop.signal.aborted) this.message = err instanceof Error && err.message.startsWith('Entre na') ? err.message : problemOf(err).code === 'offline' ? 'Sem conexão. Mostrando a última lista guardada.' : problemOf(err).message;
+        if (stop.signal.aborted) return;
+        if (problemOf(err).code === 'scope') await this.refused(problemOf(err));
+        else this.message = err instanceof Error && err.message.startsWith('Entre na') ? err.message : problemOf(err).code === 'offline' ? 'Sem conexão. Mostrando a última lista guardada.' : problemOf(err).message;
       } finally { this.scanning = undefined; this.touch(); }
     })();
     this.touch();

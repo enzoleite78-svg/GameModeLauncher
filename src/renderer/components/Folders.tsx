@@ -1,9 +1,8 @@
 import { catalogReadOnly } from '../lib/store';
-import { createContext, useContext, useLayoutEffect, useState, type CSSProperties } from 'react';
+import { createContext, useContext, useLayoutEffect, useState, type CSSProperties, type MouseEvent } from 'react';
 import { withoutFolder, type Collection, type Collections, type Folder } from '../../shared/collections';
 import type { Game } from '../../shared/types';
 import { img } from '../lib/format';
-import { getDevice } from '../lib/input';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { Modal, TextPad, nav } from './Modal';
 
@@ -94,7 +93,7 @@ export function Membership({ game, close }: { game: Game; close: () => void }) {
   return <Modal close={close} initial={data.folders.length ? 'member-0' : 'member-new'}>
     <h2 id="folder-title">Minhas coleções</h2>
     <p>{game.name}</p>
-    <div className="membership">
+    <div className="membership list-body">
       {data.folders.map((f, i) => {
         const added = f.gameIds.includes(game.id);
         return <button key={f.id} {...nav('member-' + i)} aria-pressed={added} onClick={async () => {
@@ -121,9 +120,7 @@ function Editor({ existing, close, deleted, game }: {
   const [hex, setHex] = useState((existing?.color ?? palette[0]).slice(1));
   const [opacity, setOpacity] = useState(existing?.opacity ?? 60);
   const [pad, setPad] = useState<'name' | 'hex'>();
-  const openPad = (field: 'name' | 'hex') => {
-    if (getDevice() !== 'mouse' && getDevice() !== 'keyboard') setPad(field);
-  };
+  const openPad = (e: MouseEvent, field: 'name' | 'hex') => { e.preventDefault(); setPad(field); };
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -173,13 +170,13 @@ function Editor({ existing, close, deleted, game }: {
         <div>
           <label htmlFor="folder-name">Nome</label>
           <div><input id="folder-name" {...nav('folder-name')} maxLength={48} value={name} placeholder="Nome da coleção"
-            onChange={e => setName(e.target.value)} onClick={() => openPad('name')} data-nav-down="name-pad" />
+            onChange={e => setName(e.target.value)} onClick={e => openPad(e, 'name')} data-nav-down="name-pad" />
             <button {...nav('name-pad')} data-nav-up="folder-name" onClick={() => setPad('name')}>Teclado</button></div>
           <label htmlFor="folder-color">Cor da pasta</label>
           <div className="palette">{palette.map((c, i) => <button key={c} {...nav('color-' + i)}
             aria-label={c} style={{ background: c }} onClick={() => setHex(c.slice(1))}>{c === color.toLowerCase() && '✓'}</button>)}</div>
           <div>#<input id="folder-color" {...nav('folder-color')} value={hex} maxLength={6}
-            onClick={() => openPad('hex')} onChange={e => setHex(e.target.value.replace('#', ''))} data-nav-down="color-pad" />
+            onClick={e => openPad(e, 'hex')} onChange={e => setHex(e.target.value.replace('#', ''))} data-nav-down="color-pad" />
             <button {...nav('color-pad')} data-nav-up="folder-color" onClick={() => setPad('hex')}>Teclado</button></div>
           <div>
             <button {...nav('glass')} onClick={() => setOpacity(opacity === 100 ? 60 : 100)}>{opacity === 100 ? 'Sólida' : 'Vidro'}</button>

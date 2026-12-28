@@ -159,8 +159,8 @@ function Shelf({ state, toast, run, onShelf, onSetup, roms, hub, covered, recent
   // Jogos com o título já resolvido (meta.title editado na página vence o nome do arquivo):
   // assim estante, grade, ficha e overlay mostram o mesmo nome.
   // Uma caixa por grupo. As demais versões continuam acessíveis nos detalhes.
-  const selectedGames = useMemo(() => groupVersions(state.data, recent ? recentRetroGames(state.data.games, recent) : state.data.games)
-    .map(group => group.primary), [state.data, recent]);
+  const groups = useMemo(() => groupVersions(state.data, recent ? recentRetroGames(state.data.games, recent) : state.data.games), [state.data, recent]);
+  const selectedGames = useMemo(() => groups.map(group => group.primary), [groups]);
   const games = useMemo(() => selectedGames.map(g => { const t = displayTitle(state.data, g); return t === g.title ? g : { ...g, title: t }; }),
     [selectedGames, state.data.games, state.data.meta]);
   const shownGames = useMemo(() => games.filter(g => !g.hidden), [games]);
@@ -274,7 +274,11 @@ function Shelf({ state, toast, run, onShelf, onSetup, roms, hub, covered, recent
   useLayoutEffect(() => onAction(a => {
     // Fora da estante (grade, botão do filtro) B sai do filtro; na estante, o Museu devolve a caixa antes.
     if (a === 'back' && !busy && mode === 'grid' && museum) { leaveMuseum(); return true; }
-    if (!recent && a === 'back' && !busy && mode === 'picker') return focusByKey('mode-retro');
+    if (!recent && a === 'back' && !busy && mode === 'picker') {
+      // B sobe para o menu e, já no menu, volta para a caixa escolhida.
+      const box = document.activeElement?.closest('.topbar, .rail') && document.querySelector<HTMLElement>('.rp-item[aria-current]');
+      return focusByKey(box ? box.dataset.navKey! : 'mode-retro');
+    }
     if (recent && a === 'back' && !busy && (mode !== 'museum' || document.activeElement !== focusRef.current)) { clearRecent(); return true; }
     if (mode !== 'museum' || busy || document.activeElement !== focusRef.current) return false;
     const M = window.Museum;
@@ -366,7 +370,7 @@ function Shelf({ state, toast, run, onShelf, onSetup, roms, hub, covered, recent
             : sel?.row ? <><strong>{sel.row.name}</strong><span>{sel.row.games?.length ?? 0} jogos</span></> : null}
         </div>
       </>}
-      {mode === 'picker' && <RetroPicker games={shownGames} roms={roms} hub={hub} data={state.data} open={id => { if (byId.has(id)) openSheet(id); else { sfx.accept(); setFromDrive(id); } }} favorite={favorite}
+      {mode === 'picker' && <RetroPicker key={recent ? 'new' : 'all'} games={shownGames} groups={groups} fresh={recent} roms={roms} hub={hub} data={state.data} open={id => { if (byId.has(id)) openSheet(id); else { sfx.accept(); setFromDrive(id); } }} favorite={favorite}
         details={id => { if (byId.has(id)) setPage(id); else setFromDrive(id); }} museum={shownGames.length ? openMuseum : undefined} setup={onSetup} reading={() => { sfx.accept(); setRoom('magazine'); }} active={!busy && !launching} consoleSound={consoleSound} />}
       {mode === 'loading' && <p className="shelf-wait">Abrindo a estante…</p>}
       {mode === 'grid' && <CoverGrid games={games} data={state.data} open={openSheet} consoleSound={consoleSound} />}

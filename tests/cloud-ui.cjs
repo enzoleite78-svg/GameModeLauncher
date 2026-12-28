@@ -11,6 +11,15 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   const until = async (code, what) => { for (let i = 0; i < 80; i++) { if (await js(code)) return; await wait(100); } await capture('nuvem-falha'); assert.fail('não apareceu: ' + what); };
   const has = k => `!!document.querySelector('[data-nav-key="${k}"]')`, panel = "document.querySelector('.cloud-panel')?.innerText ?? ''", dialog = "document.querySelector('.folder-dialog')?.innerText ?? ''";
   const see = async name => { await js("document.querySelector('.cloud-panel').scrollIntoView({ block: 'center', behavior: 'instant' })"); await wait(400); await capture(name); };
+  /** A mesma tela nos dois temas, em 100% e 130%: nada pode sair dela. */
+  const views = async name => {
+    for (const [theme, scale] of [['dark', 100], ['dark', 130], ['light', 100], ['light', 130]]) {
+      await js(`window.__debug.settings({ pcTheme: '${theme}', textScale: ${scale} })`); await wait(450); await js("(document.querySelector('.folder-dialog') ?? document.querySelector('.cloud-panel')).scrollIntoView({ block: 'center', behavior: 'instant' })"); await wait(200);
+      await capture(`${name}-${theme === 'dark' ? 'escuro' : 'claro'}-${scale}`);
+      assert.deepEqual(await js("[...(document.querySelector('.folder-dialog') ?? document.querySelector('.cloud-panel')).querySelectorAll('button, p')].filter(e => { const r = e.getBoundingClientRect(); return r.width && (r.left < 0 || r.right > innerWidth + 1); }).map(e => e.innerText)"), [], name + ': cortado');
+    }
+    await js("window.__debug.settings({ pcTheme: 'dark', textScale: 100 })"); await wait(300);
+  };
   const open = async id => { await js("window.__debug.go('library')"); await wait(400); await js("document.querySelectorAll('.scroll').forEach(s => { s.scrollTop = 0; }); 0"); await until(has('lib-' + id), 'jogo na biblioteca'); await click('lib-' + id); await until("!!document.querySelector('.game-page .cloud-panel')", 'painel da nuvem'); };
   // Sem conta: o painel oferece o login.
   await open(ID);
@@ -69,6 +78,106 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   assert.equal(await key(), 'cloud-version-back');
   await click('cloud-version-ok'); await until("!document.querySelector('.folder-dialog')", 'versão de volta');
   assert.equal(fs.readFileSync(at('Documents/Castelo Azul/fase.sav'), 'utf8'), 'fase 1');
+
+  // 20 versões guardadas para sempre: avisa antes, volta o foco ao botão seguro e só envia no segundo sim. As respostas são de mentira, sem mexer em saves.
+  const { ipcMain } = require('electron'), real = { view: ipcMain._invokeHandlers.get('cloud:view'), sync: ipcMain._invokeHandlers.get('cloud:sync'), options: ipcMain._invokeHandlers.get('cloud:options'), folders: ipcMain._invokeHandlers.get('cloud:folders') };
+  const fake = (name, fn) => { ipcMain.removeHandler('cloud:' + name); ipcMain.handle('cloud:' + name, fn); }, restore = name => fake(name, real[name]);
+  const account = (await js(`window.api.cloudView('${ID}')`)).account, side = (when, device) => ({ when, files: 1, bytes: 9, device }), hour = 3_600_000, pair = { local: side(Date.now() - 2 * hour, 'PC'), cloud: side(Date.now() - 26 * hour, 'Steam Deck') };
+  const slot = extra => ({ key: ID, label: 'Saves', busy: false, owner: 'launcher', status: 'synced', detail: 'Igual à nuvem.', at: Date.now(), name: 'Castelo Azul', ...extra }), show = (extra, more) => fake('view', () => ({ id: ID, kind: 'slots', account, slots: [slot(extra)], ...more }));
+  const again = async () => { await js("window.__debug.go('home')"); await wait(300); await open(ID); }, asked = [];
+  show({ status: 'conflict', detail: 'Escolha qual fica.', ...pair });
+  fake('sync', (_, _key, choice) => { asked.push(choice); return choice === 'local-anyway' ? { status: 'synced', detail: 'Enviado.' } : { status: 'conflict', detail: 'Escolha qual fica.', ...pair, ...(choice && { full: true }) }; });
+  await again(); await until(has('cloud-solve-' + ID), 'resolver'); await click('cloud-solve-' + ID); await until(has('cloud-choose-local'), 'pergunta');
+  assert.match(await js(dialog), /não é somado/); await click('cloud-choose-local'); await until(`(${dialog}).includes('20 versões')`, 'limite');
+  await wait(200); assert.equal(await key(), 'cloud-choose-cancel'); assert.match(await js("document.querySelector('[data-nav-key=cloud-choose-local]').innerText"), /mesmo assim/); await capture('nuvem-20-versoes'); await views('nuvem-20-versoes'); assert.equal(await key(), 'cloud-choose-cancel');
+  // O foco nunca fica na opção que troca o save, mesmo com a tela ocupada: assim que ela libera os botões, ele já está no seguro.
+  for (let i = 0; i < 25; i++) {
+    await click('cloud-choose-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou'); await click('cloud-solve-' + ID); await until(has('cloud-choose-local'), 'pergunta de novo'); assert.equal(await key(), 'cloud-choose-cancel', 'ao abrir ' + i);
+    const free = await js(`new Promise(done => { const b = document.querySelector('[data-nav-key=cloud-choose-local]'); b.focus(); let was = false; new MutationObserver(() => { if (b.disabled) was = true; else if (was) queueMicrotask(() => done(document.activeElement.dataset.navKey)); }).observe(b, { attributes: true }); b.click(); for (const end = performance.now() + ${i % 3 * 8}; performance.now() < end;); })`);
+    assert.equal(free, 'cloud-choose-cancel', 'repetição ' + i);
+  }
+  asked.splice(0, asked.length, 'local');
+  await click('cloud-choose-local'); await until("!document.querySelector('.folder-dialog')", 'enviado'); assert.deepEqual(asked.filter(Boolean), ['local', 'local-anyway']);
+  // Data zerada, ausente, absurda ou no futuro: não aparece e ninguém é chamado de mais novo.
+  const sides = () => js("[...document.querySelectorAll('.cloud-side')].map(e => e.innerText)"), good = Date.now() - 2 * hour;
+  const day = t => new Date(t).toLocaleDateString('pt-BR');
+  for (const bad of [0, undefined, null, NaN, -1, Date.UTC(1980, 0, 1), Date.now() + 24 * hour]) for (const left of [true, false]) {
+    show({ status: 'conflict', detail: 'Escolha qual fica.', local: side(left ? bad : good, 'PC'), cloud: side(left ? good : bad, 'Steam Deck') });
+    await again(); await until(has('cloud-solve-' + ID), 'resolver'); await click('cloud-solve-' + ID); await until(has('cloud-choose-local'), 'pergunta');
+    const said = await sides(), at = left ? 0 : 1, what = String(bad) + (left ? ' aqui' : ' na nuvem');
+    assert.match(said[at], /data desconhecida/, what); assert.doesNotMatch(said[at], /\d\d\/\d\d\/\d{4}/, what); assert.ok(said[1 - at].includes(day(good)), what); assert.doesNotMatch(said.join(), /mais novo/, what);
+    if (bad === 0 && left) { await wait(300); await capture('nuvem-data-desconhecida'); }
+    await click('cloud-choose-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou');
+  }
+  // As datas falam de coisas diferentes (arquivo e envio): "mais novo" só quando nada mudou aqui e a nuvem andou.
+  for (const [a, b, status] of [[good, good - hour, 'conflict'], [good - hour, good, 'conflict'], [good, good - hour, 'strange'], [good, good - hour, 'download']]) {
+    show({ status, mirror: true, detail: 'Escolha qual fica.', local: side(a, 'PC'), cloud: side(b, 'Steam Deck') });
+    const go = (status === 'download' ? 'cloud-bring-' : 'cloud-solve-') + ID; await again(); await until(has(go), 'resolver'); await click(go); await until(has('cloud-choose-local'), 'pergunta');
+    const said = await sides(); assert.match(said[0], /mudou em \d/); assert.match(said[1], /enviado em \d/); assert.deepEqual(said.map(s => s.includes('mais novo')), [false, status === 'download']);
+    await click('cloud-choose-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou');
+  }
+  // Dúvida sem os dois lados na mão (sem internet, launcher recém-aberto): "Resolver" confere antes, e sem internet explica em vez de abrir uma pergunta vazia.
+  const answer = r => fake('sync', () => r); answer({ status: 'offline', detail: 'Sem internet agora. Sincronizo quando voltar.' });
+  show({ status: 'conflict', detail: 'Este save foi usado com outra conta da Steam. Nada foi enviado: escolha qual fica.' }); await again(); await until(has('cloud-solve-' + ID), 'resolver'); await see('nuvem-duvida-sem-internet');
+  await click('cloud-solve-' + ID); await until("document.body.innerText.includes('Sem internet agora')", 'aviso'); assert.equal(await js("!!document.querySelector('.folder-dialog')"), false);
+  answer({ status: 'conflict', detail: 'Escolha qual fica.', ...pair }); await click('cloud-solve-' + ID); await until(has('cloud-choose-local'), 'pergunta completa'); assert.match((await sides())[1], /enviado em/); await click('cloud-choose-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou');
+  // Listas de juntar, trocar pasta e versões: a data diz do que é, e a absurda não aparece.
+  const game1 = (id, when) => ({ id, name: 'Castelo Azul', same: true, when, bytes: 9000, files: 2, device: 'Steam Deck', match: 'name' });
+  show({ owner: 'none', status: 'unknown', detail: '', name: undefined }); fake('options', () => ({ name: 'Castelo Azul', options: [{ token: 't', path: 'C:/Saves', files: 2, bytes: 9000, newest: 5, from: 'database', sure: true }], games: [game1('a', good), game1('b', Date.now() + 24 * hour)], mirror: false, many: false }));
+  await again(); await until(has('cloud-connect-' + ID), 'oferta'); await click('cloud-connect-' + ID); await until(has('cloud-folder-option-0'), 'pasta'); assert.match(await js(dialog), /9 KB · data desconhecida/); await click('cloud-ok'); await until(has('cloud-game-a'), 'juntar');
+  let list = await js(dialog); assert.match(list, /Steam Deck · enviado em \d/); assert.match(list, /Steam Deck · data desconhecida/); await wait(300); await capture('nuvem-datas-juntar'); await pad(1); await wait(300); await pad(1); await wait(300);
+  const old = { swap: ipcMain._invokeHandlers.get('cloud:swapOptions'), versions: ipcMain._invokeHandlers.get('cloud:versions') };
+  show({}); fake('swapOptions', () => ({ name: 'Castelo Azul', fresh: 'Castelo Azul 2', direct: true, games: [game1('a', good), game1('b', 7)] })); await again(); await click('cloud-swap-' + ID); await until(has('cloud-swap-to-a'), 'trocar');
+  list = await js(dialog); assert.match(list, /enviado em \d/); assert.match(list, /data desconhecida/); await wait(300); await capture('nuvem-datas-trocar'); await click('cloud-swap-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou'); fake('swapOptions', old.swap);
+  fake('versions', () => [good, 0].map((when, i) => ({ number: 2 - i, when, device: 'PC', bytes: 9000, files: 2, current: !i, forever: false, reason: '' }))); await click('cloud-versions-' + ID); await until(has('cloud-restore-1'), 'versões');
+  list = await js(dialog); assert.match(list, /Enviada em \d/); assert.match(list, /data desconhecida/); await wait(300); await capture('nuvem-datas-versoes'); await click('cloud-restore-1'); await until(has('cloud-version-back'), 'voltar'); assert.match(await js(dialog), /Versão 1, data desconhecida, de PC/); await pad(1); await wait(200); await click('cloud-version-close'); await until("!document.querySelector('.folder-dialog')", 'fechou'); fake('versions', old.versions); restore('options');
+  // Rede de segurança: o aviso na página e o selo na lista. A guardada pelo launcher ainda pode virar da pessoa.
+  show({ status: 'synced', detail: 'Igual à nuvem. O save mudou de um jeito que não reconheci: a versão 12, de antes, ficou guardada em Versões.' }); await again(); await until(has('cloud-versions-' + ID), 'página'); await views('nuvem-guardada-aviso');
+  const oldForever = ipcMain._invokeHandlers.get('cloud:forever'); let kept = null; const rows = () => [[13, 'mudou', false], [12, 'guardada', true], [11, 'mudou', true]].map(([number, reason, forever], i) => ({ number, when: good - i * hour, device: 'PC', bytes: 9000, files: 2, current: !i, forever, reason: kept === number ? 'mudou' : reason }));
+  fake('versions', rows); fake('forever', (_, key, n, on) => { kept = on ? n : null; return rows(); }); await click('cloud-versions-' + ID); await until(has('cloud-keep-12'), 'versões'); await views('nuvem-guardada-selo');
+  const keep = n => js("document.querySelector('[data-nav-key=cloud-keep-" + n + "]').textContent"); list = await js(dialog); assert.match(list, /Guardada por segurança/); assert.match(list, /até 3 por segurança/); assert.match(await keep(12), /☆ Guardar/); assert.match(await keep(11), /★/);
+  await click('cloud-keep-12'); await until("/★/.test(document.querySelector('[data-nav-key=cloud-keep-12]').textContent)", 'virou da pessoa'); assert.equal(kept, 12); await click('cloud-version-close'); await until("!document.querySelector('.folder-dialog')", 'fechou'); fake('versions', old.versions); fake('forever', oldForever);
+  answer({ status: 'conflict', detail: 'Escolha qual fica.', ...pair });
+  // Acesso rápido: a dúvida aparece ali, com a mesma pergunta; sem jogos, os mesmos textos dos botões da página.
+  const overview = ipcMain._invokeHandlers.get('cloud:overview'), base = await js('window.api.cloudOverview()');
+  const openQuick = async entries => { fake('overview', () => ({ ...base, entries, syncGone: false })); await js("window.__debug.go('home')"); await wait(200); await js("window.__debug.go('quick-panel')"); await until(has('quick-tab-nuvem'), 'acesso rápido'); await click('quick-tab-nuvem'); await until("!!document.querySelector('.cp-title')", 'aba da nuvem'); await wait(300); };
+  const quickText = "document.querySelector('.quick-drawer')?.innerText ?? ''", entry = extra => ({ key: ID, name: 'Castelo Azul', busy: false, at: good, ...pair, ...extra });
+  await openQuick([entry({ status: 'conflict', detail: 'A troca do save parou no meio. Escolha qual fica.' })]);
+  assert.match(await js(quickText), /precisa/); assert.match(await js(quickText), /A troca do save parou no meio/); assert.match(await js(quickText), /Conflito/); assert.match(await js(quickText), /abra a página do jogo/); assert.equal(await js(has('cloud-panel-sync-0')), false, 'com dúvida, não oferece sincronizar');
+  await capture('nuvem-acesso-rapido-duvida');
+  await click('cloud-panel-choose-0'); await until(has('cloud-choose-local'), 'pergunta no acesso rápido'); await wait(200); assert.equal(await key(), 'cloud-choose-cancel'); assert.match((await sides())[0], /mudou em/);
+  await click('cloud-choose-cancel'); await until("!document.querySelector('.folder-dialog')", 'fechou');
+  await click('quick-back'); await until("!document.querySelector('.quick-drawer[open]')", 'painel fechado'); fake('folders', () => ({ app: 'none', online: true, folders: [] }));
+  await openQuick([]); assert.match(await js(quickText), /Guardar também no Google Drive/); assert.match(await js(quickText), /Se o GameModeSync já usa esta mesma nuvem/); await capture('nuvem-acesso-rapido-vazio');
+  await click('quick-back'); await until("!document.querySelector('.quick-drawer[open]')", 'painel fechado'); fake('overview', overview); restore('folders');
+  // Xbox ligado por uma versão antiga: continua, com aviso.
+  show({ warn: 'Este save é da conta do Xbox.' }); await again(); await until(`(${panel}).includes('conta do Xbox')`, 'aviso do Xbox'); await see('nuvem-xbox');
+  // Modo cópia: a Steam manda e o Drive só vem a pedido.
+  const steam = { kind: 'steam', steam: 'synced', sync: { state: 'linked', devices: [] } };
+  show({ owner: 'none', status: 'unknown', detail: '', name: undefined }, steam); await again(); await until(has('cloud-connect-' + ID), 'oferta da cópia');
+  assert.match(await js(panel), /A Steam continua cuidando deste save[\s\S]*GameModeSync também enxerga/); assert.match(await js(`document.querySelector('[data-nav-key="cloud-connect-${ID}"]').innerText`), /Ter também no GameModeSync/); await see('nuvem-steam-oferta'); await views('nuvem-steam-oferta');
+  for (const state of ['other', 'unsure', 'missing']) {
+    show({ owner: 'none', status: 'unknown', detail: '', name: undefined }, { ...steam, sync: { state, devices: [] } }); await again(); await until(has('cloud-connect-' + ID), 'oferta neutra');
+    assert.match(await js(`document.querySelector('[data-nav-key="cloud-connect-${ID}"]').innerText`), /Guardar também no Google Drive/, 'sem prova, não promete'); assert.match(await js(panel), /mesma conta do Google/);
+  }
+  fake('options', () => ({ name: 'Castelo Azul', options: [], games: [], mirror: false, many: false, note: 'Este jogo guarda o save na sua conta do Xbox. O launcher não mexe nele.' }));
+  await click('cloud-connect-' + ID); await until(`(${dialog}).includes('conta do Xbox')`, 'Xbox de fora'); await wait(200); assert.equal(await key(), 'cloud-pick'); assert.equal(await js("document.querySelector('[data-nav-key=cloud-ok]').disabled"), true);
+  await pad(1); await wait(400); assert.equal(await key(), 'cloud-connect-' + ID); restore('options');
+  show({ status: 'download', mirror: true, detail: 'Há uma cópia mais nova no Drive, de Steam Deck.', ...pair }, steam); await again(); await until(has('cloud-bring-' + ID), 'trazer a pedido');
+  await click('cloud-bring-' + ID); await until(has('cloud-choose-cloud'), 'confirma antes'); assert.equal(await key(), 'cloud-choose-cancel'); assert.match(await js(dialog), /a Steam pode perguntar qual usar/); await wait(300); await capture('nuvem-steam-trazer'); await views('nuvem-steam-trazer');
+  // Sem a situação da Steam: explica, o foco volta ao botão seguro e só o segundo sim traz.
+  asked.length = 0; fake('sync', (_, _key, choice) => { asked.push(choice); return choice === 'cloud' && !asked.includes('steam-ok') ? { status: 'download', detail: 'Não consegui confirmar se a Steam terminou.', unsure: true } : { status: 'synced', detail: 'Trouxe o save.' }; });
+  await click('cloud-choose-cloud'); await until(`(${dialog}).includes('Não consegui confirmar')`, 'aviso da Steam'); await wait(200); assert.equal(await key(), 'cloud-choose-cancel');
+  await click('cloud-choose-cloud'); await until("!document.querySelector('.folder-dialog')", 'trazido'); assert.deepEqual(asked.filter(Boolean), ['cloud', 'steam-ok', 'cloud']);
+  // Nuvem da Steam desligada: o texto não diz que ela manda, e dá para voltar ao modo normal.
+  asked.length = 0; show({ status: 'download', mirror: true, offer: 'normal', steamOff: true, detail: 'Ninguém vai trazê-lo sozinho.', ...pair }, { ...steam, steam: 'off' }); await again(); await until(has('cloud-mode-' + ID), 'voltar ao normal');
+  assert.doesNotMatch(await js(panel), /A Steam manda|A Steam continua/); await see('nuvem-steam-desligada'); await views('nuvem-steam-desligada');
+  await click('cloud-mode-' + ID); await until(has('cloud-mode-ok'), 'confirmação'); assert.equal(await key(), 'cloud-mode-cancel'); await pad(1); await wait(400); assert.equal(await key(), 'cloud-mode-' + ID);
+  await click('cloud-mode-' + ID); await until(has('cloud-mode-ok'), 'confirmação'); await click('cloud-mode-ok'); await until("!document.querySelector('.folder-dialog')", 'mudou'); assert.deepEqual(asked.filter(Boolean), ['mirror-off']);
+  // Já ligado no modo normal, com a nuvem da Steam ligada: só oferece.
+  asked.length = 0; show({ offer: 'mirror' }, steam); await again(); await until(has('cloud-mode-' + ID), 'oferta da cópia'); assert.doesNotMatch(await js(panel), /A Steam manda/);
+  await click('cloud-mode-' + ID); await until(has('cloud-mode-ok'), 'explica'); await wait(300); await capture('nuvem-steam-modo'); await views('nuvem-steam-modo'); await click('cloud-mode-ok'); await until("!document.querySelector('.folder-dialog')", 'mudou'); assert.deepEqual(asked.filter(Boolean), ['mirror-on']);
+  restore('view'); restore('sync');
 
   // Jogo que o GameModeSync já cuida: só mostra.
   const state = fs.readFileSync(at('Roaming/GameModeSync/estado.json'), 'utf8');

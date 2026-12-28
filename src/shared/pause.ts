@@ -14,5 +14,6 @@ export interface PauseReply {
   mode?: "keyboard" | "mouse"; title?: string; theme?: string;
   game?: PauseInfo;
   error?: string;
-  prompt?: { token: string; title: string; detail: string; accept: string };
+  prompt?: { token: string; title: string; detail: string; accept: string;
+    /** O que aparece no lugar da pergunta enquanto a ação demora. */ wait?: string; waiting?: boolean };
 }

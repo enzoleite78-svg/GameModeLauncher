@@ -40,6 +40,9 @@ export class OwnedGames {
 
   has(appId: number) { return !!this.saved?.games.some(g => g.appId === appId); }
 
+  /** A última lista guardada, sem consultar a Steam. */
+  async cached(player: string) { await this.load(); return this.saved?.player === player ? this.saved.games : []; }
+
   read(player: string, key: string | null, force = false): Promise<OwnedResult> {
     return this.pending ??= this.run(player, key, force).finally(() => { this.pending = undefined; });
   }

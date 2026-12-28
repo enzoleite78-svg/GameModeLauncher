@@ -46,11 +46,18 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   assert.ok(registered.has('Control+Shift+Home') && registered.has('Control+Shift+End'));
   const inside = await open();
   assert.match(await inside.run('document.querySelector("h1").textContent'), /Aurora/);
+  // O Windows empurra a janela para fora da barra de tarefas só um pouco depois de mostrar.
+  await wait(300);
+  const { screen } = require('electron');
+  const cover = inside.win.getBounds(), { bounds: whole, scaleFactor } = screen.getDisplayMatching(cover);
+  // Monitor com escala que começa num ponto que ela não divide (2560 a 300%): o Windows arredonda a largura para cima. A janela passa 1 unidade da borda direita e não deixa faixa descoberta.
+  if (whole.x % scaleFactor && cover.width === whole.width + 1) cover.width--;
+  assert.deepEqual(cover, whole, 'o pause cobre o monitor inteiro');
   await inside.action('right');
   assert.equal(await inside.key(), 'pause-capture');
   // Fechar pede confirmação e mostra o programa; cancelar não fecha nada.
   const asks = async (menu, text) => { for (let i = 0; i < 120 && !text.test(await menu.run('document.body.innerText')); i++) await wait(100); assert.match(await menu.run('document.body.innerText'), text); };
-  await inside.click('close'); await asks(inside, /\.exe/i); await inside.click('cancel'); await wait(200);
+  await inside.click('close'); await asks(inside, /será perdido.*\.exe/i); await inside.click('cancel'); await wait(200);
   assert.equal(game.exitCode, null); assert.equal(inside.win.isDestroyed(), false);
   // O teclado só volta a valer depois da trava que evita o mesmo aperto chegar por duas fontes.
   await wait(750);
@@ -67,10 +74,11 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait }) => {
   for (let i = 0; i < 30 && await js('!!document.querySelector(".settings-screen")'); i++) await wait(100);
   assert.ok(home.win.isDestroyed());
   assert.ok(await js('!document.querySelector(".settings-screen")'));
-  // O jogo sem janela recusa o pedido educado; forçar fecha o jogo e o menu juntos.
+  // O jogo sem janela recusa o pedido educado; o launcher avisa que está fechando e força sozinho.
   const end = await open();
-  await end.click('close'); await asks(end, /\.exe/i); await end.click('confirm'); await asks(end, /Forçar\?/); await end.click('confirm');
-  for (let i = 0; i < 60 && !end.win.isDestroyed(); i++) await wait(100);
+  await end.click('close'); await asks(end, /\.exe/i); await end.click('confirm'); await asks(end, /Fechando o jogo/);
+  assert.equal(await end.run('document.querySelectorAll(".pause-shade button").length'), 0); assert.equal(game.exitCode ?? game.signalCode, null);
+  for (let i = 0; i < 120 && !end.win.isDestroyed(); i++) await wait(100);
   assert.ok(end.win.isDestroyed(), 'o menu fecha junto com o jogo'); assert.ok(game.exitCode !== null || game.signalCode, 'jogo fechado');
   // Ao fechar o jogo, os atalhos são devolvidos ao Windows.
   for (let i = 0; i < 150 && registered.has('Control+Shift+Home'); i++) await wait(100);

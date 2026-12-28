@@ -10,7 +10,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, catalog, 
   assert.equal(nativeImports, 0);
   await assert.rejects(js("window.api.pause('state')"), /Origem IPC inválida/);
   await js("window.api.quick('open')");
-  assert.match((await js("window.api.quick('hud')")).error, /modo seguro/);
+  assert.match((await js("window.api.quick({meter:{meterLevel:'fps'}})")).error, /modo seguro/);
   assert.match((await js("window.api.quick('mouse')")).error, /modo seguro/);
   await js("window.api.quick('close')");
   assert.equal(require('electron').BrowserWindow.getAllWindows().length, 1);

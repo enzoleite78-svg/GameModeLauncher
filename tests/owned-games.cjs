@@ -37,6 +37,8 @@ test('cache por conta, chave só no cabeçalho e última lista quando a rede fal
   assert.equal(calls, 1);
   // Outra instância lê o arquivo; sem chave, a lista guardada ainda serve.
   assert.equal((await new OwnedGames(file, request, () => now).read(player, null)).status, 'ok');
+  // Só o que está guardado, sem perguntar à Steam, e nunca o de outra conta.
+  assert.equal((await new OwnedGames(file, request, () => now).cached(player)).length, 1); assert.deepEqual(await new OwnedGames(file, request, () => now).cached(other), []); assert.equal(calls, 1);
   fail = true; now += 13 * 3600_000;
   assert.equal((await service.read(player, key)).status, 'ok');
   assert.equal((await service.read(other, key)).status, 'unavailable');

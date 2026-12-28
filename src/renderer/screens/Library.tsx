@@ -9,6 +9,7 @@ import { useOrganization } from '../lib/organization';
 import { FilterEditor, SeriesEditor, SeriesMenu } from '../components/Organization';
 import { nav } from '../components/Modal';
 import { AddGame } from '../components/AddGame';
+import { BackgroundButtons, BackgroundPicker, focusBackgroundButton } from '../components/LibraryBackground';
 import type { Folder } from '../../shared/collections';
 import { FolderActions } from '../components/Folders';
 import { GameCard, hoverFocus } from '../components/ui';
@@ -198,8 +199,9 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
 }) {
   const screen = series?.id ?? folder?.id ?? 'library';
   const { data, hidden, save } = useOrganization();
-  const [dialog, setDialog] = useState<'filters' | 'series' | 'edit' | 'add'>();
+  const [dialog, setDialog] = useState<'filters' | 'series' | 'edit' | 'add' | 'background'>();
   const close = () => setDialog(undefined);
+  useEffect(() => { const open = () => setDialog('series'); window.addEventListener('open-franchises', open); return () => window.removeEventListener('open-franchises', open); }, []);
   const [error, setError] = useState(false);
   const sorts: [Sort, string][] = series ? [['sequence', 'Sequência'], ...SORTS] : SORTS;
   const layout = data.layout;
@@ -275,7 +277,8 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
     <div className="screen library scroll" ref={viewport}>
       {dialog === 'filters' && <FilterEditor scope={scope} close={close} />}
       {dialog === 'add' && <AddGame close={close} added={id => { close(); onAdded(id); }} toast={toast} />}
-      {dialog === 'series' && <SeriesMenu open={openSeries} close={close} />}
+      {dialog === 'background' && <BackgroundPicker toast={toast} close={() => { close(); focusBackgroundButton(); }} />}
+      {dialog === 'series' && <SeriesMenu open={openSeries} close={close} toast={toast} />}
       {dialog === 'edit' && <SeriesEditor existing={series} close={close} deleted={back} />}
       <div className="lib-head">
         <div className="folder-head">
@@ -284,6 +287,7 @@ export function Library({ games, runningId, onOpen, folder, back, showFolders, s
             <button className="btn-ghost" {...nav('folder-back')} onClick={back}>Voltar</button>
             <button className="btn-ghost" disabled={catalogReadOnly} {...nav('series-edit')} onClick={() => setDialog('edit')}>Editar franquia</button>
           </>}
+          {!folder && !series && <BackgroundButtons open={() => setDialog('background')} toast={toast} />}
           {!folder && !series && <button className="btn-ghost" disabled={catalogReadOnly} {...nav('add-game')} data-nav-down="filter-all" onClick={() => setDialog('add')}>＋ Adicionar jogo</button>}
           {folder && <FolderActions folder={folder} back={back} />}
         </div>

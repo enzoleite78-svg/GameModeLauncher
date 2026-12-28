@@ -1,6 +1,10 @@
 /* Vitrine de jogos (Picker.tsx). Movimento só em transform e opacity. As cores vêm de --scrim, --pill e --pill-ink (styles.css). */
 /* `clip`, e não `hidden`: hidden ainda rola por código, e mudar o foco fazia a tela inteira subir e descer. */
-.retro-picker { position: absolute; inset: 0; overflow: clip; color: var(--text); --size: 13rem; --gap: 1.4rem; }
+.retro-picker { position: absolute; inset: 0; overflow: clip; color: var(--text); --size: 13rem; --gap: 1.4rem;
+  /* Espaços que cedem primeiro quando a tela fica baixa para o tamanho da letra. */
+  --air: clamp(0rem, (100vh - 52rem) * .15, 1.5rem); --head: clamp(11.1rem, 11.1rem + (100vh - 56rem) * .14, 12.6rem);
+  /* Do pé da tela ao topo da caixa escolhida, já com o que a perspectiva aumenta. */
+  --box-top: calc(8.7rem + var(--size) * 1.4); }
 .rp-backdrop { position: absolute; inset: 0; background: radial-gradient(120% 90% at 70% 10%, hsl(var(--hue) 45% 34%), hsl(var(--hue) 40% 14%) 70%); }
 .rp-backdrop img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: rp-fade .45s ease-out; }
 .rp-backdrop img.soft { transform: scale(1.15); filter: blur(2.6rem) saturate(1.2); opacity: .75; }
@@ -15,12 +19,17 @@
 .rp-bar button[aria-current] { background: var(--strong); color: var(--strong-ink); }
 .rp-bar button:focus { box-shadow: 0 0 0 .18rem var(--accent); }
 .rp-bar .rp-museum { background: var(--strong); color: var(--strong-ink); }
-.rp-info { position: absolute; z-index: 1; left: var(--pad-x); top: 12.6rem; width: min(46rem, 60vw); text-shadow: 0 2px 14px rgb(var(--scrim) / .8); }
-.rp-info h1 { margin: 0 0 1rem; min-height: 6.4rem; display: flex; align-items: flex-end; font-size: 3.4rem; line-height: 1.05; animation: rp-fade .25s ease-out; }
-.rp-info h1 img { max-width: min(32rem, 100%); height: 8.5rem; object-fit: contain; object-position: left bottom; filter: drop-shadow(0 4px 14px #000a); }
-.rp-facts { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0; }
-.rp-facts span { padding: .3rem .8rem; border-radius: 1rem; background: var(--pill); color: var(--pill-ink); border: 1px solid var(--glass-border); font-size: 1rem; }
-.rp-desc { margin: 1rem 0 0; font-size: 1.1rem; line-height: 1.45; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+/* O texto ocupa só o que sobra entre os filtros e a caixa, e encolhe por partes (fim do arquivo). A caixa passa na frente dele se girar. */
+.rp-info { position: absolute; left: var(--pad-x); top: var(--head); bottom: calc(var(--box-top) + .6rem); width: var(--text-width, min(46rem, 60vw)); container: rp-info / size;
+  display: flex; flex-direction: column; text-shadow: 0 2px 14px rgb(var(--scrim) / .8); }
+.rp-info h1 { --logo: 8.5rem; flex: 0 1 auto; margin: 0 0 1rem; min-height: 6.4rem; display: flex; align-items: flex-end; font-size: 3.4rem; line-height: 1.05; animation: rp-fade .25s ease-out; }
+.rp-info h1:has(img) { flex-basis: var(--logo); min-height: 0; }
+.rp-info h1 img { max-width: min(32rem, 100%); height: 100%; max-height: var(--logo); object-fit: contain; object-position: left bottom; filter: drop-shadow(0 4px 14px #000a); }
+.rp-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; padding-bottom: .12em; margin-bottom: -.12em; text-shadow: none; filter: drop-shadow(0 2px 7px rgb(var(--scrim) / .8)); }
+.rp-facts { flex: none; display: flex; flex-wrap: wrap; align-content: flex-start; gap: .5rem; max-height: 4.5rem; margin: 0; overflow: hidden; }
+.rp-facts span { max-width: 100%; height: 2rem; padding: 0 .8rem; border-radius: 1rem; background: var(--pill); color: var(--pill-ink); border: 1px solid var(--glass-border); font-size: 1rem; line-height: calc(2rem - 2px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rp-about { flex: 1 1 0; min-height: 0; margin-top: 1rem; font-size: 1.1rem; container: rp-about / size; }
+.rp-desc { max-width: 54rem; margin: 0; line-height: 1.45; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .rp-view { position: absolute; left: var(--pad-x); right: var(--pad-x); bottom: 6.4rem; height: calc(var(--size) * 1.42 + 3.4rem); }
 .rp-row { position: absolute; inset: 0; transform: translate3d(calc(var(--at) * (var(--size) + var(--gap)) * -1), 0, 0); transition: transform .26s cubic-bezier(.2, .8, .2, 1); }
 .rp-item { position: absolute; left: 0; bottom: 0; width: var(--size); padding: 0; background: none; color: inherit; text-align: center; outline: none;
@@ -42,6 +51,8 @@
 .retro-picker:not(.is-grid) .rp-item[aria-current] .rp-media { opacity: 1; transform: translateX(46%) rotate(8deg); }
 .rp-item > small { display: block; height: 1.6rem; margin-top: .7rem; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0; }
 .rp-item[aria-current] > small, .is-grid .rp-item > small { opacity: 1; }
+/* A perspectiva faz a quina da caixa da frente descer um pouco: o nome abre espaço sem mover a caixa. */
+.is-solid:not(.is-grid) .rp-item > small { transform: translateY(.6rem); }
 .rp-count { position: absolute; right: var(--pad-x); bottom: 4.6rem; margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* Grade */
 .is-grid { --size: calc((100vw - var(--pad-x) * 2 + 1rem) / var(--cols, 6) - 1rem); --gap: 1rem; }
@@ -49,14 +60,15 @@
 .is-grid .rp-row { left: .5rem; transform: translate3d(0, calc(.5rem - var(--at) * (var(--size) * 1.36 + 3.4rem)), 0); }
 .is-grid .rp-item { top: 0; bottom: auto; transform: translate3d(calc(var(--i) * (var(--size) + var(--gap))), calc(var(--row) * (var(--size) * 1.36 + 3.4rem)), 0); }
 .is-grid .rp-box { transform: scale(.94); opacity: .9; }
-.is-grid .rp-info h1 { min-height: 0; font-size: 2rem; margin-bottom: .6rem; }
-.is-grid .rp-info h1 img { height: 4rem; }
+.is-grid .rp-info { bottom: auto; height: 8rem; }
+.is-grid .rp-info h1 { --logo: 4rem; min-height: 0; font-size: 2rem; margin-bottom: .6rem; }
 @media (orientation: portrait) {
   .rp-info { width: auto; right: var(--pad-x); }
   .retro-picker { --size: 16rem; }
 }
 /* Topo e rodapé acompanham o fundo do jogo. */
 .app:has(.retro-picker) .topbar { background: linear-gradient(180deg, rgb(var(--scrim) / .8), rgb(var(--scrim) / 0)); }
+html[data-theme=light] .app:has(.retro-picker) .topbar { background: linear-gradient(180deg, rgb(var(--scrim) / .9) 68%, rgb(var(--scrim) / 0)); }
 .app:has(.retro-picker) .topnav { background: var(--pill); box-shadow: none; }
 .app:has(.retro-picker) .hints { background: none; }
 .app:has(.retro-picker) .topbar .settings-link:not(:focus) { background: var(--pill); color: var(--pill-ink); }
@@ -71,30 +83,21 @@
 .kind-retro.box-large:not(.is-grid) { --size: min(24rem, 35vh); }
 .kind-retro.is-vitrine.box-small:not(.is-grid) { --size: min(15.5rem, 23vh); }
 .kind-retro.is-vitrine.box-large:not(.is-grid) { --size: min(25.5rem, 38vh); }
-/* No grande, título e descrição encolhem para a caixa não passar por cima deles. */
-.kind-retro.is-classic.box-large:not(.is-grid) .rp-info h1 { min-height: 4.6rem; margin-bottom: .8rem; font-size: 2.6rem; }
-.kind-retro.is-classic.box-large:not(.is-grid) .rp-info h1 img { height: 5.4rem; }
-.kind-retro.is-classic.box-large:not(.is-grid) .rp-desc { margin-top: .6rem; -webkit-line-clamp: 2; }
-.kind-retro.is-vitrine.box-large:not(.is-grid) .rp-info h1 { margin-bottom: 1rem; font-size: 2.8rem; }
-.kind-retro.is-vitrine.box-large:not(.is-grid) .rp-info h1 img { height: min(7rem, 11vh); }
-.is-vitrine .rp-info h1 img { height: min(16rem, 26vh); max-width: 38rem; object-position: center bottom; }
+/* No grande, o texto fica mais largo e começa mais perto dos filtros. */
+.kind-retro.is-classic.box-large:not(.is-grid) { --head: 11.2rem; --text-width: min(62rem, 78vw); }
+.is-vitrine .rp-info h1 img { max-width: min(38rem, 100%); object-position: center bottom; }
 /* Tela baixa, como uma TV 4K com escala de 300%: o texto já está no tamanho mínimo e quem cede é o espaço. */
 @media (max-height: 760px) {
-  .kind-retro.is-classic.box-medium:not(.is-grid) .rp-info h1 { min-height: 4.6rem; margin-bottom: .8rem; font-size: 2.6rem; }
-  .kind-retro.is-classic.box-medium:not(.is-grid) .rp-info h1 img { height: 5.4rem; }
-  .kind-retro.is-classic.box-medium:not(.is-grid) .rp-desc { margin-top: .6rem; -webkit-line-clamp: 2; }
   .kind-retro.is-classic.box-large:not(.is-grid) { --size: min(24rem, 32vh); }
-  .kind-retro.is-classic.box-large:not(.is-grid) .rp-desc { -webkit-line-clamp: 1; }
-  .kind-retro.is-vitrine:not(.is-grid) .rp-info h1 img { height: 14vh; }
-  .kind-retro.is-vitrine.box-large:not(.is-grid) .rp-info h1 img { height: 7vh; }
 }
 .is-vitrine .rp-backdrop::after { background: linear-gradient(0deg, rgb(var(--scrim)) 0%, rgb(var(--scrim) / .97) 24%, rgb(var(--scrim) / .55) 40%, rgb(var(--scrim) / 0) 60%); }
-.is-vitrine .rp-info { inset: 2.5rem 3rem calc(var(--size) * 1.36 + 15.4rem) var(--edge); width: auto; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; text-align: center; }
-.is-vitrine .rp-info h1 { min-height: 0; margin: 0 0 1.6rem; justify-content: center; color: #fff; font-size: 4rem; text-shadow: 0 3px 22px #000a, 0 1px 3px #000c; }
-.is-vitrine .rp-facts { gap: 0; padding: .5rem 1.3rem; border-radius: 1.4rem; background: #14161fd9; color: #f1f3f8; flex-wrap: nowrap; text-shadow: none; }
-.is-vitrine .rp-facts span { padding: 0; border: 0; background: none; color: inherit; font-weight: 600; white-space: nowrap; }
+.is-vitrine .rp-info { inset: 2.5rem 3rem calc(var(--size) * 1.36 + 12.6rem + var(--air) * 1.87) var(--edge); width: auto; align-items: center; justify-content: flex-end; text-align: center; }
+.is-vitrine .rp-info h1 { --logo: min(16rem, 26vh); max-width: 100%; min-height: 0; margin: 0 0 1.6rem; justify-content: center; color: #fff; font-size: 4rem; }
+.is-vitrine .rp-name { filter: drop-shadow(0 3px 11px #000a) drop-shadow(0 1px 1.5px #000c); }
+.is-vitrine .rp-facts { max-width: 100%; max-height: none; gap: 0; padding: .5rem 1.3rem; border-radius: 1.4rem; background: #14161fd9; color: #f1f3f8; flex-wrap: nowrap; text-shadow: none; }
+.is-vitrine .rp-facts span { flex: 0 1 auto; min-width: 0; height: auto; line-height: inherit; padding: 0; border: 0; background: none; color: inherit; font-weight: 600; white-space: nowrap; }
 .is-vitrine .rp-facts span + span::before { content: '·'; margin: 0 .7rem; opacity: .7; }
-.is-vitrine .rp-bar { top: auto; bottom: calc(var(--size) * 1.36 + 10.1rem); left: var(--edge); right: 3rem; justify-content: center; gap: .9rem; }
+.is-vitrine .rp-bar { top: auto; bottom: calc(var(--size) * 1.36 + 8.6rem + var(--air)); left: var(--edge); right: 3rem; justify-content: center; gap: .9rem; }
 .rp-pill { display: flex; align-items: center; min-width: 0; gap: .4rem; padding: .35rem .8rem; border-radius: 2rem; background: var(--pill); color: var(--pill-ink); border: 1px solid var(--glass-border); box-shadow: 0 .8rem 2rem -1.2rem var(--shade); }
 .rp-pill .rp-filters { flex: 0 1 auto; padding: .2rem; mask-image: none; }
 .is-vitrine .rp-filters button { background: none; border: 0; padding: .55rem 1.1rem; color: var(--muted); }
@@ -213,6 +216,29 @@ html:not([data-rail]) .is-vitrine.is-grid .rp-bar { top: 7.6rem; right: 3rem; }
 html:not([data-rail]) .is-vitrine.is-grid .rp-view { top: 13rem; }
 html:not([data-rail]) .is-vitrine .rp-info { top: 7.4rem; }
 html:not([data-rail]) .is-vitrine { --edge: 3rem; }
+/* ---- O texto cabe no espaço que sobrou: primeiro sai a descrição, linha por linha; depois o título encolhe ---- */
+@container rp-about (height < 4.35em) { .rp-desc { -webkit-line-clamp: 2; } }
+@container rp-about (height < 2.9em) { .rp-desc { -webkit-line-clamp: 1; } }
+@container rp-about (height < 1.45em) { .rp-desc { display: none; } }
+@container rp-info (height < 17rem) {
+  .rp-info h1 { --logo: 5.4rem; min-height: 4.6rem; margin-bottom: .8rem; font-size: 2.6rem; }
+  .rp-about { margin-top: .6rem; }
+}
+@container rp-info (height < 12rem) { .is-vitrine .rp-info h1 { margin-bottom: 1rem; font-size: 2.8rem; } }
+/* Uma linha só de etiquetas: o que pede atenção vem na frente. */
+@container rp-info (height < 11rem) {
+  .rp-info h1 { min-height: 0; margin-bottom: .5rem; font-size: 2rem; }
+  .rp-facts { max-height: 2rem; }
+  .rp-facts > :is(.cloud-chip, .danger) { order: -1; }
+}
+@container rp-info (height < 9.5rem) {
+  .rp-name { -webkit-line-clamp: 1; }
+  .is-vitrine .rp-info h1 { margin-bottom: .5rem; font-size: 2.2rem; }
+}
+@container rp-info (height < 6rem) { .is-vitrine .rp-facts { display: none; } .is-vitrine .rp-info h1 { margin-bottom: .5rem; } }
+@container rp-info (height < 4.7rem) { .rp-facts { display: none; } .rp-info h1 { margin-bottom: 0; } }
+/* O nome continua embaixo da caixa. */
+@container rp-info (height < 2.3rem) { .rp-info h1 { display: none; } }
 /* ---- Wii U: falta instalar. Cinza em cima, colorido embaixo, com a onda na divisa ---- */
 .rp-install { position: absolute; inset: 0; z-index: 2; display: block; overflow: hidden; border-radius: inherit; }
 .is-solid .rp-install { inset: calc(var(--w) * var(--edge)); }

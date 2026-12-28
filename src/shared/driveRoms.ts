@@ -3,10 +3,16 @@
 import { SYSTEMS, systemById } from './retro';
 
 export interface DriveAccount {
-  /** no-key = falta escolher o arquivo da chave do Google. */
+  /** no-key = esta versão veio sem a chave do launcher, e a pessoa não escolheu uma própria. */
   state: 'no-key' | 'signed-out' | 'signing-in' | 'connected' | 'expired';
   name?: string;
+  /** Usa a chave que a pessoa criou, no lugar da que vem no launcher. */
+  ownKey: boolean;
+  /** Por que o login não deu certo ou caiu. */
+  problem?: string;
 }
+/** O que a busca lê de cada vez. Passou disso, a tela avisa que a lista ficou incompleta. */
+export const DRIVE_LIMITS = { files: 50_000, folders: 20_000 };
 export interface DriveFolder {
   id: string; name: string;
   /** Console escolhido pela pessoa para a pasta inteira. */
@@ -106,8 +112,9 @@ export const DRIVE_TEXT = {
   busy: 'O Google Drive está ocupado. O launcher tenta de novo sozinho.',
   login: 'O login do Google venceu. Entre de novo para continuar.',
   scope: 'O Google não liberou a leitura do Drive. Entre de novo e marque a permissão para ver os arquivos.',
-  'api-off': 'Falta ativar a Google Drive API no projeto da sua chave. No Google Cloud, abra “APIs e serviços”, “Biblioteca”, procure “Google Drive API” e clique em “Ativar”. Pode levar alguns minutos para valer.',
-  limit: 'O limite diário da sua chave do Google acabou. Tente de novo amanhã.',
+  'api-off': 'A Google Drive API está desligada na chave usada pelo launcher. Não é problema da sua conta: avise quem fez o launcher. Se a chave é sua, abra “APIs e serviços”, “Biblioteca” no Google Cloud, procure “Google Drive API” e clique em “Ativar”. Pode levar alguns minutos para valer.',
+  policy: 'A empresa ou escola dona desta conta não deixa o launcher ler o Drive. Entre com uma conta pessoal.',
+  limit: 'O launcher chegou ao limite diário do Google. Tente de novo amanhã.',
   quota: 'O Google limitou os downloads deste arquivo por enquanto. Costuma liberar em até um dia.',
   abusive: 'O Google marcou este arquivo como perigoso e não deixa baixar.',
   denied: 'O dono deste arquivo não deixa baixar.',
@@ -243,7 +250,7 @@ export function guessConsole(folders: { name: string; picked?: string }[], ext: 
 
 // ---- o que não é jogo ----
 const SKIP_FOLDERS = new Set(('bios|bioses|firmware|firmwares|system|save|saves|savefiles|savestates|save states|states|memcards|memory cards|cheats|cheat|trapacas|covers|capas|boxart|box art|artes|imagens|images|media|screenshots|' +
-  'manuais|manuals|textures|texturas|updates|update|atualizacoes|atualizacao|dlc|dlcs|patches|patch|emulador|emuladores|emulators|shaders|keys').split('|'));
+  'manuais|manuals|textures|texturas|updates|update|atualizacoes|atualizacao|dlc|dlcs|patches|patch|shaders|keys').split('|'));
 export const skipFolder = (name: string) => SKIP_FOLDERS.has(plain(name));
 // Sempre o nome inteiro: "NeoGeo Battle Coliseum" e "Firmware Hero" são jogos.
 const BIOS_FILE = /^(?:scph[-_ ]?\d+(?:[-_ ].*)?|ps[123x]?[-_ ]?bios(?:[-_ ].*)?|gba_bios|gbc?_bios|bios(?:7|9|nds|dsi|_cd_[eju])?|firmware|dsi_nand|nds_firmware|dc_(?:boot|flash|nvmem)|naomi_boot|sega_10[01]|mpr-\d+|saturn_bios|syscard\d|disksys|mcpx_\S*|complex_4627\S*|ps3updat|neogeo|pgm|decocass|skns|stvbios|naomi|awbios|isgsm|midssio|nmk004|ym2608|cchip|bubsys|neocdz|coleco)$/i;

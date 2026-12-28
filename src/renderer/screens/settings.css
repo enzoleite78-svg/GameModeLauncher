@@ -17,6 +17,7 @@
 .setup .settings-pane>header p{margin:.35rem 0 0;font-size:1.150rem}
 .set-group{display:flex;flex-direction:column;gap:.55rem;margin-bottom:2.200rem;text-align:left}
 .set-group>h3{margin:0 0 .35rem;font-size:1.050rem;font-weight:650;letter-spacing:.02em;color:#9fb0c3}
+.set-part{margin:1.4rem 0 1rem;font-size:1.400rem;font-weight:700;color:var(--text)}
 .set-group .setting-note,.setup .set-group .setting-note{margin:0 0 .5rem;font-size:1.050rem;color:#9fb0c3}
 .setup .settings-pane .setup-line{width:100%;min-height:3.900rem;margin:0;padding:.7rem 1.300rem;border-radius:.85rem;font-size:1.200rem;font-weight:550;text-align:left}
 .setup .settings-pane .setup-line:focus,.setup .settings-pane [data-nav]:focus{outline-offset:-.1rem}

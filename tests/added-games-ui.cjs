@@ -54,6 +54,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await click('set-epicLibrary'); await wait(400);
   await js("window.__debug.go('library')"); await until(has('filter-owned'), 'filtro');
   await click('filter-owned');
+  // A lista só desenha as linhas à vista, e a conta de verdade pode ter muitos jogos antes destes.
+  await until(has('filter-store'), 'filtro de loja');
+  for (let i = 0; i < 4 && !/Epic/.test(await js("document.querySelector('[data-nav-key=filter-store]').textContent")); i++) { await click('filter-store'); await wait(150); }
   await until(has('lib-epic:Orbit'), 'jogo da Epic');
   await until(has('lib-epic:Mar'), 'jogo da Epic nova');
   await wait(300); await capture('epic-nao-instalados');

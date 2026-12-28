@@ -18,21 +18,47 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 
 **Conferido:** 44 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs` e `tests/console-ask-ui.cjs`. Revisado duas vezes antes do commit `feff2f0` e de novo na revisão final, que mudou o que conta como entrada boa no "sempre" e pôs a emergência na tela antes de ativar.
 
-**Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta-24122026).
+**Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta).
 
 **ROMs do Google Drive**, prontas no código e não publicadas. O dono pediu que o launcher visse as pastas de ROMs dele no Drive e mostrasse os jogos para instalar, escolhendo o disco, com pastas por família e console e o tempo do download. Como funciona está na [arquitetura](arquitetura.md#roms-do-google-drive).
 
 **Decisão**
 - O login da nuvem dos saves só enxerga o que o próprio launcher criou (`drive.file`), então não serve para ROMs que já estavam no Drive. Ler essas pastas exige `drive.readonly`, que dá acesso de leitura ao Drive inteiro.
-- O dono escolheu uma ligação **separada**, com a chave de cada pessoa. O login dos saves continua com a permissão pequena, e a chave publicada nunca pede acesso ao Drive inteiro.
+- A ligação é **separada**: o login dos saves continua com a permissão pequena. No começo cada pessoa criava a própria chave. Em 28/12/2026 isso mudou: agora basta entrar no Google, com a chave que vem no launcher. O preço é o aviso de app não verificado e o limite de 100 pessoas, explicados em [compilar-testar-publicar](compilar-testar-publicar.md#publicar).
 
-**Conferido** só com um Drive de mentira neste PC: 48 testes em `tests/drive-roms.cjs` (console, conjuntos, quedas e retomada, recusas do Google, discos, conflitos, desinstalação e 20 mil jogos na lista) e os de interface em `tests/drive-roms-ui.cjs`. Revisado antes do commit `f2cf89a` e de novo na revisão final, que passou a reconhecer outro pendrive na mesma letra, avisa da API desligada logo após o login e trouxe a ajuda da chave para dentro do launcher. A troca de pendrive também foi testada só com números de mentira.
+**Conferido** só com um Drive de mentira neste PC: `tests/drive-roms.cjs` (53 testes hoje: console, conjuntos, quedas e retomada, recusas do Google, discos, conflitos, desinstalação e 20 mil jogos na lista) e os de interface em `tests/drive-roms-ui.cjs` e `tests/google-tab-ui.cjs`. Revisado antes do commit `f2cf89a` e de novo na revisão final, que passou a reconhecer outro pendrive na mesma letra, avisa da API desligada logo após o login e trouxe a ajuda da chave para dentro do launcher. A troca de pendrive também foi testada só com números de mentira.
 
 **Jogos em pasta e compactados.** O dono pediu para guardar no Drive a pasta do jogo em `.zip` ou `.rar` e o launcher baixar, descompactar, apagar o zip baixado e deixar pronto para abrir, em todos os emuladores que rodam em pasta. PS3 e Xbox 360 em pasta, que antes só apareciam com aviso, agora instalam, soltos ou compactados.
 - **Conferido** com arquivos de mentira: 19 testes em `tests/drive-packs.cjs` (biblioteca, zip64, Deflate64, nomes em japonês, ataques, senha, partes, quedas em cada ponto, pausa, disco cheio e Desinstalar). Fora dos testes, o revisor abriu três `.zip` feitos pelo Explorer do Windows, com SHA-256 igual ao original: dois de 2,35 GB (Deflate64, sem zip64) e um de 4,87 GB (zip64, com Deflate comum). Um arquivo com os dois juntos não foi testado.
 - **Falta provar:** `.rar` comprimido de verdade (os dos testes não têm compressão) e um jogo real abrindo no RPCS3, no Xenia e no Cemu.
 
-**Testes físicos pendentes:** todos, com conta, discos e Lixeira reais. A lista e os limites estão no [roadmap](roadmap.md#o-que-falta-24122026).
+**Testes físicos pendentes:** todos, com conta, discos e Lixeira reais. A lista e os limites estão no [roadmap](roadmap.md#o-que-falta).
+
+**Rodada de 28/12/2026**, no código e não publicada. O guia para o dono está em [guia-novidades](guia-novidades.md). Os testes abaixo usam só dados de mentira. **Nada foi provado em jogo, conta ou Windows reais.**
+
+**Resultado dos testes, antes da revisão do Codex** (depois dela haverá outra rodada):
+- Conferência dos tipos e compilação: ok.
+- Sem tela: 582 passaram, nenhuma falha.
+- De tela: 59 de 62 passaram na rodada geral. Os outros 3 (som dos consoles, jogos adicionados e pausa na segunda tela com escala de 300%) falharam por erro dos próprios testes, que foram corrigidos e passaram.
+
+| O que entrou | Testes escritos | Falta no uso real |
+| :--- | :--- | :--- |
+| Pausa no monitor inteiro, uma pergunta só para fechar o jogo e teclado da tela só com A ou clique | `pause.cjs` (18) | Barra do Windows escondida; fechar jogo de PC e emulador e conferir o save |
+| Som de passar mais grave; no Retrô, texto fora da caixa, "Últimos jogados" no lugar de "Todos" e perfil pelo controle | `retro-shelf.cjs` (7) e `retro-shelf-ui.cjs` | Ouvir o som e ver a estante na TV |
+| Fundo da Biblioteca: cores, papéis animados e vídeo com som | `library-background.cjs` (7) e `library-background-ui.cjs` | Fluidez com vídeo grande e troca com a música |
+| Sensores da placa de vídeo e medidor por cima do jogo | `performance-monitor.cjs` (11), `hud.cjs` (15) e `meter-ui.cjs` | Comparar com o Gerenciador de Tarefas; medidor em jogo de PC e emulador |
+| FPS com permissão pelo botão | `fps.cjs` (26) | O roteiro inteiro da permissão e o número em jogo real |
+| ROMs do Drive só com login, na aba "Nuvem e Google Drive" | `drive-roms.cjs` (53) e `google-tab-ui.cjs` | Login com conta real |
+| Franquias organizadas sozinhas | `franchises.cjs` (16) e `franchises-ui.cjs` | Ver se os grupos fazem sentido na biblioteca real |
+| Saves: modo cópia com a Steam, dúvida que não se perde, troca interrompida, contas da Steam, busca da pasta e versão guardada por segurança | `cloud.cjs` (85, com sorteio) e `cloud-ui.cjs` | Tudo: Steam, Drive, dois PCs e GameModeSync de verdade |
+
+**Decisões**
+- Temperatura da CPU fica de fora: exigiria um driver, e a regra do projeto é não usar nenhum.
+- O FPS vem dos eventos do Windows, e não de dentro do jogo. Por isso precisa da permissão e o medidor não aparece em tela cheia exclusiva.
+- O robô das franquias usa só o que a Steam já guardou no PC. Na dúvida, sugere em vez de fazer.
+- Saves de jogo com nuvem da Steam: a Steam manda e o Drive só guarda. Com as duas trazendo, uma desfazia o que a outra fez.
+- Na dúvida sobre um save, nada é enviado até a pessoa escolher. O que perde fica guardado.
+- Franquia apagada não volta. Com outro nome, só bloqueia com pelo menos 2 jogos e mais da metade do total, para não barrar grupos que não têm a ver.
 
 ## v1.8.1
 

@@ -9,6 +9,10 @@ export const musicChanged = () => window.dispatchEvent(new Event('music-changed'
 // Um trailer com som ligado tem prioridade sobre a música.
 const videoSpeaking = () => [...document.querySelectorAll('video')].some(v => !v.paused && !v.muted && v.volume > 0);
 
+let current: HTMLAudioElement | undefined;
+/** Ainda se ouve a música, mesmo que ela já esteja sumindo. */
+export const musicPlaying = () => !!current && !current.paused;
+
 export function useMusic(allowed: boolean) {
   const { music, musicVolume } = useSettings();
   const [track, setTrack] = useState<MusicTrack | null>(null);
@@ -28,7 +32,8 @@ export function useMusic(allowed: boolean) {
     media.volume = 0;
     media.preload = 'auto';
     setAudio(media);
-    return () => { setAudio(undefined); media.pause(); media.removeAttribute('src'); media.load(); };
+    current = media;
+    return () => { setAudio(undefined); current = undefined; media.pause(); media.removeAttribute('src'); media.load(); };
   }, [id]);
   useEffect(() => {
     if (!audio) return;

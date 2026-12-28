@@ -2,7 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import { inputAvailable, typeKey } from './native/sendInput';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { alive, closeRetro, closeSteam, closeTargets, hasWindow, previousWindow, shutdown, steamTargets, suspend, volume, type Target } from './native/windows';
+import { alive, closeRetro, closeSteam, closeTargets, hasWindow, previousWindow, processTarget, shutdown, steamTargets, suspend, volume, type Target } from './native/windows';
 import type { PauseInfo, PauseReply } from '../shared/pause';
 
 export interface RunningGame extends PauseInfo {
@@ -13,6 +13,14 @@ export interface RunningGame extends PauseInfo {
 type Pending = { token: string; execute: () => Promise<PauseReply> };
 const unavailable = { error: 'Ação indisponível neste PC.' };
 
+// O Windows encolhe a janela nova para o espaço fora da barra de tarefas. Só o tamanho pedido depois vale para o monitor inteiro.
+function cover(win: BrowserWindow, area: Electron.Rectangle) {
+  win.setBounds(area);
+  // Entre monitores com escalas diferentes, o tamanho muda na travessia: repete já no destino.
+  const now = win.getBounds();
+  if (now.width !== area.width || now.height !== area.height) win.setBounds(area);
+}
+
 // Uma janela por abertura. Destruir ao sair descarta também os listeners,
 // o documento e qualquer confirmação pendente da sessão anterior.
 export class Overlay {
@@ -22,6 +30,8 @@ export class Overlay {
   freezer?: { freeze(game: RunningGame): void; thaw(): void; park(): void; front(game: RunningGame): boolean };
   /** Processos de um jogo da Epic, da GOG ou adicionado à mão (index.ts). */
   targets?: (game: RunningGame) => Promise<Target[]>;
+  /** O menu abriu ou fechou: o medidor sai da frente na hora. */
+  changed?: () => void;
   /** Desligar o PC (index.ts avisa antes o Modo Console). */
   powerOff = shutdown;
   private watch?: NodeJS.Timeout;
@@ -54,7 +64,13 @@ export class Overlay {
       webPreferences: { preload: path.join(__dirname, '../preload/index.cjs'),
         sandbox: true, contextIsolation: true, offscreen: this.demo },
     });
+    this.changed?.();
+    const fill = () => { if (this.window === win && !this.mode && !this.demo) cover(win, screen.getDisplayMatching(win.getBounds()).bounds); };
     if(initial === 'mouse')this.configureMode(initial);
+    else if (!this.demo) cover(win, display.bounds);
+    // Um jogo em tela cheia exclusiva devolve a resolução do Windows quando o menu aparece.
+    screen.on('display-metrics-changed', fill);
+    win.once('closed', () => screen.off('display-metrics-changed', fill));
     win.setAlwaysOnTop(true, 'screen-saver');
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
@@ -63,6 +79,7 @@ export class Overlay {
     win.once('ready-to-show', () => {
       if (this.window !== win || this.demo) return;
       win.showInactive();
+      fill();
       if (!this.mode) win.focus();
       // O menu precisa estar visível e com o foco antes de o jogo parar de responder às mensagens.
       const game = this.game;
@@ -114,6 +131,7 @@ export class Overlay {
     if (!destination || destination === 'quit') this.freezer?.thaw();
     else if (this.game) this.freezer?.park();
     win.destroy();
+    this.changed?.();
     if (this.demo || destination === 'quit' || this.main.isDestroyed()) return;
     if (!destination && external && this.targetWindow?.restore()) return;
     if (!destination && restoreQuick && this.previous?.restore()) return;
@@ -135,65 +153,56 @@ export class Overlay {
       now.pid === this.game.pid && now.dir === this.game.dir;
   }
 
-  private ask(title: string, detail: string, accept: string, execute: Pending['execute']) {
+  private ask(title: string, detail: string, accept: string, execute: Pending['execute'], wait?: string) {
     const token = randomUUID();
     this.pending = { token, execute };
-    return { prompt: { token, title, detail, accept } };
+    return { prompt: { token, title, detail, accept, wait } };
   }
 
+  /** Uma pergunta só. Depois do sim, o launcher força sozinho o que não fechar. */
   private async prepareClose(win: BrowserWindow, game: RunningGame): Promise<PauseReply> {
-    const title = 'Fechar ' + game.title + '?';
-    if (this.demo) return this.ask(title, 'Jogo.exe · Motor.exe', 'Fechar jogo', async () => unavailable);
+    const confirm = (files: string[], execute: Pending['execute']) => this.ask('Fechar ' + game.title + '?',
+      'O que você não salvou dentro do jogo será perdido. Vai fechar: ' + files.map(file => path.basename(file)).join(' · '), 'Fechar jogo', execute,
+      'Fechando o jogo… Se ele não sair em alguns segundos, o launcher força.');
+    if (this.demo) return confirm(['Jogo.exe', 'Motor.exe'], async () => unavailable);
+    const same = () => this.window === win && this.sameGame();
     if (typeof game.target !== 'object') {
       const dir = game.dir, list = typeof game.target === 'number' ? () => dir ? steamTargets(dir) : Promise.resolve([]) : () => this.targets?.(game) ?? Promise.resolve([]);
-      const same = () => this.window === win && this.sameGame();
-      const end = (targets: Target[], force: boolean) => typeof game.target === 'number' ? closeSteam(dir!, targets, same, force) : closeTargets(list, targets, same, force);
       const targets = await list();
-      if (this.window !== win || !this.sameGame() || !targets.length)
-        return { error: 'Nenhum processo confirmado na pasta deste jogo.' };
-      // Fechou de verdade, ou sobrou só um processo de apoio sem janela. O jogo tem tempo de gravar o save.
-      const shown = hasWindow(targets);
-      const gone = async (tries: number) => {
-        for (let i = 0; i < tries && same(); i++) {
-          if (!targets.some(alive) || shown && i >= 20 && !hasWindow(targets)) return true;
-          await new Promise(resolve => setTimeout(resolve, 100));
-        }
-        return !same();
-      };
-      return this.ask(title, targets.map(p => path.basename(p.file)).join(' · '), 'Fechar jogo', async () => {
-        this.freezer?.thaw();
-        if (!this.sameGame()) return unavailable;
-        // Um processo de apoio pode recusar o pedido; quem decide é o jogo ter saído ou não.
-        await end(targets, false);
-        if (await gone(80)) { if (this.window === win) this.leave(); return {}; }
-        return this.ask('O jogo não respondeu. Forçar?', 'Você pode perder progresso não salvo.', 'Forçar', async () => {
-          if (!this.sameGame()) return unavailable;
-          await end(targets.filter(alive), true);
-          if (!await gone(30)) return { error: 'Não foi possível fechar o jogo.' };
-          if (this.window === win) this.leave();
-          return {};
-        });
-      });
+      if (!same() || !targets.length) return { error: 'Nenhum processo confirmado na pasta deste jogo.' };
+      return confirm(targets.map(t => t.file), () => this.closeGame(win, targets, same, (left, force) =>
+        typeof game.target === 'number' ? closeSteam(dir!, left, same, force) : closeTargets(list, left, same, force)));
     }
-    const pid = game.pid;
-    if (!pid) return { error: 'O emulador original já saiu.' };
-    return this.ask(title, 'O progresso não salvo pode ser perdido.', 'Fechar jogo', async () => {
-      if (!this.sameGame()) return unavailable;
-      this.freezer?.thaw();
-      await closeRetro(pid, false);
-      // Dá tempo ao emulador para gravar os saves no encerramento normal.
-      for (let i = 0; i < 30 && this.window === win && this.sameGame(); i++)
+    const pid = game.pid, emulator = pid ? processTarget(pid) : undefined;
+    if (!pid || !emulator) return { error: 'O emulador original já saiu.' };
+    return confirm([emulator.file], () => this.closeGame(win, [emulator], same, async (left, force) => !!left.length && same() && closeRetro(pid, force), true));
+  }
+
+  // Primeiro o pedido normal: é nele que o jogo e o emulador gravam o save. Só os processos confirmados são forçados.
+  private async closeGame(win: BrowserWindow, targets: Target[], same: () => boolean,
+    end: (left: Target[], force: boolean) => Promise<boolean>, emulator = false): Promise<PauseReply> {
+    if (!same()) return unavailable;
+    this.freezer?.thaw();
+    const shown = hasWindow(targets);
+    const gone = async (tries: number, saving: number) => {
+      for (let i = 0; same() && targets.some(alive); i++) {
+        const closed = shown && !hasWindow(targets);
+        // No PC pode sobrar só um processo de apoio, sem janela: o jogo já fechou.
+        if (closed && !emulator && i >= 20) return true;
+        if (i >= (closed ? saving : tries)) return false;
         await new Promise(resolve => setTimeout(resolve, 100));
-      if (this.window !== win || !this.sameGame()) {
-        if (this.window === win) this.leave();
-        return {};
       }
-      return this.ask('O jogo não respondeu. Forçar?', 'Você pode perder progresso não salvo.', 'Forçar', async () => {
-        if (!this.sameGame() || !await closeRetro(pid, true)) return unavailable;
-        if (this.window === win) this.leave();
-        return {};
-      });
-    });
+      return true;
+    };
+    // Um processo de apoio pode recusar o pedido; quem decide é o jogo ter saído ou não.
+    await end(targets, false);
+    // 5 s com a janela aberta. Emulador que já fechou a janela pode estar gravando o save: até 15 s.
+    if (!await gone(50, 150)) {
+      await end(targets.filter(alive), true);
+      if (!await gone(30, 30)) return { error: 'Não foi possível fechar o jogo.' };
+    }
+    if (this.window === win) this.leave();
+    return {};
   }
 
   async command(action: unknown, token?: unknown): Promise<PauseReply> {

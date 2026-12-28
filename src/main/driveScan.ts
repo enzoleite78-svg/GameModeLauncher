@@ -6,7 +6,7 @@ import { AUX, besideList, DISC_TAG, groupGames, IMAGES, LIST_LIMIT, listedNames,
 import { isBase, tag } from './wiiu';
 import { DriveProblem, type DriveFile, type DriveListing, type DriveReader } from './driveApi';
 import { BIOS } from '../shared/bios';
-import { consolesFor, notGame, PROGRAM, safeName, skipFolder } from '../shared/driveRoms';
+import { consolesFor, DRIVE_LIMITS, notGame, PROGRAM, safeName, skipFolder } from '../shared/driveRoms';
 import { LIMITS, parseTitle } from '../shared/retro';
 
 export interface FoundFile { id: string; /** Caminho dentro da pasta do jogo, com barras do Windows. */ rel: string; size: number; md5: string }
@@ -37,7 +37,8 @@ export interface FoundList { at: number; roms: FoundRom[]; left: Left; truncated
   texts: Record<string, string[]> }
 
 // Jogos em pasta têm milhares de arquivos cada: contam à parte, para não tirar o lugar dos outros.
-const FILES = 50_000, FOLDERS = 5000, DEPTH = 12, UNIT_FILES = 30_000, ALL_UNITS = 500_000, UNIT_FOLDERS = 50_000, BATCH = 30, ROOT = 'C:\\d';
+// O próprio Drive não aceita mais de 100 níveis de pastas.
+const { files: FILES, folders: FOLDERS } = DRIVE_LIMITS, DEPTH = 100, UNIT_FILES = 30_000, ALL_UNITS = 500_000, UNIT_FOLDERS = 50_000, BATCH = 30, ROOT = 'C:\\d';
 const LISTS = /\.(cue|m3u|gdi)$/i, TRACK = /^track\s*\d+/i;
 const biosSums = new Set(Object.values(BIOS).flatMap(list => list.flatMap(b => b.md5)));
 export const shortId = (prefix: string, id: string) => prefix + createHash('sha1').update(id).digest('hex').slice(0, 12);
@@ -92,6 +93,7 @@ async function readTree(reader: DriveReader, roots: { id: string; name: string }
         if (!list) continue;
         const unit = node.unit || isWiiU(list) || !!unitOf(list);
         node.files = list.files;
+        if (list.more) truncated = true;
         if (unit && !all) inUnits += list.files.length; else files += list.files.length;
         for (const f of list.folders) {
           if (visited.has(f.id)) continue;

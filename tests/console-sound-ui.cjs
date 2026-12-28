@@ -52,13 +52,15 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, capture }) =>
   await until("!!document.querySelector('[data-nav-key=rs-console-sound-remove]')", 'Saiu da grade');
   await js("window.__debug.go('museum')");
   await until("window.Museum?.isActive() && !window.Museum.isFilling() && !window.Museum.isWide()", 'Museu aberto na prateleira');
-  await until("consoleMedia.length === 3 && consoleMedia[2].currentTime > 0", 'Entrada efetiva na prateleira 3D');
+  // Sem nenhuma partida, o Retrô abre no primeiro console, que já toca o som dele (o terceiro). Entrar no Museu cala esse e a prateleira toca o seu.
+  await until("consoleMedia.length === 4 && consoleMedia[3].currentTime > 0", 'Entrada efetiva na prateleira 3D');
+  assert.ok(await js("consoleMedia[2].paused && !consoleMedia[2].hasAttribute('src')"), 'o som da tela anterior parou');
   await js('window.Museum.move(1, 0)');
-  assert.equal(await js('consoleMedia.length'), 3);
+  assert.equal(await js('consoleMedia.length'), 4);
   await js('window.Museum.back()');
-  await until("window.Museum.isWide() && consoleMedia[2].paused", 'Voltar à visão geral interrompe o áudio');
+  await until("window.Museum.isWide() && consoleMedia[3].paused", 'Voltar à visão geral interrompe o áudio');
   await js('window.Museum.activate()');
-  await until("consoleMedia.length === 4 && consoleMedia[3].currentTime > 0", 'Voltar à mesma prateleira toca novamente');
+  await until("consoleMedia.length === 5 && consoleMedia[4].currentTime > 0", 'Voltar à mesma prateleira toca novamente');
   await js("window.__debug.go('retro-setup-wiiu')");
   await until("!!document.querySelector('[data-nav-key=rs-console-sound-remove]')", 'Remoção disponível');
   await click('rs-console-sound-remove');

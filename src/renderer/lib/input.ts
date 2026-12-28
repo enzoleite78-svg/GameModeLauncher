@@ -56,8 +56,6 @@ function touched() {
   return wake?.() === true;
 }
 
-// Só o movimento espacial iniciado pelo controle deve abrir campos ao receber foco.
-export let padMoving=false;
 function emit(a: Action) {
   // Sobre o jogo, o mesmo aperto pode chegar pelo XInput, pela Gamepad API e pelo teclado que a Steam
   // simula. A primeira fonte a agir fica com o controle por um instante.
@@ -68,9 +66,7 @@ function emit(a: Action) {
   // A camada de teclado tem prioridade sobre o modal que abriu o campo.
   if(typeof window.dispatchEvent==='function' && typeof CustomEvent!=='undefined' && !window.dispatchEvent(new CustomEvent('keyboard-action',{detail:a,cancelable:true})))return;
   if (touched()) return;
-  padMoving=['up','down','left','right'].includes(a) && !['mouse','keyboard'].includes(device);
-  try { for (const h of [...handlers]) if (h(a) === true) return; }
-  finally { padMoving=false; }
+  for (const h of [...handlers]) if (h(a) === true) return;
 }
 
 let nativeAt = -Infinity, otherAt = -Infinity;
@@ -124,8 +120,8 @@ export function controllerGlyph(action:Action) {
 window.api?.onControllers?.(configureControllers);
 window.api?.onPauseFamily?.((family,xinput)=>{padFamily=family;padXInput=xinput;setDevice(family);});
 // O overlay também recebe o perfil sem montar o aplicativo nem abrir o catálogo inteiro.
-// A pergunta do ícone pode abrir sem o launcher: ela usa os botões padrão.
-if(typeof location==='undefined'||location.hash!=='#console')window.api?.controllers?.().then(configureControllers).catch(()=>{});
+// A pergunta do ícone pode abrir sem o launcher: ela usa os botões padrão. O medidor não tem botões.
+if(typeof location==='undefined'||!['#console','#hud'].includes(location.hash))window.api?.controllers?.().then(configureControllers).catch(()=>{});
 
 // ---------------- Teclado ----------------
 const KEYMAP: Record<string, Action> = {

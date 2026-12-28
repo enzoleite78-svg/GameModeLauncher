@@ -4,7 +4,7 @@ import { App } from './App';
 import './lib/input';
 import './styles.css';
 import { AutoKeyboard } from './components/Keyboard';
-import { QuickHud } from './components/QuickPanel';
+import { MeterView } from './components/Meter';
 import { ConsoleAskPage } from './screens/ConsoleAsk';
 import { Pause } from './screens/Pause';
 
@@ -23,4 +23,4 @@ const hud = location.hash === '#hud';
 const consoleAsk = location.hash === '#console';
 document.documentElement.classList.toggle('overlay', overlay || hud);
 document.documentElement.classList.toggle('console-ask', consoleAsk);
-createRoot(document.getElementById('root')!).render(consoleAsk ? <ConsoleAskPage/> : hud ? <QuickHud/> : overlay ? <Pause /> : <><App/><AutoKeyboard/></>);
+createRoot(document.getElementById('root')!).render(consoleAsk ? <ConsoleAskPage/> : hud ? <MeterView/> : overlay ? <Pause /> : <><App/><AutoKeyboard/></>);

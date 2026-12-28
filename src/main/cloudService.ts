@@ -3,19 +3,19 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setInterval, setTimeout } from 'node:timers';
-import { look, overlap, type CloudFile } from './cloudFiles';
+import { look, overlap, within, type CloudFile } from './cloudFiles';
 import { emulatorPlaces, expectedPlaces } from './cloudPlaces';
 import { CloudOffline, DriveStore, FolderStore, GoogleLogin, googleKey, LoginExpired, type CloudStore, type GoogleKey } from './cloudStore';
 import { AccountSync, type AccountSyncOptions } from './accountData';
-import { CloudSync, plain, type Result } from './cloudSync';
-import { SaveDatabase, type Places } from './ludusavi';
+import { CloudSync, sameName, type Care, type Link, type Result } from './cloudSync';
+import { holdsXbox, SaveDatabase, xboxSave, type Places } from './ludusavi';
 import type { Machine } from './saveLayouts';
 import type { SteamCloud } from './steamCloud';
 import type { Emulator } from '../shared/retro';
-import type { CloudResult, CloudSwap, CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudTest, CloudSlot, CloudStatus, CloudView } from '../shared/cloud';
+import type { CloudResult, CloudSwap, CloudAdopted, CloudAccount, CloudBadge, CloudChoice, CloudConnect, CloudFolder, CloudFolders, CloudNotice, CloudGame, CloudOption, CloudOverview, CloudPlan, CloudTest, CloudSlot, CloudStatus, CloudSyncApp, CloudView } from '../shared/cloud';
 
 /** Um jogo como a nuvem precisa dele. */
-export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; emulator?: Emulator; note?: string }
+export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; /** Programa do jogo. */ exe?: string; emulator?: Emulator; note?: string }
 export interface CloudServiceOptions {
   dir: string;
   /** Pasta de dados do GameModeSync deste PC. Só leitura. */
@@ -53,6 +53,8 @@ export interface CloudServiceOptions {
   syncVersion?(): Promise<string>;
   /** Espera pela resposta dele, em ms (testes). */
   swapWait?: number;
+  /** Quanto esperar a Steam terminar depois que o jogo fecha, em ms (testes). */
+  steamWait?: number;
   database?: SaveDatabase;
 }
 /** `plain`: pasta inteira e perfil principal, sem ajustes que só o GameModeSync entende. */
@@ -61,7 +63,7 @@ interface Account { key?: GoogleKey; token?: string; name?: string }
 const ALERT = new Set<CloudStatus>(['conflict', 'strange', 'empty', 'error', 'gone']);
 /** Pasta da nuvem com o nome do emulador e do mesmo tipo (saves ou save states). Na dúvida, nenhuma: a pessoa escolhe. */
 export function matchPlace(emu: Pick<Emulator, 'name' | 'preset'>, slug: string, label: string, games: CloudGame[]): string | null {
-  const words = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const words = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, ' ').trim();
   const name = words(`${emu.name} - ${label}`), exact = games.filter(g => words(g.name) === name);
   if (exact.length === 1) return exact[0].id;
   const names = [words(emu.name), words(emu.preset ?? '')].filter(n => n.length > 2), states = slug === 'states';
@@ -74,9 +76,26 @@ export function matchPlace(emu: Pick<Emulator, 'name' | 'preset'>, slug: string,
   });
   return found.length === 1 ? found[0].id : null;
 }
+const XBOX = 'Este save é da conta do Xbox, que já tem a nuvem dela. O launcher não mexe nele.';
+const STEAM_CONFLICT = 'A Steam achou dois saves diferentes deste jogo. Abra ele pela Steam e escolha lá primeiro. Nada foi enviado ao Drive.';
+const OTHER_FOLDER = 'Este jogo está ligado à pasta de outra conta da Steam. O save da conta em uso não está no Drive. Para guardar o dela, tire este da nuvem e ligue de novo.';
+const OTHER_ACCOUNT = 'A conta da Steam em uso não é a mesma de quando este jogo foi ligado. O save deste PC pode ser de outra pessoa. Nada foi enviado: escolha qual fica.';
+const NO_ACCOUNT = 'Não sei qual conta da Steam está em uso, então não dá para saber de quem é o save deste PC. Nada foi enviado: escolha qual fica.';
+const STEAM_OFF = 'O Drive tem um save mais novo, mas a nuvem da Steam está desligada para este jogo e ninguém vai trazê-lo sozinho.';
+const STEAM_UNSURE = 'Não consegui confirmar se a Steam terminou de sincronizar este jogo. Se ela ainda tiver algo para enviar, pode perguntar qual save usar. O save deste PC vai para Cópias neste PC.';
+/** O aviso de que o jogo fechou chega 3 s depois. */
+const CLOSE = 3000;
+const STEAM_FIRST = 'Abra o jogo uma vez pela Steam e feche. Quando ela terminar de sincronizar, dá para trazer a cópia do Drive.';
 export const CONFLICT = 'Escolha qual save usar antes de jogar.';
 /** Situações em que a pessoa precisa decidir antes de jogar. */
 const ASK = new Set<CloudStatus>(['conflict', 'empty']);
+
+function unused(base: string, names: string[]) {
+  const used = new Set(names.map(n => n.trim().toLowerCase())), short = base.trim().slice(0, 76);
+  let fresh = short;
+  for (let n = 2; used.has(fresh.toLowerCase()) && n < 100; n++) fresh = short + ' ' + n;
+  return fresh;
+}
 
 export class CloudService {
   readonly sync: CloudSync;
@@ -93,6 +112,14 @@ export class CloudService {
   private foreign?: { at: number; games: SyncGame[]; gone: boolean };
   private placed = new Map<string, { at: number; found: ReturnType<typeof emulatorPlaces> }>();
   private steamIds = new Set<number>();
+  /** Jogos já perguntados à Steam: os que não estão em `steamIds` não têm nuvem dela. */
+  private steamAsked = new Set<number>();
+  /** Quando cada jogo fechou: a situação da Steam escrita antes disso não vale mais. */
+  private closed = new Map<string, number>();
+
+  /** A pessoa confirmou trazer sem a situação da Steam. Vale uma vez. */
+  private trusted = new Map<string, number>();
+  private proof?: { at: number; found: Promise<CloudSyncApp>; value?: CloudSyncApp };
   private timer?: NodeJS.Timeout;
   private announce?: NodeJS.Timeout;
   private readonly database: SaveDatabase;
@@ -106,7 +133,7 @@ export class CloudService {
     });
     this.drive = o.fixture ? new FolderStore(o.fixture) : new DriveStore(this.login);
     this.sync = new CloudSync({ file: path.join(o.dir, 'saves.json'), dir: o.dir, deviceName: o.deviceName, store: () => this.drive, running: o.running,
-      foreign: async folder => (await this.syncGames()).some(g => overlap(g.folder, folder)), forbidden: o.forbidden, changed: () => this.touch() });
+      foreign: async folder => (await this.syncGames()).some(g => overlap(g.folder, folder)), forbidden: o.forbidden, changed: () => this.touch(), care: key => this.care(key) });
     this.launcher = new AccountSync({ ...o.launcher, dir: o.dir, store: () => this.drive, deviceName: o.deviceName, changed: () => this.touch() });
   }
 
@@ -151,7 +178,7 @@ export class CloudService {
       if (this.o.fixture) await this.save({ token: 'teste', name: 'conta de teste' });
       else await this.login.enter(this.o.openUrl, AbortSignal.any([cancel.signal, AbortSignal.timeout(300_000)]));
       this.expired = false;
-      this.sync.forget();
+      this.sync.forget(); this.proof = undefined;
       await this.about();
     } finally { this.signing = undefined; this.touch(); }
     void this.cycle();
@@ -168,7 +195,7 @@ export class CloudService {
     await this.save({ token: undefined, name: undefined });
     await this.login.leave();
     this.expired = false; this.free = null;
-    this.sync.forget();
+    this.sync.forget(); this.proof = undefined;
     this.touch();
     return this.state();
   }
@@ -196,6 +223,20 @@ export class CloudService {
     if (!gone && adopted) await fs.unlink(mark).catch(() => {});
     if (gone && adopted) games = [];
     return this.foreign = { at: Date.now(), games, gone: gone && !adopted };
+  }
+
+  /** O GameModeSync enxerga esta nuvem? Só afirma com prova: um jogo dele aqui dentro, ou outro aparelho com ele nesta conta. */
+  private syncState(signal = AbortSignal.timeout(20_000)): Promise<CloudSyncApp> {
+    if (this.proof && Date.now() - this.proof.at < 600_000) return this.proof.found;
+    const found = (async (): Promise<CloudSyncApp> => {
+      const { games, gone } = await this.syncApp(), here = !gone && await this.o.syncAppHere().catch(() => false);
+      const [ids, devices] = [await this.sync.ids(signal), await this.sync.devices(signal)];
+      if (!here) return { state: devices.length ? 'away' : 'missing', devices };
+      return { state: games.some(g => ids.has(g.id)) ? 'linked' : games.some(g => g.when) ? 'other' : 'unsure', devices };
+    })();
+    const proof: NonNullable<typeof this.proof> = this.proof = { at: Date.now(), found };
+    found.then(value => { proof.value = value; this.touch(); }, () => { if (this.proof === proof) this.proof = undefined; });
+    return found;
   }
 
   /** Situação de cada pasta do GameModeSync. Com `check`, compara com a nuvem agora; nunca envia, baixa ou grava nada. */
@@ -250,8 +291,8 @@ export class CloudService {
           continue;
         }
         const g = games.find(x => !done.has(x) && x.plain && cloud.has(x.id) && (slot.folder ? same(x.folder, slot.folder) : t.emulator ? false
-          : t.steam && x.steam === t.steam || !!x.name && plain(x.name) === plain(t.name) || !!t.dir && overlap(x.folder, t.dir)));
-        if (!g) continue;
+          : t.steam && x.steam === t.steam || sameName(x.name, t.name) || !!t.dir && overlap(x.folder, t.dir)));
+        if (!g || await holdsXbox(g.folder)) continue;
         keys.add(slot.key);
         try {
           const r = await this.sync.connect(slot.key, g.name || t.name, g.folder, g.id, AbortSignal.timeout(10 * 60_000));
@@ -302,16 +343,16 @@ export class CloudService {
     const t = this.find(id), account = this.o.steamAccount(), lines: CloudTest['lines'] = [], signal = AbortSignal.timeout(5 * 60_000);
     const add = (tone: CloudTest['tone'], text: string) => { lines.push({ tone, text: text[0].toUpperCase() + text.slice(1) }); };
     const some = (names: string[]) => names.slice(0, 3).map(n => path.basename(n)).join(', ') + (names.length > 3 ? ` e mais ${names.length - 3}` : '');
-    const inSteam = !!t.steam && !!(await this.o.steam.supported([t.steam], account))?.has(t.steam);
+    const inSteam = await this.inSteam(t);
     if (t.steam) await this.refreshSteam().catch(() => {});
     if (t.steam && inSteam) {
-      const state = await this.o.steam.state(t.steam, account), p = this.o.places;
+      const state = await this.o.steam.state(t.steam, account);
       add('ok', 'Este jogo usa a nuvem da Steam.');
       if (state === 'off') add('alert', 'A nuvem deste jogo está desligada na Steam. Ligue nas propriedades do jogo, dentro da Steam.');
       else if (state === 'conflict') add('alert', 'A Steam encontrou dois saves diferentes. Ao abrir o jogo ela pergunta qual usar.');
       else if (state === 'pending') add('wait', 'A Steam ainda tem mudanças para sincronizar. Ela termina quando o jogo é aberto ou fechado.');
       else if (state === 'synced') add('ok', 'A última sincronização da Steam terminou bem.');
-      const c = await this.o.steam.integrity(t.steam, account, { 1: t.dir, 2: p.documents, 3: p.local, 4: p.roaming, 12: path.join(path.dirname(p.local), 'LocalLow') }, signal);
+      const c = await this.o.steam.integrity(t.steam, account, this.steamDirs(t), signal);
       if (!c?.total) add('wait', 'A Steam não deixou uma lista de arquivos neste PC, então não dá para comparar um por um.');
       else {
         if (c.same) add('ok', `${c.same} de ${c.total} arquivos iguais aos que a Steam guardou.`);
@@ -320,8 +361,10 @@ export class CloudService {
         if (c.waiting) add('wait', `${c.waiting} ainda não foram confirmados pela Steam.`);
         if (c.unknown) add('wait', `${c.unknown} ficam em uma pasta que o launcher não consegue conferir.`);
       }
-    } else {
-      if (t.steam) add('wait', 'A Steam não oferece nuvem para este jogo. Alguns guardam o progresso na conta do próprio jogo (Xbox, Ubisoft, Rockstar), e isso o launcher não consegue ver.');
+    }
+    // Com a Steam, só confere a cópia do Drive se ela existir.
+    if (!inSteam || (await this.sync.links())[t.id]) {
+      if (t.steam && !inSteam) add('wait', 'A Steam não oferece nuvem para este jogo. Alguns guardam o progresso na conta do próprio jogo (Xbox, Ubisoft, Rockstar), e isso o launcher não consegue ver.');
       const { slots, note } = t.note ? { slots: [], note: t.note } : await this.slots(t);
       if (!slots.length) add('wait', note ?? 'Ainda não encontrei a pasta de saves.');
       const online = await this.connected();
@@ -333,6 +376,7 @@ export class CloudService {
         if (!online) { add('wait', name + 'entre no Google para conferir com a nuvem.'); continue; }
         const link = (await this.sync.links())[s.key], other = now.owner === 'sync-app' ? (await this.syncGames()).find(g => now.folder && overlap(g.folder, now.folder)) : undefined;
         const cloudId = link?.id ?? other?.id, folder = link?.folder ?? other?.folder, base = link ? link.base : other?.base ?? null;
+        if (now.owner === 'launcher') { const { block, hold } = await this.care(s.key), doubt = await this.sync.pending(s.key, hold); if (block || hold || doubt) { add('alert', block ?? doubt ?? hold!); if (block) continue; } }
         if (now.owner === 'sync-app') add('ok', name + 'o GameModeSync deste PC cuida destes saves.');
         if (!cloudId || !/^[\w-]{1,64}$/.test(cloudId) || !folder) { add('wait', name + 'ainda não subiu para a nuvem.'); continue; }
         try {
@@ -347,7 +391,7 @@ export class CloudService {
           add('alert', name + (err instanceof CloudOffline ? 'sem internet para conferir agora.' : err instanceof LoginExpired ? 'o login do Google venceu. Entre de novo.' : err instanceof Error ? err.message : 'não consegui conferir.'));
         }
       }
-      if (!linked && t.steam) return { tone: 'wait', title: 'Este jogo ainda não está em nenhuma nuvem', lines };
+      if (!linked && t.steam && !inSteam) return { tone: 'wait', title: 'Este jogo ainda não está em nenhuma nuvem', lines };
     }
     const tone = lines.some(l => l.tone === 'alert') ? 'alert' : lines.some(l => l.tone === 'wait') ? 'wait' : 'ok';
     return { tone, title: { ok: 'Tudo certo com os saves', wait: 'Confira os avisos', alert: 'Os saves precisam de atenção' }[tone], lines };
@@ -367,12 +411,15 @@ export class CloudService {
       detail: 'O GameModeSync cuidava destes saves, mas não está mais neste PC. Agora ninguém está enviando.' };
     if (same) return { ...base, owner: 'sync-app', status: same.when ? 'synced' : 'unknown', detail: same.when ? 'O GameModeSync deste PC cuida destes saves.' : 'Está no GameModeSync, mas ainda não sincronizou neste PC.', at: same.when, name: same.name };
     if (!link) return { ...base, owner: 'none', status: 'unknown', detail: '', at: 0 };
-    return { ...base, owner: 'launcher', ...this.sync.result(s.key), at: link.at, name: link.name };
+    const care = await this.care(s.key), steam = !t.emulator && !!t.steam && await this.inSteam(t) && ['synced', 'pending', 'conflict'].includes(await this.steamState(s.key));
+    return { ...base, owner: 'launcher', ...this.shown(this.sync.result(s.key), care, await this.sync.pending(s.key, care.hold)), at: link.at, name: link.name, ...(link.mirror ? { mirror: true, offer: 'normal' as const, ...(care.off && { steamOff: true }) } : steam && { offer: 'mirror' as const }),
+      // Ligada antes de o launcher deixar o Xbox de fora: continua, e a pessoa decide.
+      ...(xboxSave(link.folder) && { warn: 'Este save é da conta do Xbox, que já tem a nuvem dela, e trocar os arquivos por fora pode dar erro no jogo. Ele continua sincronizando até você tirar.' }) };
   }
   /** O jogo do GameModeSync que cuida destes saves. */
   private theirs(t: CloudTarget, folder: string | undefined, list: SyncGame[]) {
     return folder ? list.find(g => overlap(g.folder, folder)) : t.emulator ? undefined
-      : list.find(g => t.steam && g.steam === t.steam || !!g.name && plain(g.name) === plain(t.name) || !!t.dir && overlap(g.folder, t.dir));
+      : list.find(g => t.steam && g.steam === t.steam || sameName(g.name, t.name) || !!t.dir && overlap(g.folder, t.dir));
   }
   private find(id: unknown) {
     const emu = typeof id === 'string' && id.startsWith('emu:') ? this.o.emulators().find(e => 'emu:' + e.id === id) : undefined;
@@ -381,24 +428,93 @@ export class CloudService {
     return t;
   }
 
+  /** A Steam guarda os saves deste jogo na nuvem dela? */
+  private async inSteam(t: CloudTarget) {
+    if (!t.steam || t.emulator) return false;
+    if (!this.steamAsked.size) await this.refreshSteam();
+    return this.steamIds.has(t.steam) || !this.steamAsked.has(t.steam) && !!(await this.o.steam.supported([t.steam], this.o.steamAccount()))?.has(t.steam);
+  }
+  /** Os lugares que a Steam numera na lista dela. */
+  private steamDirs(t: CloudTarget) {
+    const p = this.o.places;
+    return { 1: t.dir, 2: p.documents, 3: p.local, 4: p.roaming, 12: path.join(path.dirname(p.local), 'LocalLow') };
+  }
+  /** Modo cópia: só entra e sai a pedido da pessoa. */
+  private async mirrored(key: string) { return !!(await this.sync.links())[key]?.mirror; }
+  /** Conta da Steam dona da pasta, quando ela fica dentro da Steam. */
+  private owner(link: Link) {
+    const root = this.o.steam.root(), rel = root ? path.relative(path.join(root, 'userdata').toLowerCase(), link.folder.toLowerCase()) : '';
+    return /^(\d+)(?:[\\/]|$)/.exec(rel)?.[1];
+  }
+  /** O que vale para este save agora: a conta da Steam pode ter mudado. */
+  private async care(key: string): Promise<Care & { off?: boolean }> {
+    const link = (await this.sync.links())[key], t = key.startsWith('emu:') ? null : this.o.target(key);
+    if (!link || !t?.steam) return {};
+    const account = this.o.steamAccount(), owner = this.owner(link);
+    if (owner && account && owner !== account) return { block: OTHER_FOLDER };
+    const off = await this.steamState(key) === 'off', hold = account && link.account === account ? undefined : account ? OTHER_ACCOUNT : NO_ACCOUNT;
+    // No modo normal, a conta só importa com a nuvem da Steam ligada, e quem já estava ligado sem conta anotada ganha a atual ao sincronizar.
+    if (!link.mirror) return !off && await this.inSteam(t) ? { old: true, account: account ?? undefined, hold: link.account ? hold : undefined } : {};
+    return { old: true, off, account: account ?? undefined, hold };
+  }
+  /** O que a tela mostra: a última conferência pode ser de outra conta ou de antes de a pessoa desligar a nuvem da Steam. */
+  private shown<T extends Result>(r: T, care: Care & { off?: boolean }, doubt?: string | null): T {
+    if (care.block) return { ...r, status: 'error', detail: care.block };
+    // A dúvida gravada vale mesmo sem internet ou antes da primeira conferência.
+    if (doubt && (r.status === 'conflict' || !ALERT.has(r.status))) return { ...r, status: 'conflict', detail: doubt };
+    return care.off && r.status === 'download' ? { ...r, detail: STEAM_OFF } : r;
+  }
+  private async tag(key: string) {
+    const steam = key.startsWith('emu:') ? 0 : this.o.target(key)?.steam, link = (await this.sync.links())[key];
+    if (steam && link?.base && link.steam !== steam) await this.sync.tag(key, steam, AbortSignal.timeout(15_000)).catch(() => {});
+  }
+  /** Situação da Steam que vale para o save de agora. stale = a Steam ainda não escreveu nada depois que o jogo fechou. */
+  private async steamNow(key: string) {
+    const state = await this.steamState(key), t = this.o.target(key), link = (await this.sync.links())[key];
+    if (state === 'off' || !t?.steam || !link) return state;
+    const account = this.o.steamAccount(), at = await this.o.steam.stamps(t.steam, account);
+    const since = Math.max(this.closed.get(key) ?? 0, await this.changedAt(link.folder)) - CLOSE;
+    if (!at.state || at.state >= since) return state;
+    if (at.list >= since) { const c = await this.o.steam.integrity(t.steam, account, this.steamDirs(t)); if (c?.total && c.same === c.total) return 'synced'; }
+    return state === 'conflict' ? state : 'stale';
+  }
+
+  /** Última mudança do save. Data no futuro (relógio errado, cópia de outro PC) não conta: ela prenderia o envio até lá. */
+  private async changedAt(folder: string) {
+    const { files, newest } = await look(folder, false), now = Date.now() + 2000;
+    if (newest <= now) return newest;
+    const dates = await Promise.all(files.map(f => fs.stat(within(folder, f.caminho)).then(s => s.mtimeMs, () => 0)));
+    return Math.max(0, ...dates.filter(d => d <= now));
+  }
+
+  private steamState(key: string) { return this.o.steam.state(this.o.target(key)?.steam ?? 0, this.o.steamAccount()); }
+
   async refreshSteam() {
     const ids = this.o.targets().flatMap(t => t.steam && !t.emulator ? [t.steam] : []);
     const found = await this.o.steam.supported(ids, this.o.steamAccount());
+    if (found) this.steamAsked = new Set(ids);
     if (!found || found.size === this.steamIds.size && [...found].every(id => this.steamIds.has(id))) return;
     this.steamIds = found;
     this.touch();
   }
 
   async view(id: unknown, check = false): Promise<CloudView> {
-    const t = this.find(id), account = await this.state();
-    if (t.steam && (this.steamIds.has(t.steam) || (await this.o.steam.supported([t.steam], this.o.steamAccount()))?.has(t.steam)))
-      return { id: t.id, kind: 'steam', steam: await this.o.steam.state(t.steam, this.o.steamAccount()), slots: [], account };
+    const t = this.find(id), account = await this.state(), on = account.state === 'connected';
+    if (check && on && !t.emulator && !t.note) void this.syncState().catch(() => {});
+    const sync = t.emulator ? undefined : this.proof?.value;
+    if (t.steam && await this.inSteam(t)) {
+      if (check && on) void this.checkMine(t.id);
+      return { id: t.id, kind: 'steam', steam: await this.o.steam.state(t.steam, this.o.steamAccount()), slots: t.note ? [] : [await this.slot(t, { key: t.id, label: 'Saves' })], account, sync };
+    }
     if (t.note) return { id: t.id, kind: 'unavailable', slots: [], note: t.note, account };
     const { slots, note } = await this.slots(t);
     if (!slots.length) return { id: t.id, kind: 'unavailable', slots: [], note, account };
     const list = await Promise.all(slots.map(s => this.slot(t, s)));
     if (check && account.state === 'connected') for (const s of list) if (s.owner === 'launcher' && !s.busy) void this.sync.check(s.key, AbortSignal.timeout(20_000)).catch(() => {});
-    return { id: t.id, kind: 'slots', slots: list, note, account };
+    return { id: t.id, kind: 'slots', slots: list, note, account, sync };
+  }
+  private async checkMine(key: string) {
+    if ((await this.sync.links())[key] && !this.sync.busy(key)) await this.sync.check(key, AbortSignal.timeout(20_000)).catch(() => {});
   }
 
   /** Selo de cada jogo, para as capas. */
@@ -413,7 +529,8 @@ export class CloudService {
       return (main.length ? main : on).some(s => s.owner === 'sync-app' && s.status === 'unknown') ? 'waiting' : 'synced';
     };
     for (const t of this.o.targets()) {
-      if (t.steam && this.steamIds.has(t.steam)) { out[t.id] = 'steam'; continue; }
+      // O selo da Steam só muda se a cópia no Drive precisar da pessoa. No modo normal, vale a situação do launcher.
+      if (t.steam && this.steamIds.has(t.steam) && (!links[t.id] || links[t.id].mirror)) { out[t.id] = links[t.id] && of([await this.slot(t, { key: t.id, label: '' })]) === 'alert' ? 'alert' : 'steam'; continue; }
       let badge: CloudBadge | undefined;
       if (t.emulator) {
         if (!emus.has(t.emulator.id)) emus.set(t.emulator.id, of(await Promise.all((await this.slots(t)).slots.map(s => this.slot(t, s)))));
@@ -425,39 +542,51 @@ export class CloudService {
   }
   async overview(): Promise<CloudOverview> {
     const links = await this.sync.links();
-    const drive = this.drive instanceof DriveStore ? this.drive : null;
+    const drive = this.drive instanceof DriveStore ? this.drive : null, shown = new Map(await Promise.all(Object.keys(links).map(async key => { const care = await this.care(key); return [key, this.shown(this.sync.result(key), care, await this.sync.pending(key, care.hold))] as const; })));
     return { account: await this.state(), syncApp: (await this.syncGames()).length, syncGone: (await this.syncApp()).gone, launcher: await this.launcher.view(), folder: drive ? drive.place : 'GameModeSync', waiting: drive?.waiting ?? [],
-      entries: Object.entries(links).map(([key, l]) => ({ key, name: l.name, ...this.sync.result(key), at: l.at, busy: this.sync.busy(key) })).map(({ key, name, status, detail, busy, at, local, cloud }) => ({ key, name, status, detail, busy, at, local, cloud }))
+      entries: Object.entries(links).map(([key, l]) => ({ key, name: l.name, ...shown.get(key)!, at: l.at, busy: this.sync.busy(key), mirror: l.mirror })).map(({ key, name, status, detail, busy, at, local, cloud, mirror }) => ({ key, name, status, detail, busy, at, local, cloud, mirror }))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')) };
   }
 
   // ---------- ligar um jogo ----------
-  private async option(id: string, key: string, folder: string, from: CloudOption['from']): Promise<CloudOption> {
-    const problem = await this.sync.problem(folder, key), here = problem ? null : await look(folder, false), token = randomUUID();
+  private async option(id: string, key: string, folder: string, from: CloudOption['from'], sure = false): Promise<CloudOption> {
+    const problem = await holdsXbox(folder) ? XBOX : await this.sync.problem(folder, key), here = problem ? null : await look(folder, false), token = randomUUID();
     this.tokens.set(token, { id, key, folder, at: Date.now() });
-    return { token, path: folder, from, files: here?.files.length ?? 0, bytes: here?.bytes ?? 0, newest: here?.newest ?? 0, problem: problem ?? here?.error };
+    return { token, path: folder, from, files: here?.files.length ?? 0, bytes: here?.bytes ?? 0, newest: here?.newest ?? 0, problem: problem ?? here?.error, ...(sure && (from === 'emulator' || !!here?.files.length && !here.blank) && { sure }) };
   }
   private async pick(id: unknown, key: unknown) {
     const t = this.find(id), slot = (await this.slots(t)).slots.find(s => s.key === key);
     if (!slot) throw new Error('Pasta inválida.');
-    if (t.steam && this.steamIds.has(t.steam)) throw new Error('Este jogo já usa a nuvem da Steam.');
+    if (t.note) throw new Error(t.note);
     return { t, slot };
   }
   async options(id: unknown, key: unknown): Promise<CloudConnect> {
     const { t, slot } = await this.pick(id, key);
     for (const [token, x] of this.tokens) if (Date.now() - x.at > 600_000) this.tokens.delete(token);
-    const name = t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name;
-    const games = this.sync.games(name, AbortSignal.timeout(30_000));
+    const name = t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name, mirror = await this.copies(t), signal = AbortSignal.timeout(30_000);
+    const games = this.sync.games(name, signal, t.steam), sync = t.emulator ? undefined : this.syncState(signal).catch(() => undefined);
     games.catch(() => {});
-    let options: CloudOption[], note: string | undefined;
-    if (slot.folder) options = [await this.option(t.id, slot.key, slot.folder, 'emulator')];
+    let options: CloudOption[], note: string | undefined, many = false;
+    if (slot.folder) options = [await this.option(t.id, slot.key, slot.folder, 'emulator', true)];
     else {
-      const known = await this.database.ready();
-      options = await Promise.all((await this.database.folders({ name: t.name, steam: t.steam ?? 0, dir: t.dir }, this.o.places)).map(f => this.option(t.id, slot.key, f, 'database')));
-      if (!options.length) note = known ? 'Não conheço a pasta deste jogo. Escolha a pasta onde ele guarda os saves.' : 'Não consegui consultar o banco de pastas. Escolha a pasta de saves do jogo.';
+      // Primeiro o que a própria Steam anotou neste PC; o banco público só entra se ela não disser nada.
+      const account = t.steam ? this.o.steamAccount() : null, noted = mirror ? await this.o.steam.saves(t.steam!, account, this.steamDirs(t)) : null, folders = noted?.folders.filter(f => !xboxSave(f)) ?? [];
+      const known = !!folders.length || await this.database.ready();
+      const found = folders.length ? { folders, sure: folders.length === 1 && noted!.whole ? folders[0] : undefined, xbox: false, known: true, guess: undefined }
+        : await this.database.folders({ name: t.name, steam: t.steam ?? 0, dir: t.dir, exe: t.exe, account }, { ...this.o.places, steam: this.o.steam.root() ?? undefined });
+      options = await Promise.all(found.folders.map(async f => ({ ...await this.option(t.id, slot.key, f, 'database', f === found.sure), ...(found.guess && { hint: `Palpite: parece ser “${found.guess}”` }) })));
+      many = options.length > 1 && !options.some(o => o.sure) || !!folders.length && !noted!.whole;
+      if (options.length && !options.some(o => o.sure)) note = found.guess ? 'Não conheço este nome, mas o programa parece ser de um jogo que conheço. Confira a pasta antes de escolher.'
+        : options.length > 1 ? 'Achei mais de uma pasta. Escolha a que tem os seus saves.' : 'Confira se esta é a pasta dos seus saves e escolha.';
+      if (!options.length) note = mirror && !found.xbox ? 'Ainda não achei os saves. Abra o jogo uma vez pela Steam para ela trazer o save, feche e procure de novo.'
+        : found.known && !found.xbox ? 'Conheço este jogo, mas a pasta dos saves ainda não existe neste PC. Abra o jogo, salve uma vez e procure de novo.' : found.xbox ? 'Só achei o save da versão do Xbox, que fica na conta do Xbox e já tem nuvem própria. O launcher não mexe nele.' : known ? 'Não conheço a pasta deste jogo. Escolha a pasta onde ele guarda os saves.' : 'Não consegui consultar o banco de pastas. Escolha a pasta de saves do jogo.';
     }
-    return { name, options, games: await games, note };
+    // O que o GameModeSync deste PC já liga a outra pasta não pode ser ligado a uma segunda.
+    const taken = new Set((await this.syncGames()).map(g => g.id)), list = (await games).filter(g => !taken.has(g.id));
+    return { name: await this.freshName(name, signal), options, games: list, note, mirror, many, sync: await sync };
   }
+  /** Nome para um registro novo: dois iguais na nuvem confundem a pessoa e o GameModeSync. */
+  private async freshName(name: string, signal?: AbortSignal) { return unused(name, [...await this.sync.names(signal), ...(await this.syncGames()).map(g => g.name)]); }
   /** Robô dos emuladores: tudo o que dá para ligar de uma vez. Só lê; ligar continua sendo `connect`, um por um. */
   async plan(only?: unknown): Promise<CloudPlan> {
     const wanted = Array.isArray(only) ? new Set(only.filter(x => typeof x === 'string')) : null, account = await this.state();
@@ -495,9 +624,16 @@ export class CloudService {
     if (!x || Date.now() - x.at > 600_000) throw new Error('Essa escolha expirou. Abra de novo.');
     if (cloudId !== null && (typeof cloudId !== 'string' || !/^[\w-]{1,64}$/.test(cloudId))) throw new Error('Jogo da nuvem inválido.');
     const { t, slot } = await this.pick(x.id, x.key);
+    if (await holdsXbox(x.folder)) throw new Error(XBOX);
     this.tokens.delete(token as string);
-    return this.sync.connect(slot.key, t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name, x.folder, cloudId as string | null);
+    const name = t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name;
+    if (cloudId && (await this.syncGames()).some(g => g.id === cloudId)) throw new Error('O GameModeSync deste PC já usa esse jogo da nuvem com outra pasta.');
+    const r = await this.sync.connect(slot.key, cloudId ? name : await this.freshName(name), x.folder, cloudId as string | null, undefined, await this.copies(t) ? { mirror: true, account: this.o.steamAccount() ?? undefined } : {});
+    if (r.status === 'synced') await this.tag(slot.key);
+    return this.shown(r, await this.care(slot.key));
   }
+  /** Ligar já no modo cópia: a Steam cuida deste jogo e a pessoa não desligou isso nela. */
+  private async copies(t: CloudTarget) { return await this.inSteam(t) && await this.o.steam.state(t.steam!, this.o.steamAccount()) !== 'off'; }
   private async linked(key: unknown) {
     if (typeof key !== 'string' || !Object.hasOwn(await this.sync.links(), key)) throw new Error('Este jogo não está na nuvem.');
     return key;
@@ -517,11 +653,7 @@ export class CloudService {
     const name = theirs ? theirs.name : link.name, base = t.emulator ? `${t.name} - ${s.label}` : t.name;
     if (theirs && (!/^[\w-]{6,64}$/.test(theirs.id) || !this.o.askSwap || !await this.swapReady() || !await this.connected())) return { name, fresh: base, games: [], direct: false, theirs };
     const taken = new Set(list.map(g => g.id)), games = (await this.sync.games(base, AbortSignal.timeout(30_000))).filter(g => !taken.has(g.id));
-    // Dois nomes iguais na lista confundem, e o GameModeSync nem aceita.
-    const used = new Set([name, ...games.map(g => g.name), ...list.map(g => g.name)].map(n => n.trim().toLowerCase()));
-    let fresh = base.trim().slice(0, 76);
-    for (let n = 2; used.has(fresh.toLowerCase()) && n < 100; n++) fresh = base.trim().slice(0, 76) + ' ' + n;
-    return { name, fresh, games, direct: true, theirs };
+    return { name, fresh: unused(base, [name, ...games.map(g => g.name), ...list.map(g => g.name)]), games, direct: true, theirs };
   }
   /** O aviso dele continua na pasta se a pessoa voltar para uma versão antiga: a do programa também precisa aceitar (0.16.2). */
   private async swapReady() {
@@ -557,13 +689,51 @@ export class CloudService {
   }
   async disconnect(key: unknown) { await this.sync.disconnect(await this.linked(key)); }
   async run(key: unknown, choice: unknown) {
-    if (choice !== null && choice !== 'local' && choice !== 'cloud') throw new Error('Escolha inválida.');
-    const k = await this.linked(key);
+    if (choice !== null && !['local', 'cloud', 'local-anyway', 'steam-ok', 'mirror-on', 'mirror-off'].includes(choice as string)) throw new Error('Escolha inválida.');
+    const k = await this.linked(key), asked = choice as CloudChoice | null;
     if (!await this.align(k)) throw new Error('O GameModeSync deste PC cuida destes saves.');
-    return this.sync.sync(k, choice as CloudChoice | null);
+    if (asked === 'steam-ok') { this.trusted.set(k, Date.now()); return this.shown(this.sync.result(k), await this.care(k)); }
+    if (asked === 'mirror-on' || asked === 'mirror-off') return this.mode(k, asked === 'mirror-on');
+    const care = await this.care(k), unsure = care.block ? null : await this.steamFirst(k, asked === 'cloud');
+    if (unsure) return unsure;
+    const r = await this.sync.sync(k, asked);
+    if (r.status === 'synced') await this.tag(k);
+    return this.shown(r, await this.care(k));
+  }
+  /** Quem cuida do save. Ligar o modo cópia só com a nuvem da Steam ligada de verdade. */
+  private async mode(key: string, copy: boolean): Promise<Result> {
+    const t = this.o.target(key), { block, hold } = await this.care(key);
+    if (block) throw new Error(block);
+    if (copy && !(t?.steam && await this.inSteam(t) && ['synced', 'pending', 'conflict'].includes(await this.steamState(key)))) throw new Error('A nuvem da Steam não está ligada para este jogo.');
+    // Com a conta em dúvida, mudar de modo não responde de quem é o save: primeiro a escolha.
+    if (hold) {
+      const now = await this.sync.check(key, AbortSignal.timeout(20_000));
+      if (ALERT.has(now.status) && now.status !== 'error' && now.status !== 'gone') return this.shown({ ...now, detail: now.detail + ' Depois, mude o modo de novo.' }, await this.care(key));
+      if (!['synced', 'download', 'no-save'].includes(now.status)) throw new Error(now.detail);
+    }
+    if (await this.mirrored(key) !== copy) await this.sync.mirror(key, copy, this.o.steamAccount() ?? undefined);
+    // No modo normal, traz agora o que o Drive tiver de mais novo.
+    return this.shown(copy ? await this.sync.check(key, AbortSignal.timeout(20_000)) : await this.sync.sync(key, null), await this.care(key));
+  }
+  /** Modo cópia: com a Steam em conflito nada anda, e o save daqui só é trocado com ela em dia. Sem saber a situação dela, a pessoa confirma antes. */
+  private async steamFirst(key: string, replace: boolean): Promise<Result | null> {
+    if (!await this.mirrored(key)) return null;
+    const state = await this.steamNow(key);
+    if (state === 'conflict') throw new Error(STEAM_CONFLICT);
+    if (!replace || state === 'synced' || state === 'off') return null;
+    if (state === 'pending') throw new Error(STEAM_FIRST);
+    const said = this.trusted.get(key) ?? 0;
+    this.trusted.delete(key);
+    return Date.now() - said < 120_000 ? null : { ...this.sync.result(key), detail: STEAM_UNSURE, unsure: true };
   }
   async versions(key: unknown) { return this.sync.versions(await this.linked(key), AbortSignal.timeout(20_000)); }
-  async restore(key: unknown, number: unknown) { return this.sync.restore(await this.linked(key), number); }
+  async restore(key: unknown, number: unknown): Promise<Result> {
+    const k = await this.linked(key), care = await this.care(k);
+    if (care.block) throw new Error(care.block);
+    const unsure = await this.steamFirst(k, true);
+    if (unsure) return unsure;
+    return this.sync.restore(k, number);
+  }
   async forever(key: unknown, number: unknown, on: unknown) { return this.sync.forever(await this.linked(key), number, on === true); }
   /** Pasta para "Abrir pasta": a dos saves ou a das cópias guardadas neste PC. */
   async folder(key: unknown, copies: unknown) {
@@ -591,24 +761,62 @@ export class CloudService {
   }
   /** Antes de abrir: traz o save mais novo. Nunca impede de jogar sem internet; só um conflito pede decisão. */
   async before(id: string, emulator?: Emulator) {
+    const keys = await this.mine(id, emulator), skipped = new Set(keys.filter(k => this.skip.has(k)));
+    const ask = (key: string) => { if (skipped.has(key)) { this.skip.delete(key); return; } this.o.conflict(id, key); throw new Error(CONFLICT); };
+    // Uma troca que parou no meio é desfeita antes de o jogo ler os arquivos, mesmo sem internet.
+    for (const key of keys) if (await this.align(key) && await this.sync.mend(key)) { await this.sync.check(key, AbortSignal.timeout(8_000)); ask(key); }
     if (!this.o.auto() || !await this.connected()) return;
-    for (const key of await this.mine(id, emulator)) {
+    for (const key of keys) {
       if (!await this.align(key)) continue;
+      const mirror = await this.mirrored(key), care = mirror ? await this.care(key) : {};
+      // No modo cópia quem traz o save é a Steam, ao abrir: antes disso não há o que comparar. Se a pessoa desligou a nuvem dela, ninguém traz: avisa.
+      if (mirror && !care.off) continue;
       let result: Result = await this.sync.check(key, AbortSignal.timeout(8_000));
+      if (mirror) { if (result.status === 'download' || ASK.has(result.status)) ask(key); continue; }
       if (result.status === 'download' || result.status === 'merge') {
         this.o.notify({ text: 'Baixando o save da nuvem…', tone: 'info' });
         result = await this.sync.sync(key, null, { auto: true, incoming: true, signal: AbortSignal.timeout(90_000) });
       }
-      if (ASK.has(result.status) && !this.skip.delete(key)) { this.o.conflict(id, key); throw new Error(CONFLICT); }
+      if (ASK.has(result.status)) ask(key);
     }
   }
   async skipOnce(key: unknown) { this.skip.add(await this.linked(key)); }
+  /** O jogo da Steam começou: ela acabou de trazer o save. A foto da pasta diz de que versão a partida partiu; sem isso, jogar em dois PCs pareceria conflito, e um save antigo devolvido por ela passaria por novo. Não envia nem traz. */
+  async playing(id: string) {
+    if (!this.o.target(id)?.steam || !(await this.sync.links())[id]) return;
+    // Só interessa quando a Steam mexe na pasta; a leitura dela não espera essa resposta.
+    const care = this.care(id);
+    await this.sync.photo(id, this.o.steamAccount() ?? undefined, care.then(c => !!c.old && !c.block));
+    if (!(await care).old) return;
+    if ((await care).hold) await this.sync.glance(id, false);
+    if (this.o.auto() && await this.connected() && await this.align(id)) await this.sync.check(id, AbortSignal.timeout(15_000));
+  }
+  /** Espera a Steam terminar de enviar. wait = ela ainda não escreveu nada depois que o jogo fechou. */
+  private async steamDone(key: string): Promise<'ok' | 'wait' | 'conflict'> {
+    const wait = this.o.steamWait ?? 120_000;
+    for (const end = Date.now() + wait; ; await new Promise(r => setTimeout(r, Math.min(2000, wait / 5)))) {
+      const state = await this.steamNow(key);
+      if (state === 'conflict') return 'conflict';
+      if (state !== 'pending' && state !== 'stale') return 'ok';
+      if (Date.now() >= end) return state === 'stale' ? 'wait' : 'ok';
+    }
+  }
   /** Depois de fechar: envia o que mudou. */
   async after(id: string, emulator?: Emulator) {
+    this.closed.set(id, Date.now());
+    if (!emulator && this.o.target(id)?.steam && (await this.sync.links())[id]) await this.sync.glance(id).catch(() => {});
     if (!this.o.auto() || !await this.connected()) return;
     for (const key of await this.mine(id, emulator)) {
       if (!await this.align(key)) continue;
+      const care = await this.care(key), steam = await this.mirrored(key) && !care.block && !care.hold ? await this.steamDone(key) : 'ok';
+      if (steam !== 'ok') {
+        // Confere mesmo assim: a tela não pode continuar dizendo que está em dia.
+        await this.sync.check(key, AbortSignal.timeout(15_000));
+        this.o.notify(steam === 'conflict' ? { text: STEAM_CONFLICT, tone: 'warn' } : { text: 'A Steam ainda não confirmou o save. A cópia vai para o Drive depois.', tone: 'info' });
+        continue;
+      }
       const r = await this.sync.sync(key, null, { auto: true });
+      if (r.status === 'synced') await this.tag(key);
       if (r.status === 'synced') { if (r.detail === 'Enviado para a nuvem.') this.o.notify({ text: 'Save enviado para a nuvem.', tone: 'ok' }); }
       else if (ALERT.has(r.status)) this.o.notify({ text: 'Nuvem: ' + r.detail, tone: 'warn' });
       else if (r.status === 'offline') this.o.notify({ text: 'Sem internet: o save vai para a nuvem depois.', tone: 'warn' });
@@ -619,10 +827,19 @@ export class CloudService {
   async cycle(manual = false) {
     if (!await this.connected() || !manual && (!this.o.auto() || !this.o.idle())) return;
     await this.launcher.run(manual);
+    await this.sync.untag(AbortSignal.timeout(15_000)).catch(() => {});
     for (const key of Object.keys(await this.sync.links())) {
       if (!manual && !this.o.idle()) return;
       if (!await this.align(key).catch(() => false)) continue;
+      // Com a Steam no meio do caminho, a cópia espera a próxima volta.
+      const care = await this.care(key);
+      if (await this.mirrored(key) && !care.block && !care.hold && ['conflict', 'pending', 'stale'].includes(await this.steamNow(key))) {
+        // Pula o envio, não a conferência: a tela não pode continuar dizendo que está em dia.
+        await this.sync.check(key, AbortSignal.timeout(20_000));
+        continue;
+      }
       const r = await this.sync.sync(key, null, { auto: true }).catch(() => null);
+      if (r?.status === 'synced') await this.tag(key);
       if (r?.status === 'offline') return;
     }
   }
@@ -636,6 +853,7 @@ export class CloudService {
     // Com folga para o Windows terminar de abrir os programas dele.
     setTimeout(() => void this.syncApp().then(s => { if (s.gone) this.o.notify({ text: 'O GameModeSync não está mais neste PC e os saves dele pararam de ir para a nuvem. Veja em Configurações, Nuvem.', tone: 'warn' }); }).catch(() => {}), 60_000).unref();
     void this.refreshSteam().catch(() => {});
+    void this.sync.links().then(async links => { for (const key of Object.keys(links)) await this.sync.mend(key); }).catch(() => {});
     void this.connected().then(on => on ? this.about() : undefined).then(() => this.cycle()).catch(() => {});
     this.timer = setInterval(() => void this.cycle().catch(() => {}), 5 * 60_000);
     this.timer.unref();

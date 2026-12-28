@@ -61,6 +61,7 @@ export function Pause() {
     // O painel não tem cartão no Menu HOME: ao fechar, volta para onde a pessoa estava.
     if (!prompt && action === 'panel' && game?.home) origin.current = (document.activeElement as HTMLElement | null)?.dataset.navKey ?? 'pause-resume';
     else if (!prompt && action !== 'state') origin.current = 'pause-' + action;
+    if (action === 'confirm' && prompt?.wait) setPrompt({ ...prompt, waiting: true });
     try {
       const reply = await window.api.pause(action, prompt?.token);
       if(reply.mode){setQuick(false);setSpecial(reply);}
@@ -69,7 +70,7 @@ export function Pause() {
       setPrompt(reply.prompt);
       setMessage(reply.error ?? '');
       return reply;
-    } catch { setMessage('Não foi possível concluir a ação.'); }
+    } catch { setPrompt(undefined); setMessage('Não foi possível concluir a ação.'); }
     finally { busy.current = false; }
   }
   useEffect(()=>window.api.onInputMode(reply=>{
@@ -143,11 +144,11 @@ export function Pause() {
     {prompt && <div className="pause-shade" data-nav-layer>
       <section role="alertdialog" aria-modal="true" aria-labelledby="pause-title" key={prompt.token}>
         <small>Confirmação</small><h2 id="pause-title">{prompt.title}</h2>
-        <p>{prompt.detail}</p>
-        <div className="pause-grid">
+        <p role="status">{prompt.waiting ? prompt.wait : prompt.detail}</p>
+        {!prompt.waiting && <div className="pause-grid">
           <button data-nav data-nav-key="pause-cancel" onClick={() => void command('cancel')}>Cancelar</button>
           <button data-nav data-nav-key="pause-confirm" onClick={() => void command('confirm')}>{prompt.accept}</button>
-        </div>
+        </div>}
       </section>
     </div>}
   </main>{quick&&<QuickPanel external close={closeQuick} deviceMode={command}/>}</>;

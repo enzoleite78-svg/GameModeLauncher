@@ -44,9 +44,9 @@ Use suas próprias ROMs, BIOS e instalações de emuladores. O launcher não bai
 
 A página de cada jogo mostra se os saves estão na nuvem. Jogos com Steam Cloud usam a da própria Steam. Os outros, e os emuladores, podem ser guardados no seu Google Drive, na pasta `GameModeHub/Saves`, no mesmo formato do [GameModeSync](https://github.com/enzoleite78-svg/GameModeSync). O launcher só enxerga os arquivos que ele e o GameModeSync criaram com a mesma chave. Quem já usava a pasta antiga `GameModeSync` não precisa fazer nada: ela muda de lugar sozinha quando todos os aparelhos estiverem no GameModeSync 0.16 ou mais novo.
 
-**Launcher na conta** (opcional, em Configurações › Nuvem de saves) guarda preferências, favoritos, progresso, coleções, notas, horas e conquistas de cada perfil em `GameModeHub/Configs/Launcher`, para continuar em outro PC. Chaves, senhas, caminhos, jogos e emuladores nunca são enviados.
+**Launcher na conta** (opcional, nas Configurações, na parte da nuvem) guarda preferências, favoritos, progresso, coleções, notas, horas e conquistas de cada perfil em `GameModeHub/Configs/Launcher`, para continuar em outro PC. Chaves, senhas, caminhos, jogos e emuladores nunca são enviados.
 
-Nas versões publicadas basta clicar em **Entrar no Google**. Quem compila o próprio launcher precisa de uma chave de aplicativo do Google (JSON do tipo "App para computador", com a API do Drive ativada): aponte `LAUNCHER_GOOGLE_KEY` para o arquivo antes de `npm run dist`, ou gere sem ela com `npm run dist -- --sem-chave` e escolha o arquivo em Configurações › Nuvem de saves. A chave nunca vai para o repositório.
+Nas versões publicadas basta clicar em **Entrar no Google**. Quem compila o próprio launcher precisa de uma chave de aplicativo do Google (JSON do tipo "App para computador", com a API do Drive ativada): aponte `LAUNCHER_GOOGLE_KEY` para o arquivo antes de `npm run dist`, ou gere sem ela com `npm run dist -- --sem-chave` e escolha o arquivo nas Configurações, na parte da nuvem. A chave nunca vai para o repositório.
 
 ## Desenvolvimento
 

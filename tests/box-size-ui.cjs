@@ -43,6 +43,45 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, click, capture, cata
     assert.ok(tall[0] * 1.2 < tall[1] && tall[1] * 1.12 < tall[2], layout + ' cresce: ' + tall);
     assert.ok(cols[0] > cols[1] && cols[1] > cols[2], layout + ' colunas na grade: ' + cols);
   }
+  // Título e logo, duas linhas de etiquetas e descrição comprida, em toda combinação de tela, letra, desenho e tamanho.
+  const debug = require('electron').BrowserWindow.getAllWindows()[0].webContents.debugger;
+  const measure = logo => js(`(() => {
+    const h = document.querySelector('.rp-info h1'), facts = document.querySelector('.rp-facts'), old = [...h.childNodes], added = [];
+    for (const [text, cls] of [['Hack and slash, Ação-aventura', ''], ['Europe', ''], ['12,5 h jogadas', ''], ['A nuvem precisa de você', 'cloud-chip alert']]) { const s = document.createElement('span'); s.textContent = text; s.className = cls; facts.append(s); added.push(s); }
+    if (${logo}) { const i = new Image(); i.width = 400; i.height = 300; i.src = 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"/>'; h.replaceChildren(i); }
+    const rect = e => e?.getClientRects().length ? e.getBoundingClientRect() : null, bad = [];
+    const grid = !!document.querySelector('.is-grid'), classic = !!document.querySelector('.is-classic');
+    const wall = grid ? rect(document.querySelector('.rp-view')).top : Math.min(...[...document.querySelectorAll('.rp-item[aria-current] .rp-face')].map(f => f.getBoundingClientRect().top));
+    const roof = Math.max(document.querySelector('.topbar .mode-switch')?.getBoundingClientRect().bottom ?? 0, classic ? document.querySelector('.rp-bar').getBoundingClientRect().bottom : 0);
+    const parts = { nome: rect(h.firstElementChild), etiquetas: rect(facts), descrição: rect(document.querySelector('.rp-desc')) };
+    let above = roof;
+    for (const [name, r] of Object.entries(parts)) {
+      if (!r || !r.height) continue;
+      if (r.bottom > wall + .5) bad.push(name + ' encosta na caixa: ' + Math.round(r.bottom) + ' > ' + Math.round(wall));
+      if (r.top < above - 2) bad.push(name + ' por cima do que está antes: ' + Math.round(r.top) + ' < ' + Math.round(above));
+      above = r.bottom;
+    }
+    const f = parts.etiquetas;
+    if (f) for (const s of facts.children) { const r = s.getBoundingClientRect(); if (r.top < f.bottom - 1 && r.bottom > f.bottom + 1) bad.push('etiqueta cortada ao meio: ' + s.textContent); }
+    // Com uma linha só, o aviso da nuvem é o que fica.
+    if (f && classic) { const r = added[3].getBoundingClientRect(); if (r.bottom > f.bottom + 1) bad.push('aviso da nuvem escondido'); }
+    h.replaceChildren(...old); added.forEach(s => s.remove());
+    return { bad, name: !!parts.nome, desc: !!parts.descrição };
+  })()`);
+  for (const [width, height] of [[1280, 720], [1280, 800], [1920, 1080], [2560, 1080], [3840, 2160], [1080, 1920]]) {
+    await debug.sendCommand('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+    for (const textScale of [100, 115, 130]) for (const retroLayout of ['classic', 'vitrine']) for (const retroBox of ['small', 'medium', 'large']) {
+      await js(`window.__debug.settings(${JSON.stringify({ textScale, retroLayout, retroBox })})`); await wait(750);
+      for (const logo of [false, true]) for (const problem of (await measure(logo)).bad) problems.push(`${width}x${height} ${textScale}% ${retroLayout} ${retroBox}${logo ? ' logo' : ''}: ${problem}`);
+      if (width === 1920 && textScale !== 115) await capture(`caixa-${retroLayout}-${retroBox}-${textScale}`);
+      if (retroLayout === 'classic' && retroBox === 'large') {
+        await click('rp-view'); await wait(200);
+        for (const problem of (await measure(true)).bad) problems.push(`${width}x${height} ${textScale}% grade: ${problem}`);
+        await click('rp-view'); await wait(200);
+      }
+    }
+  }
+  await debug.sendCommand('Emulation.clearDeviceMetricsOverride'); await js("window.__debug.settings({ textScale: 100, retroBox: 'large' })"); await wait(300);
   assert.deepEqual(problems, []);
   assert.equal((await catalog()).settings.retroBox, 'large');
 }, dir => {

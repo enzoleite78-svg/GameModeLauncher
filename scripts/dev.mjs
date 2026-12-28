@@ -19,6 +19,7 @@ const common = {
 };
 
 await build({ ...common, entryPoints: ['src/main/index.ts'], outfile: 'dist/main/index.cjs' });
+await build({ ...common, entryPoints: ['src/main/fpsWorker.ts'], outfile: 'dist/main/fpsWorker.cjs' });
 await build({ ...common, entryPoints: ['src/preload/index.ts'], outfile: 'dist/preload/index.cjs' });
 
 const server = await createServer({ configFile: 'vite.config.mts', logLevel: 'warn' });

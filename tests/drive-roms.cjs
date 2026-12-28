@@ -42,11 +42,10 @@ test('conta: permissão só de leitura, chave própria, segredos cifrados e desl
   await assert.rejects(c.roms.browse(null), /Entre na sua conta/);
   w.put('ruim.json', '{"installed":{"client_id":"x"}}'); await assert.rejects(c.roms.useKey(w.at('ruim.json')), /não é a chave/);
   w.put('chave.json', JSON.stringify(KEY));
-  c.roms.o.embeddedKey = JSON.stringify(KEY); await assert.rejects(c.roms.useKey(w.at('chave.json')), /chave do próprio launcher/); c.roms.o.embeddedKey = '';
   assert.equal((await c.roms.useKey(w.at('chave.json'))).state, 'signed-out');
   // A pessoa desmarcou a permissão na tela do Google.
   g.state.scope = 'openid'; await assert.rejects(c.roms.enter(), /Faltou marcar/); g.state.scope = undefined;
-  assert.deepEqual(await c.roms.enter(), { state: 'connected', name: 'teste@exemplo' });
+  assert.deepEqual(await c.roms.enter(), { state: 'connected', name: 'teste@exemplo', ownKey: true });
   assert.ok(g.log.filter(l => l.scope).every(l => l.scope === 'https://www.googleapis.com/auth/drive.readonly'));
   g.file(g.folder('GBA'), 'Azul.gba', 'azul'); await c.choose('GBA');
   const disk = fs.readFileSync(w.at('roms-drive/conta.json'), 'utf8'); assert.ok(!/segredo|token-longo/.test(disk));
@@ -55,6 +54,75 @@ test('conta: permissão só de leitura, chave própria, segredos cifrados e desl
   assert.equal((await c.roms.leave()).state, 'signed-out');
   const v = await c.view(); assert.deepEqual([v.roms.length, v.folders.length, w.has('roms-drive/lista.json')], [0, 0, false]);
   c.noWrites();
+});
+
+const OWN = { installed: { client_id: '999999999999-minha.apps.googleusercontent.com', client_secret: 'segredo-da-pessoa' } };
+test('login com a chave que vem no launcher: nenhum arquivo, só leitura e a conta dos saves já sugerida', async t => {
+  const c = await setup(t, { enter: false, embeddedKey: JSON.stringify(KEY), suggest: async () => 'saves@exemplo' }), { g, w } = c, asked = () => g.log.filter(l => l.path === '/login');
+  assert.deepEqual((await c.view()).account, { state: 'signed-out', ownKey: false });
+  assert.deepEqual(await c.roms.enter(), { state: 'connected', name: 'teste@exemplo', ownKey: false });
+  assert.deepEqual([asked()[0].client, asked()[0].scope, asked()[0].hint], [KEY.installed.client_id, 'https://www.googleapis.com/auth/drive.readonly', 'saves@exemplo']);
+  // A chave do launcher não é copiada para o cofre da pessoa, nem aparece na tela.
+  assert.ok(!Buffer.from(fs.readFileSync(w.at('roms-drive/conta.json'), 'utf8'), 'base64').toString().includes('segredo')); assert.ok(!/segredo|apps\.googleusercontent/.test(JSON.stringify(await c.view())));
+  // Venceu: sugere a conta que já estava ligada aqui, e não a dos saves.
+  g.file(g.folder('GBA'), 'Azul.gba', 'azul'); await c.choose('GBA');
+  g.state.refresh = false; g.state.valid = -1; await c.roms.refresh(); assert.equal((await c.view()).account.state, 'expired'); g.state.refresh = true;
+  await c.roms.enter(); assert.equal(asked()[1].hint, 'teste@exemplo');
+  // Sem conta nos saves, ou com um nome no lugar do e-mail, não sugere nada.
+  await c.roms.leave();
+  for (const suggest of [async () => undefined, async () => 'Conta Google', async () => { throw new Error('x'); }]) { c.roms.o.suggest = suggest; await c.roms.enter(); assert.equal(asked().at(-1).hint, null); await c.roms.leave(); }
+  c.noWrites();
+});
+
+test('chave da pessoa: quem já usava continua igual, e desligar volta para a do launcher', async t => {
+  const c = await setup(t, { enter: false }), { g, w } = c; w.put('minha.json', JSON.stringify(OWN)); w.put('chave.json', JSON.stringify(KEY));
+  await c.roms.useKey(w.at('minha.json')); await c.roms.enter(); g.file(g.folder('GBA'), 'Azul.gba', 'azul'); await c.choose('GBA'); await c.roms.stop();
+  // O launcher atualizou e agora traz a chave dele: o login e a lista de antes continuam valendo.
+  c.open(); c.roms.o.embeddedKey = JSON.stringify(KEY); assert.deepEqual((await c.view()).account, { state: 'connected', name: 'teste@exemplo', ownKey: true });
+  await c.roms.refresh(); let v = await c.view(); assert.equal(v.roms.length, 1); assert.equal(v.scan.message, undefined);
+  assert.deepEqual(await c.roms.leave(), { state: 'signed-out', ownKey: false }); await c.roms.enter(); assert.equal(g.log.filter(l => l.path === '/login').at(-1).client, KEY.installed.client_id);
+  // Trocar de chave pede login de novo; escolher o arquivo igual ao do launcher não derruba nada.
+  assert.equal((await c.roms.useKey(w.at('chave.json'))).state, 'connected');
+  assert.deepEqual(await c.roms.useKey(w.at('minha.json')), { state: 'signed-out', ownKey: true });
+  c.noWrites();
+});
+
+test('recusas no login: cada uma com o seu motivo na tela, e dá para tentar de novo', async t => {
+  const c = await setup(t, { enter: false, embeddedKey: JSON.stringify(KEY) }), { g } = c, problem = async () => (await c.view()).account.problem;
+  g.state.deny = true; await assert.rejects(c.roms.enter(), /não autorizou/); assert.match(await problem(), /não autorizou/); g.state.deny = false;
+  g.state.scope = 'openid'; await assert.rejects(c.roms.enter(), /marque a caixinha/); assert.match(await problem(), /marque a caixinha/); g.state.scope = undefined;
+  g.state.badKey = true; await assert.rejects(c.roms.enter(), /recusou a chave deste launcher/); assert.doesNotMatch(await problem(), /arquivo/); g.state.badKey = false;
+  // O Google aceitou o login, mas sem a permissão: não fica "ligado" sem funcionar.
+  g.state.fail.push([403, 'insufficientPermissions']); await assert.rejects(c.roms.enter(), /permissão/); let a = (await c.view()).account; assert.notEqual(a.state, 'connected'); assert.match(a.problem, /permissão/);
+  g.state.fail.push([403, 'domainPolicy']); await assert.rejects(c.roms.enter(), /conta pessoal/); assert.match((await c.view()).scan.message, /conta pessoal/);
+  assert.equal((await c.roms.enter()).state, 'connected'); a = await c.view(); assert.deepEqual([a.account.problem, a.scan.message], [undefined, undefined]);
+  // A permissão foi tirada depois, na página da conta do Google.
+  g.state.fail.push([403, 'insufficientPermissions']); await assert.rejects(c.roms.browse((await c.roms.browse(null)).folders[0].token), /permissão/); assert.notEqual((await c.view()).account.state, 'connected');
+  // Cancelar não é problema.
+  c.roms.o.openUrl = async () => {}; const waiting = c.roms.enter(); await until(async () => (await c.view()).account.state === 'signing-in'); c.roms.cancelEnter(); await assert.rejects(waiting, /cancelado/); assert.equal(await problem(), undefined);
+  c.noWrites();
+});
+
+test('subpastas: todos os níveis, com o console de qualquer pasta de cima', async t => {
+  const c = await setup(t), { g } = c, top = g.folder('Roms'); let at = g.folder('PS2', top);
+  for (let i = 1; i <= 40; i++) { at = g.folder('Nível ' + i, at); if (i % 10 === 0) g.file(at, `Jogo ${i}.iso`, 'j' + i); }
+  // Círculo por atalho, pasta de outra pessoa e muitos atalhos de arquivo numa pasta só.
+  g.link(at, 'Volta', top); const friend = g.folder('SNES', 'escondida', { shared: true }); g.file(g.folder('Aventura', friend), 'Verde.sfc', 'verde'); g.link(top, 'Do amigo', friend);
+  const loose = g.folder('Soltos', 'escondida'), fav = g.folder('GBA', top); for (let i = 0; i < 620; i++) g.link(fav, `Atalho ${i}`, g.file(loose, `Mini ${i}.gba`, 'm' + i));
+  g.file(g.folder('roms', g.folder('Emuladores', top)), 'Dentro.gbc', 'd');
+  g.state.page = 100; await c.choose('Roms'); const v = await c.view(), of = title => v.roms.find(r => r.title === title)?.system;
+  for (const i of [10, 20, 30, 40]) assert.equal(of('Jogo ' + i), 'ps2', 'nível ' + i);
+  assert.equal(of('Verde'), 'snes'); assert.equal(of('Dentro'), 'gbc'); assert.equal(v.roms.filter(r => /^Mini/.test(r.title)).length, 620, 'nenhum atalho some calado');
+  assert.equal(v.scan.truncated, false); assert.equal(v.roms.length, 626); c.noWrites();
+});
+
+test('subpastas: mais de 5 mil pastas entram, e parar no limite sempre avisa', async t => {
+  const c = await setup(t), { g } = c, top = g.folder('GBA'); let last; for (let i = 0; i < 6000; i++) last = g.folder('P' + i, top); g.file(last, 'Fim.gba', 'fim');
+  await c.choose('GBA'); let v = await c.view(); assert.deepEqual([v.roms.length, v.scan.truncated], [1, false]);
+  // Uma pasta que não acaba nunca: a leitura para, e a tela fica sabendo.
+  const inside = c.roms.reader.inside.bind(c.roms.reader); g.state.page = 1000;
+  const cut = await inside([top], 2000); assert.equal(cut.get(top).more, true); assert.equal((await inside([top], 100_000)).get(top).more, undefined);
+  c.roms.reader.inside = (parents, _limit, signal) => inside(parents, 2000, signal); await c.roms.refresh(); v = await c.view(); assert.equal(v.scan.truncated, true);
 });
 
 test('pastas: paginação, compartilhados, atalhos e pasta que sumiu', async t => {

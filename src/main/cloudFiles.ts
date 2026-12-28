@@ -5,12 +5,16 @@ import path from 'node:path';
 import { realEntry } from './realPath';
 
 export interface CloudFile { caminho: string; tamanho: number; sha256: string; pacote?: string; entrada?: string }
-export interface Snapshot { files: CloudFile[]; bytes: number; newest: number; /** Só arquivos zerados, como um memory card nunca usado. */ blank: boolean; error?: string; missing?: boolean }
+export interface Snapshot { files: CloudFile[]; bytes: number; newest: number; /** Só arquivos zerados, como um memory card nunca usado. */ blank: boolean; error?: string; missing?: boolean;
+  /** Arquivos presos pelo jogo e mudados desde a última leitura: estão na lista com o SHA-256 `HELD`. Só quando `look` aceita. */ held?: string[] }
+/** No lugar do SHA-256 de um arquivo que não deu para ler. */
+export const HELD = '0'.repeat(64);
 
 const MAX_FILES = 20_000, MAX_BYTES = 2 ** 31, MAX_DEPTH = 16;
 const IGNORED = new Set(['desktop.ini', 'thumbs.db', '.ds_store', 'steam_autocloud.vdf', '.stfolder', '.stignore', '.syncthing']);
+/** Nomes que não são save: nem lidos daqui, nem comparados quando outro aparelho os enviou. */
 const ignored = (rel: string) => {
-  const parts = rel.toLowerCase().split('/'), name = parts[parts.length - 1];
+  const parts = rel.toLowerCase().split(/[\\/]/), name = parts[parts.length - 1];
   return IGNORED.has(name) || name.endsWith('.gms-tmp') || name.startsWith('~$') || parts.some(p => p === '.stfolder' || p === '.stversions');
 };
 
@@ -48,9 +52,9 @@ export async function hashFile(file: string, copy?: (chunk: Buffer) => Promise<u
 
 const known = new Map<string, { size: number; mtime: number; sha: string; blank: boolean }>();
 
-/** `fresh` relê tudo; sem ele, arquivos que não mudaram de data nem tamanho usam a última leitura. */
-export async function look(folder: string, fresh = true): Promise<Snapshot> {
-  const files: CloudFile[] = [];
+/** `fresh` relê tudo; sem ele, arquivos que não mudaram de data nem tamanho usam a última leitura. `open`: o jogo está abrindo, então um arquivo preso não impede de ver os outros. */
+export async function look(folder: string, fresh = true, open = false, tries = 5): Promise<Snapshot> {
+  const files: CloudFile[] = [], held: string[] = [];
   let bytes = 0, newest = 0, data = false;
   const fail = (error: string, missing?: boolean): Snapshot => ({ files: [], bytes: 0, newest: 0, blank: false, error, missing });
   const walk = async (dir: string, rel: string, depth: number): Promise<string | undefined> => {
@@ -60,14 +64,17 @@ export async function look(folder: string, fresh = true): Promise<Snapshot> {
       if (kind.isDirectory()) { const e = await walk(full, name + '/', depth + 1); if (e) return e; continue; }
       if (!kind.isFile() || ignored(name)) continue;
       if (files.length >= MAX_FILES) return 'A pasta tem mais de 20 mil arquivos: não parece uma pasta de saves.';
-      const stat = await fs.stat(full);
+      const stat = await fs.stat(full).catch(err => { if (open && tries < 2 && err.code === 'ENOENT') return null; throw err; });
+      if (!stat) continue;
       if ((bytes += stat.size) > MAX_BYTES) return 'A pasta passa de 2 GB: não parece uma pasta de saves.';
       let seen = known.get(full);
       if (fresh || !seen || seen.size !== stat.size || seen.mtime !== stat.mtimeMs || Date.now() - stat.mtimeMs < 3000) {
-        const { sha, blank } = await hashFile(full);
-        seen = { size: stat.size, mtime: stat.mtimeMs, sha, blank };
-        if (known.size > MAX_FILES) known.clear();
-        known.set(full, seen);
+        const read = await hashFile(full).catch(err => { if (open && (err instanceof SaveBusy || err.code !== 'ENOENT' || tries < 2)) return null; throw err; });
+        if (read) {
+          seen = { size: stat.size, mtime: stat.mtimeMs, sha: read.sha, blank: read.blank };
+          if (known.size > MAX_FILES) known.clear();
+          known.set(full, seen);
+        } else if (!seen || seen.size !== stat.size || seen.mtime !== stat.mtimeMs) { held.push(name); seen = { size: stat.size, mtime: stat.mtimeMs, sha: HELD, blank: false }; }
       }
       data ||= !seen.blank;
       newest = Math.max(newest, stat.mtimeMs);
@@ -79,18 +86,25 @@ export async function look(folder: string, fresh = true): Promise<Snapshot> {
     const error = await walk(folder, '', 0);
     if (error) return fail(error);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return fail('A pasta não existe.', true);
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      // Um arquivo temporário que sumiu durante a leitura não é a pasta que sumiu.
+      if (await fs.stat(folder).then(() => false, e => e.code === 'ENOENT')) return fail('A pasta não existe.', true);
+      if (tries < 2) return fail('O save mudou enquanto era lido.');
+      await new Promise(r => setTimeout(r, 30));
+      return look(folder, fresh, open, tries - 1);
+    }
     return fail(err instanceof SaveBusy ? err.message : 'Não consegui ler a pasta dos saves.');
   }
   files.sort((a, b) => a.caminho.toLowerCase() < b.caminho.toLowerCase() ? -1 : 1);
-  return { files, bytes, newest, blank: files.length > 0 && !data };
+  return { files, bytes, newest, blank: files.length > 0 && !data, ...(held.length && { held }) };
 }
 
-export const byPath = (files: CloudFile[]) => new Map(files.map(f => [f.caminho.toLowerCase(), f]));
+export const kept = (files: CloudFile[]) => files.filter(f => !ignored(f.caminho));
+export const byPath = (files: CloudFile[]) => new Map(kept(files).map(f => [f.caminho.toLowerCase(), f]));
 export function sameFiles(a: CloudFile[] | null | undefined, b: CloudFile[] | null | undefined) {
-  if (!a || !b || a.length !== b.length) return !a && !b;
-  const map = byPath(a);
-  return b.every(f => map.get(f.caminho.toLowerCase())?.sha256 === f.sha256);
+  if (!a || !b) return !a && !b;
+  const map = byPath(a), other = kept(b);
+  return kept(a).length === other.length && other.every(f => map.get(f.caminho.toLowerCase())?.sha256 === f.sha256);
 }
 
 /** Junta a pasta e um caminho vindo da nuvem. Recusa qualquer coisa que saia dela. */

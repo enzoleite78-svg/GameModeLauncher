@@ -109,6 +109,8 @@ export function Header({
               data-nav
               data-nav-group="topnav"
               data-nav-key={`mode-${m}`}
+              // Explícito: no Retrô, a barra de consoles logo abaixo ficava mais perto que o perfil.
+              data-nav-left={m === 'pc' ? 'profile' : 'mode-pc'}
               data-nav-right={m === 'pc' ? 'mode-retro' : mode === 'pc' ? 'tab-home' : 'tab-news'}
               className={mode === m ? 'active' : ''}
               onClick={() => onMode(m)}
