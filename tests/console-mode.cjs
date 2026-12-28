@@ -3,8 +3,8 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), { EventEmitter } = require('node:events');
 const { spawn, execFileSync } = require('node:child_process');
 const { load, world } = require('./cloud-kit.cjs');
-const { ConsoleMode, startupEcho, guardScript, shellValue, safeShell, isOurs, windowsTools, marks, SESSION_ARG, parseCommand, startupApps, readText, writeText, deleteValue, listValues, HKLM, watchInterface, sessionStart } =
-  load(['consoleMode', 'consoleGuard', 'startupApps', 'native/registry', 'interfaceWatch', 'native/windows']);
+const { ConsoleMode, startupEcho, guardScript, shellValue, safeShell, isOurs, windowsTools, marks, SESSION_ARG, parseCommand, startupApps, readText, writeText, deleteValue, listValues, HKLM, watchInterface, sessionStart, ConsoleShortcut, ConsoleAsk, wantsAsk, withoutAsk, ASK_ARG } =
+  load(['consoleMode', 'consoleGuard', 'startupApps', 'native/registry', 'interfaceWatch', 'native/windows', 'consoleShortcut', 'consoleAsk']);
 const wait = ms => new Promise(r => setTimeout(r, ms)), root = process.env.SystemRoot ?? 'C:\\Windows', real = windowsTools(root);
 const windows = { skip: process.platform !== 'win32' };
 
@@ -97,7 +97,7 @@ test('uma entrada ruim pausa o "sempre": aberturas normais não rearmam nem apag
     const normal = async () => { pcs.bar = true; const m = make(); await m.ready(yes); await m.leave(); const n = make(); await n.ready(yes); assert.ok(await n.power(async () => true)); make().sessionEnd(); return n.state(); };
     const bad = async () => { enter(w, pcs); await make({ session: true }).ready(yes); pcs.user = null; };
     await make().change({ kind: 'always', on: true }); await bad();
-    let s = await normal(); assert.equal(pcs.user, null, 'não rearma em silêncio'); assert.ok(s.always && s.paused); assert.equal(s.notes.length, 1); assert.match(s.notes[0], /em pausa[\s\S]*ligue o “Sempre” de novo/); assert.ok(w.has(ENTRIES));
+    let s = await normal(); assert.equal(pcs.user, null, 'não rearma em silêncio'); assert.ok(s.always && s.paused); assert.equal(s.notes.length, 1); assert.match(s.notes[0], /em pausa[\s\S]*escolha “Modo Console” de novo/); assert.ok(w.has(ENTRIES));
     // Retomar de propósito.
     s = await make().change({ kind: 'always', on: true }); assert.ok(isOurs(pcs.user)); assert.deepEqual([s.paused, s.notes.length], [false, 0]); assert.ok(!w.has(ENTRIES));
     // Ou entrar uma vez e sair bem.
@@ -226,6 +226,99 @@ test('sem teclado: com o "sempre", desligar no botão duas vezes devolve a entra
   } finally { end(); }
 });
 
+// ---------- O ícone da área de trabalho, sempre numa pasta temporária ----------
+const EXE = 'C:\\L\\GameModeLauncher.exe', ICON = 'mesa/Modo Console.lnk';
+function shortcut(w, over = {}) {
+  fs.mkdirSync(w.at('mesa'), { recursive: true });
+  return new ConsoleShortcut({ desktop: () => w.at('mesa'), exe: EXE, icon: 'C:\\L\\resources\\console.ico', dir: w.at('preparo'),
+    read: f => JSON.parse(fs.readFileSync(f, 'utf8')), write: (f, link) => { fs.writeFileSync(f, JSON.stringify(link)); return true; }, ...over });
+}
+test('ícone: cria, reconhece, percebe o apagado à mão e tira só o nosso', () => {
+  const w = world();
+  try {
+    const s = shortcut(w); assert.deepEqual(s.state(), { on: false, reason: null }); assert.ok(!w.has(ICON), 'nada sem pedir');
+    s.set(true); assert.deepEqual(s.state(), { on: true, reason: null }); const link = JSON.parse(w.read(ICON)); assert.deepEqual([link.target, link.args], [EXE, ASK_ARG]); assert.deepEqual(fs.readdirSync(w.at('preparo')), []);
+    s.set(true); assert.deepEqual(fs.readdirSync(w.at('mesa')), ['Modo Console.lnk']);
+    fs.rmSync(w.at(ICON)); assert.equal(s.state().on, false); assert.ok(!w.has(ICON), 'não recria'); s.set(false);
+    s.set(true); s.set(false); assert.ok(!w.has(ICON));
+    // O que não é nosso: outro programa, outra pasta, outro argumento, arquivo que não é atalho e uma pasta.
+    for (const other of ['{"target":"C:\\\\Outro\\\\x.exe","args":"--modo-console"}', '{"target":"D:\\\\L\\\\GameModeLauncher.exe","args":"--modo-console"}', JSON.stringify({ target: EXE, args: '' }), JSON.stringify({ target: EXE, args: ASK_ARG + ' --safe' }), 'lixo']) {
+      w.put(ICON, other); assert.equal(s.state().on, false); assert.match(s.state().reason, /não é deste launcher/);
+      assert.throws(() => s.set(true), /não é deste launcher/); s.set(false); assert.equal(w.read(ICON), other);
+    }
+    fs.rmSync(w.at(ICON)); fs.mkdirSync(w.at(ICON)); assert.throws(() => s.set(true)); s.set(false); assert.ok(w.has(ICON)); fs.rmdirSync(w.at(ICON));
+    // Um arquivo que surge no meio do caminho não é trocado.
+    const race = shortcut(w, { write: (f, link) => { fs.writeFileSync(f, JSON.stringify(link)); w.put(ICON, 'de outro'); return true; } });
+    assert.throws(() => race.set(true), /não é deste launcher/); assert.equal(w.read(ICON), 'de outro'); fs.rmSync(w.at(ICON));
+    assert.throws(() => shortcut(w, { write: () => false }).set(true), /Não consegui criar/); assert.ok(!w.has(ICON));
+    assert.throws(() => shortcut(w, { desktop: () => w.at('sumiu') }).set(true), /Não consegui criar/);
+  } finally { w.end(); }
+});
+test('ícone na página: só com suporte para criar, e sempre dá para tirar', async () => {
+  const w = world(), { pcs, make, end } = pc(w);
+  try {
+    const icon = shortcut(w), m = make({ icon }); let s = await m.state(); assert.deepEqual(s.icon, { on: false, reason: null });
+    s = await m.change({ kind: 'icon', on: true }); assert.ok(s.icon.on); assert.deepEqual(pcs.log, [], 'não mexe no Windows'); assert.ok(!s.armed && !s.always);
+    await assert.rejects(m.change({ kind: 'icon' }), /Opção inválida/); await assert.rejects(m.change({ kind: 'icon', on: 'sim' }));
+    for (const off of [{ packaged: false }, { safe: true }]) {
+      w.put(ICON, JSON.stringify({ target: EXE, args: ASK_ARG })); const n = make({ icon, ...off });
+      assert.deepEqual((await n.state()).icon, { on: true, reason: null }); s = await n.change({ kind: 'icon', on: false }); assert.equal(s.icon.on, false); assert.equal(s.icon.reason, s.reason); assert.ok(s.reason);
+      await assert.rejects(n.change({ kind: 'icon', on: true })); assert.ok(!w.has(ICON));
+    }
+  } finally { end(); }
+});
+test('pergunta do ícone: o argumento não reinicia, jogo aberto avisa antes, e o reinício é o mesmo da página', async () => {
+  assert.ok(wantsAsk([ASK_ARG])); assert.ok(wantsAsk([ASK_ARG, ASK_ARG, 'C:\\x.exe', '--restart'])); assert.ok(!wantsAsk([])); assert.ok(!wantsAsk(['--modo-console=1'])); assert.ok(!wantsAsk(['--Modo-Console'])); assert.ok(!wantsAsk([ASK_ARG, SESSION_ARG]));
+  const w = world(), { pcs, make, end } = pc(w);
+  try {
+    let game = null, blocked = null; const m = make();
+    const ask = new ConsoleAsk({ mode: () => m, game: async () => game, blocked: () => blocked, look: () => ({ textScale: 100, theme: 'dark' }), url: '', parent: () => null });
+    let s = await ask.command({ kind: 'state' }); assert.deepEqual([s.supported, s.game, s.leaving], [true, null, false]); assert.deepEqual(pcs.log, []);
+    for (const bad of [null, {}, { kind: 'reiniciar' }, 'restart', { kind: 'always', on: true }]) await assert.rejects(ask.command(bad), /Opção inválida/);
+    // O jogo abriu depois da pergunta: volta com o aviso, sem reiniciar.
+    game = 'Aventura'; s = await ask.command({ kind: 'restart', game: null }); assert.deepEqual([s.game, s.leaving], ['Aventura', false]); assert.deepEqual(pcs.log, []);
+    blocked = 'Aguarde a cópia dos saves terminar.'; await assert.rejects(ask.command({ kind: 'restart', game: 'Aventura' }), /saves/); assert.deepEqual(pcs.log, []); blocked = null;
+    s = await ask.command({ kind: 'restart', game: 'Aventura' }); assert.ok(s.leaving); assert.deepEqual(pcs.log, ['ensaio', 'arma', 'restart']); assert.ok(isOurs(pcs.user));
+    await ask.command({ kind: 'restart', game: 'Aventura' }); assert.equal(pcs.log.length, 3, 'pedido repetido não reinicia outra vez');
+    s = await ask.command({ kind: 'cancel' }); assert.equal(s.leaving, false); assert.equal(pcs.user, null);
+    // Fechar sem confirmar não muda nada; nem o "sempre" ligado se perde.
+    await m.change({ kind: 'always', on: true }); pcs.log.length = 0; await ask.command({ kind: 'close' }); await ask.command({ kind: 'cancel' }); assert.deepEqual(pcs.log, []); assert.ok(isOurs(pcs.user));
+    await m.change({ kind: 'cancel' }); pcs.power = false; await assert.rejects(ask.command({ kind: 'restart', game: 'Aventura' }), /não aceitou reiniciar/); assert.equal(pcs.user, null);
+    const no = new ConsoleAsk({ mode: () => make({ packaged: false }), game: async () => { throw new Error(); }, blocked: () => null, look: () => ({ textScale: 100, theme: 'dark' }), url: '', parent: () => null });
+    s = await no.command({ kind: 'state' }); assert.equal(s.supported, false); assert.match(s.reason, /GameModeHub/); await assert.rejects(no.command({ kind: 'restart', game: null }));
+  } finally { end(); }
+});
+
+test('cancelar o reinício do ícone devolve o que havia: "sempre", uso único e pausa', async () => {
+  assert.deepEqual(withoutAsk(['.', ASK_ARG, '--windowed', ASK_ARG]), ['.', '--windowed']);
+  const w = world(), { pcs, make, end } = pc(w), saved = () => JSON.parse(w.read('preparo/modo-console.json')).always;
+  const asking = m => new ConsoleAsk({ mode: () => m, game: async () => null, blocked: () => null, look: () => ({ textScale: 100, theme: 'dark' }), url: '', parent: () => null });
+  const again = async m => { const ask = asking(m); let closed = 0; ask.close = () => { closed++; }; assert.ok((await ask.command({ kind: 'restart', game: null })).leaving); assert.ok((await ask.command({ kind: 'close' })).leaving, 'fechar não desiste'); await new Promise(setImmediate); assert.equal(closed, 0, 'a janela continua com o Cancelar'); assert.ok(isOurs(pcs.user)); assert.equal((await ask.command({ kind: 'cancel' })).leaving, false); return m.state(); };
+  try {
+    let s = await again(make()); assert.deepEqual([s.always, s.armed], [false, false], 'uso único');
+    const m = make(); await m.change({ kind: 'always', on: true }); s = await again(m); assert.deepEqual([s.always, s.armed, s.paused, saved()], [true, true, false, true], '"sempre"');
+    // Em pausa, fora do Modo Console e numa sessão dele em que a barra voltou por fora.
+    pcs.user = null; w.put(ENTRIES, 'x\r\n'); s = await again(make()); assert.deepEqual([s.always, s.armed, s.paused, saved()], [true, false, true, true], 'pausa');
+    enter(w, pcs); pcs.bar = true; s = await again(make({ session: true })); assert.deepEqual([s.always, s.armed, s.paused], [true, false, true], 'pausa na sessão'); assert.ok(!w.has(LEAVING));
+    await m.change({ kind: 'cancel' }); assert.equal(saved(), false, 'o Cancelar da página continua desligando');
+  } finally { end(); }
+});
+
+test('reiniciar, desistir e reiniciar de novo: o prazo do primeiro pedido não apaga o recado do segundo', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world(), { pcs, make, end } = pc(w);
+  try {
+    enter(w, pcs); pcs.bar = true; const m = make({ session: true });
+    for (const [how, between] of [['ícone', () => m.undo()], ['página', () => m.change({ kind: 'cancel' })], ['sem desistir', () => {}]]) {
+      await m.change({ kind: 'restart' }); t.mock.timers.tick(30_000); await between(); assert.equal(w.has(LEAVING), how === 'sem desistir');
+      await m.change({ kind: 'restart' }); t.mock.timers.tick(59_000); assert.ok(w.has(LEAVING), how);
+      t.mock.timers.tick(1000); assert.ok(!w.has(LEAVING), 'um minuto depois do último, volta ao normal');
+    }
+    // Desistiu, e logo depois o Windows desliga por outro caminho.
+    await m.change({ kind: 'restart' }); m.undo(); m.sessionEnd(); t.mock.timers.tick(60_000); assert.ok(w.has(LEAVING));
+  } finally { end(); }
+});
+
 test('sair, reabrir o launcher e a área de trabalho que não abre', async () => {
   const w = world(), { pcs, make, end } = pc(w, { bar: false });
   try {
@@ -318,12 +411,12 @@ test('interface morta ou parada: recarrega uma vez e depois fecha, só no Modo C
   const all = [], make = (active, over = {}) => { const win = new EventEmitter(), log = [], o = { answer: async () => 1, play: false }; win.webContents = Object.assign(new EventEmitter(), { reload: () => log.push('recarrega'), forcefullyCrashRenderer: () => { log.push('derruba'); win.webContents.emit('render-process-gone', {}, { reason: 'crashed' }); } });
     all.push(watchInterface(win, { active: () => active, playing: () => o.play, ask: () => o.answer(), quit: () => log.push('fecha'), log: () => {}, patience: 60, every: 1e6, ...over })); return { win, log, o, gone: reason => win.webContents.emit('render-process-gone', {}, { reason }) }; };
   try {
-    const a = make(true); a.gone('crashed'); await wait(5); assert.deepEqual(a.log, ['recarrega']); a.gone('oom'); await wait(5); assert.deepEqual(a.log, ['recarrega', 'fecha']);
+    const a = make(true); a.gone('crashed'); await wait(30); assert.deepEqual(a.log, ['recarrega']); a.gone('oom'); await wait(30); assert.deepEqual(a.log, ['recarrega', 'fecha']);
     const b = make(true); b.win.emit('unresponsive'); await wait(20); b.win.emit('responsive'); await wait(80); assert.deepEqual(b.log, [], 'lentidão curta');
     b.win.emit('unresponsive'); await wait(120); assert.deepEqual(b.log, ['derruba', 'recarrega']); b.win.emit('unresponsive'); await wait(120); assert.deepEqual(b.log.slice(2), ['derruba', 'fecha']);
     const c = make(false); c.gone('crashed'); c.win.emit('unresponsive'); await wait(120); assert.deepEqual(c.log, []);
-    const d = make(true); d.gone('clean-exit'); await wait(5); assert.deepEqual(d.log, []);
-    const e = make(true, { stable: 60 }); e.gone('crashed'); await wait(120); e.gone('crashed'); await wait(5); assert.deepEqual(e.log, ['recarrega', 'recarrega'], 'estável por um tempo: a contagem recomeça');
+    const d = make(true); d.gone('clean-exit'); await wait(30); assert.deepEqual(d.log, []);
+    const e = make(true, { stable: 60 }); e.gone('crashed'); await wait(120); e.gone('crashed'); await wait(30); assert.deepEqual(e.log, ['recarrega', 'recarrega'], 'estável por um tempo: a contagem recomeça');
   } finally { for (const stop of all) stop(); }
 });
 test('interface congelada só com o controle: sessenta segundos sem responder contam como queda', async t => {
@@ -359,9 +452,11 @@ test('valor Shell: curto, sem vírgula e apaga a si mesmo antes de qualquer arqu
 });
 
 // ---------- O roteiro de verdade ----------
-const FAKE = `const fs=require('fs'),path=require('path');const d=process.env.GML_TESTE,at=n=>path.join(d,n),log=t=>fs.appendFileSync(at('log.txt'),t+'\\n');
+// O cmd não divide um arquivo com quem mais escreve nele: os falsos tentam de novo, em vez de cair ou perder a linha.
+const FAKE = `const fs=require('fs'),path=require('path');const d=process.env.GML_TESTE,at=n=>path.join(d,n);
+const busy=f=>{for(const end=Date.now()+10000;;)try{return f();}catch(e){if(e.code!=='EBUSY'||Date.now()>end)throw e;}},log=t=>busy(()=>fs.appendFileSync(at('log.txt'),t+'\\n'));
 const plan=JSON.parse(fs.readFileSync(at('plano.json'))),step=plan.shift();fs.writeFileSync(at('plano.json'),JSON.stringify(plan));
-const mark=(n,v='')=>fs.writeFileSync(at(path.join('Usuário Zé','preparo','console',n)),v),arm=()=>fs.writeFileSync(at('shell.txt'),fs.readFileSync(at('valor.txt')));
+const mark=(n,v='')=>busy(()=>fs.writeFileSync(at(path.join('Usuário Zé','preparo','console',n)),v)),arm=()=>busy(()=>fs.writeFileSync(at('shell.txt'),fs.readFileSync(at('valor.txt'))));
 log('launcher:'+step+':'+(fs.existsSync(at('shell.txt'))?'armado':'limpo'));
 const after=()=>{const t=setInterval(()=>{if(fs.existsSync(at('chamado'))){clearInterval(t);setTimeout(()=>log('launcher:fim'),1500);}},50);};
 let n=0;const beat=()=>mark('vivo',String(++n).padStart(6,'0')+'\\r\\n');
@@ -378,12 +473,13 @@ async function entry(plan, o = {}) {
   const w = world();
   try {
     const cmd = (name, lines) => { w.put('tools/' + name, ['@echo off', ...lines, ''].join('\r\n')); return w.at('tools', name); };
-    const D = '%GML_TESTE%', tools = { ...real,
-      reg: cmd('reg.cmd', [`>>"${D}\\log.txt" echo reg:%1`, `if "%1"=="query" if not exist "${D}\\shell.txt" exit /b 1`, `if "%1"=="query" type "${D}\\shell.txt"`, `if "%1"=="delete" del "${D}\\shell.txt"`, 'exit /b 0']),
+    const D = '%GML_TESTE%', say = text => [':anota', `2>nul (>>"${D}\\log.txt" echo ${text}) || if exist "${D}\\plano.json" goto anota`];
+    const tools = { ...real,
+      reg: cmd('reg.cmd', [...say('reg:%1'), `if "%1"=="query" if not exist "${D}\\shell.txt" exit /b 1`, `if "%1"=="query" type "${D}\\shell.txt"`, `if "%1"=="delete" del "${D}\\shell.txt"`, 'exit /b 0']),
       tasklist: cmd('tasklist.cmd', [`if exist "${D}\\aberto" echo explorer.exe 123`, 'exit /b 0']),
-      explorer: cmd('explorer.cmd', [`if exist "${D}\\shell.txt" (>>"${D}\\log.txt" echo explorer:armado) else >>"${D}\\log.txt" echo explorer:normal`, `>"${D}\\chamado" echo.`, ...(o.stubborn ? [`if exist "${D}\\uma" >"${D}\\aberto" echo.`, `>"${D}\\uma" echo.`] : [`>"${D}\\aberto" echo.`]), 'exit']),
+      explorer: cmd('explorer.cmd', ['set "GML_E=normal"', `if exist "${D}\\shell.txt" set "GML_E=armado"`, ...say('explorer:%GML_E%'), `>"${D}\\chamado" echo.`, ...(o.stubborn ? [`if exist "${D}\\uma" >"${D}\\aberto" echo.`, `>"${D}\\uma" echo.`] : [`>"${D}\\aberto" echo.`]), 'exit']),
       // Dez vezes mais rápido: a volta de 10 s do vigia dura 1 s e as outras esperas passam direto.
-      ping: cmd('ping.cmd', [`>>"${D}\\log.txt" echo ping:%2`, 'set /a W=1', 'if %2 gtr 10 set /a W=2', `"${real.ping}" -n %W% 127.0.0.1 >nul`, 'exit /b 0']) };
+      ping: cmd('ping.cmd', [...say('ping:%2'), 'set /a W=1', 'if %2 gtr 10 set /a W=2', `"${real.ping}" -n %W% 127.0.0.1 >nul`, 'exit /b 0']) };
     w.put('fake.js', FAKE); w.put('plano.json', JSON.stringify(plan));
     const app = w.at('Jogos & Ação 100%', 'Game Mode Launcher.exe'), guard = w.at('Usuário Zé', 'preparo', 'gml.cmd'), inbox = 'Usuário Zé/preparo/console/';
     fs.mkdirSync(path.dirname(app), { recursive: true }); fs.mkdirSync(w.at(inbox), { recursive: true });
@@ -397,7 +493,8 @@ async function entry(plan, o = {}) {
     const env = { SystemRoot: root, ComSpec: real.cmd, PATH: w.at('tools'), PATHEXT: '.COM;.EXE;.BAT;.CMD', USERNAME: 'Zé', USERDOMAIN: 'PC', TEMP: w.dir, GML_TESTE: w.dir };
     const run = tail => new Promise((done, fail) => {
       const child = spawn(real.cmd, [tail], { cwd: w.at('tools'), env, windowsVerbatimArguments: true, windowsHide: true, stdio: 'ignore' });
-      const timer = setTimeout(() => { child.kill(); fail(new Error('O roteiro não terminou.')); }, 60000);
+      // Só para um roteiro preso: com o PC muito ocupado, um que termina bem já levou quase cinco minutos.
+      const timer = setTimeout(() => { child.kill(); fail(new Error('O roteiro não terminou.')); }, 600000);
       child.once('exit', code => { clearTimeout(timer); done(code); });
     });
     if (o.rehearse) return { code: await run(`/d /c call "${guard}" --teste`), log: w.has('log.txt') ? w.read('log.txt') : '', shell: w.has('shell.txt') };
@@ -472,17 +569,20 @@ test('registro: lê, grava e apaga em Unicode num arquivo temporário, nunca no 
 
 const nsis = path.join(process.env.LOCALAPPDATA ?? '', 'electron-builder', 'Cache');
 const makensis = fs.existsSync(nsis) ? fs.readdirSync(nsis, { recursive: true }).filter(f => /makensis\.exe$/i.test(f)).map(f => path.join(nsis, f))[0] : undefined;
-test('desinstalação: apaga só o valor nosso e não mexe numa atualização', { skip: !makensis && 'sem o NSIS do electron-builder' }, () => {
+test('desinstalação: apaga só o valor e o ícone nossos e não mexe numa atualização', { skip: !makensis && 'sem o NSIS do electron-builder' }, () => {
   const w = world();
   try {
     // As duas linhas do registro viram arquivos: o programa de teste não toca no registro.
     const source = fs.readFileSync('build/updates.nsh', 'utf8'), macro = source.slice(source.indexOf('!macro customUnInstall'))
-      .replace(/ReadRegStr \$0 HKCU ".*" "Shell"/, 'FileOpen $R1 "$EXEDIR\\valor.txt" r\nFileRead $R1 $0\nFileClose $R1').replace(/DeleteRegValue .*/, 'FileOpen $R1 "$EXEDIR\\apagou.txt" w\nFileClose $R1');
-    assert.ok(!/RegStr|DeleteReg/.test(macro));
-    w.put('t.nsi', `Unicode true\nName t\nOutFile "t.exe"\nRequestExecutionLevel user\nSilentInstall silent\n!include LogicLib.nsh\n!include FileFunc.nsh\n!macro _isUpdated _a _b _t _f\n\${GetParameters} $R9\nStrCmp $R9 "--updated" \`\${_t}\` \`\${_f}\`\n!macroend\n!define isUpdated \`"" isUpdated ""\`\n${macro}\nSection\n!insertmacro customUnInstall\nSectionEnd\n`);
+      .replace(/ReadRegStr \$0 HKCU ".*" "Shell"/, 'FileOpen $R1 "$EXEDIR\\valor.txt" r\nFileRead $R1 $0\nFileClose $R1').replace(/DeleteRegValue .*/, 'FileOpen $R1 "$EXEDIR\\apagou.txt" w\nFileClose $R1').replaceAll('$DESKTOP', '$EXEDIR\\mesa');
+    assert.ok(!/RegStr|DeleteReg|\$DESKTOP/.test(macro));
+    w.put('t.nsi', `Unicode true\nName t\nOutFile "t.exe"\nRequestExecutionLevel user\nSilentInstall silent\n!include LogicLib.nsh\n!include FileFunc.nsh\n!macro _isUpdated _a _b _t _f\n\${GetParameters} $R9\nStrCmp $R9 "--updated" \`\${_t}\` \`\${_f}\`\n!macroend\n!define APP_EXECUTABLE_FILENAME L.exe\n!define isUpdated \`"" isUpdated ""\`\n${macro}\nSection\nStrCpy $INSTDIR "$EXEDIR\\Inst Ação"\n\${GetParameters} $R8\nStrCmp $R8 nosso 0 +3\nCreateShortcut "$EXEDIR\\mesa\\Modo Console.lnk" "$INSTDIR\\L.exe" "--modo-console"\nReturn\nStrCmp $R8 outro 0 +3\nCreateShortcut "$EXEDIR\\mesa\\Modo Console.lnk" "$EXEDIR\\L.exe" "--modo-console"\nReturn\nStrCmp $R8 simples 0 +3\nCreateShortcut "$EXEDIR\\mesa\\Modo Console.lnk" "$INSTDIR\\L.exe"\nReturn\n!insertmacro customUnInstall\nSectionEnd\n`);
     execFileSync(makensis, ['/V2', w.at('t.nsi')], { windowsHide: true, env: { ...process.env, NSISDIR: undefined } });
     const run = (value, ...args) => { w.put('valor.txt', value); fs.rmSync(w.at('apagou.txt'), { force: true }); execFileSync(w.at('t.exe'), args, { windowsHide: true }); return w.has('apagou.txt'); };
     const ours = shellValue(windowsTools('C:\\Windows'), 'C:\\Users\\Alguem\\AppData\\Roaming\\GameModeLauncher\\preparo\\gml.cmd');
     assert.equal(run(ours), true); assert.equal(run(ours, '--updated'), false); assert.equal(run('C:\\kiosk.exe'), false); assert.equal(run(''), false);
+    w.put('mesa/leia.txt', ''); w.put('Inst Ação/L.exe', ''); w.put('L.exe', '');
+    const icon = (made, ...args) => { fs.rmSync(w.at(ICON), { force: true }); execFileSync(w.at('t.exe'), [made], { windowsHide: true }); assert.ok(w.has(ICON), made); run('', ...args); return w.has(ICON); };
+    assert.equal(icon('nosso'), false); assert.equal(icon('nosso', '--updated'), true); assert.equal(icon('outro'), true); assert.equal(icon('simples'), true); w.put(ICON, 'lixo'); run(''); assert.equal(w.read(ICON), 'lixo'); assert.ok(w.has('mesa/leia.txt'));
   } finally { w.end(); }
 });

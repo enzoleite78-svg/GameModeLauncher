@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { ConsoleModeChange, ConsoleModeState, ConsoleSample } from '../../shared/consoleMode';
 import { Modal, nav } from '../components/Modal';
+import { RESCUE } from '../lib/consoleMode';
 import { useDriveJobs } from '../lib/driveRoms';
 import { enterScreen, focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
@@ -18,12 +19,10 @@ const asks = {
     note: 'Depois, entre de novo no Windows: ele abre direto no launcher. Se algum programa segurar a saída, o Modo Console continua preparado e você pode cancelar nesta página.' },
   desktop: { title: 'Voltar à área de trabalho?', ok: 'Voltar', wait: 'Abrindo a área de trabalho…', more: 'Pode levar até 30 segundos.',
     text: 'A barra de tarefas volta e o Windows abre os programas de início. O launcher fica minimizado.', note: '' },
-  always: { title: 'Sempre iniciar no Modo Console?', ok: 'Ligar', wait: 'Salvando…', more: 'Leva alguns segundos.',
-    text: 'O PC vai entrar direto no launcher toda vez, até você desligar aqui.', note: '' },
+  always: { title: 'Abrir o Modo Console ao ligar o PC?', ok: 'Escolher', wait: 'Salvando…', more: 'Leva alguns segundos.',
+    text: 'O PC vai entrar direto no launcher toda vez, até você escolher “Área de trabalho normal” aqui.', note: '' },
 };
 type Ask = keyof typeof asks;
-/** Lido antes de ativar: depois, com a tela vazia, já não dá para ler aqui. */
-const RESCUE = 'Se a tela ficar vazia: Ctrl + Shift + Esc, escolha GameModeLauncher e Finalizar tarefa. A área de trabalho volta. Tenha um teclado por perto.';
 const CLEAN = String.raw`reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f`;
 
 function Confirm({ kind, run, close }: { kind: Ask; run: () => Promise<void>; close: () => void }) {
@@ -99,14 +98,23 @@ export function ConsoleModePage({ back }: { back: () => void }) {
     window.addEventListener('focus', again);
     return () => { alive.current = false; window.removeEventListener('focus', again); };
   }, [load]);
-  const main = !state ? 'console-back' : state.desktopless ? 'console-desktop' : state.armed ? 'console-cancel' : state.supported ? 'console-restart' : 'console-back';
-  // Em pausa, o interruptor aparece desligado: um toque retoma. Sem suporte (modo seguro), só resta desligar.
-  const always = !!state?.always && !(state.paused && state.supported);
+  // Marcado só o que vale de verdade: escolhido e preparado no Windows. Em pausa ou sem preparo, a próxima entrada é a normal.
+  const always = !!state?.always && !state.paused && state.armed;
+  const start = always ? 'console-start-console' : 'console-start-desktop';
+  const choice = !!state && (state.supported || state.always);
+  const main = !state ? 'console-back' : state.desktopless ? 'console-desktop' : state.armed && !always ? 'console-cancel' : choice ? start : 'console-back';
   const ready = !!state;
   useLayoutEffect(() => {
     const key = (document.activeElement as HTMLElement | null)?.dataset.navKey;
     if (ready && (!key || key === 'console-back')) focusByKey(main, false);
   }, [ready]);
+  // Logo depois de entrar no Modo Console, o launcher ainda está preparando a próxima vez.
+  const settling = !!state?.always && !state.paused && !state.armed;
+  useEffect(() => {
+    if (!settling) return;
+    const timer = setInterval(() => { if (!busy.current && !document.hidden) void load(); }, 7000);
+    return () => clearInterval(timer);
+  }, [settling]);
   // O botão usado pode ter sumido: o foco vai para o lugar certo depois do desenho.
   useLayoutEffect(() => {
     if (ask || !next.current) return;
@@ -123,7 +131,7 @@ export function ConsoleModePage({ back }: { back: () => void }) {
     try {
       await change(kind === 'always' ? { kind, on: true } : { kind });
       if (kind === 'restart' || kind === 'signout') setLeaving(kind);
-      next.current = kind === 'always' ? 'console-always' : kind === 'desktop' ? 'console-restart' : 'console-cancel';
+      next.current = kind === 'always' ? 'console-start-console' : kind === 'desktop' ? 'console-restart' : 'console-cancel';
       setAsk(undefined);
     } finally { busy.current = false; }
   }
@@ -164,10 +172,31 @@ export function ConsoleModePage({ back }: { back: () => void }) {
         {state.armed && <section className="console-banner" aria-label="Modo Console preparado">
           <div role="status"><strong>{leaving === 'restart' ? 'O Windows está reiniciando…' : leaving === 'signout' ? 'O Windows está saindo da conta…' : 'A próxima entrada será no Modo Console'}</strong>
             <p>{leaving ? 'Se um programa segurar, o Modo Console continua preparado. Para desistir, cancele aqui. ' : !always && 'Vale para uma entrada só. Depois, o Windows volta ao normal.'}
-              {state.always && 'Cancelar também desliga o “Sempre iniciar assim”.'}</p></div>
+              {state.always && 'Cancelar também volta à área de trabalho normal ao ligar o PC.'}</p></div>
           <button {...nav('console-cancel')} onClick={() => void direct('cancel', { kind: 'cancel' })}>{saving === 'cancel' ? 'Cancelando…' : 'Cancelar o Modo Console'}</button>
           {trouble('cancel')}
         </section>}
+
+        {choice && <section className="set-group console-start" role="radiogroup" aria-labelledby="console-start-title">
+          <h3 id="console-start-title">Quando eu ligar o PC, abrir:</h3>
+          <div>
+            <button {...nav('console-start-desktop')} className="setup-line" role="radio" aria-checked={!always} onClick={() => { if (state.always) void direct('start', { kind: 'always', on: false }); }}>
+              <b aria-hidden="true" /><div className="row-text">Área de trabalho normal<small>O Windows de sempre.</small></div></button>
+            {(state.supported || always) && <button {...nav('console-start-console')} className="setup-line" role="radio" aria-checked={always} onClick={() => { if (!always) open('always'); }}>
+              <b aria-hidden="true" /><div className="row-text">Modo Console<small>{state.paused ? 'Em pausa: a última entrada não terminou bem. Escolha de novo para retomar.' : 'Direto no launcher, toda vez.'}</small></div></button>}
+          </div>
+          {saving === 'start' ? <p className="setting-note" role="status">Salvando…</p> : state.always && !always && !state.paused
+            ? <p className="setting-note" role="status">O Modo Console está escolhido, mas ainda não está preparado: a próxima entrada seria a normal.</p>
+            : !state.always && <p className="setting-note">Na primeira vez, teste antes com “Reiniciar no Modo Console”, que vale uma vez só.</p>}
+          {trouble('start')}
+        </section>}
+
+        <section className="set-group" aria-label="Ícone na área de trabalho">
+          <button {...nav('console-icon')} className="setup-line" role="switch" aria-checked={state.icon.on} aria-disabled={!state.icon.on && !!state.icon.reason}
+            onClick={() => { if (!state.icon.on && state.icon.reason) sfx.error(); else void direct('icon', { kind: 'icon', on: !state.icon.on }); }}>
+            <div className="row-text">Ícone na área de trabalho<small>{saving === 'icon' ? 'Salvando…' : state.icon.reason ?? (state.icon.on ? 'Dois cliques em “Modo Console” perguntam e reiniciam o PC direto no launcher.' : 'Cria o ícone “Modo Console”. Dois cliques nele perguntam e reiniciam o PC direto no launcher.')}</small></div> <i /></button>
+          {trouble('icon')}
+        </section>
 
         <section className="set-group console-about">
           <p>O Windows abre só o launcher, sem a barra de tarefas e sem os programas que iniciam junto com o PC. Nada é apagado nem desinstalado, e você volta à área de trabalho quando quiser.</p>
@@ -198,15 +227,9 @@ export function ConsoleModePage({ back }: { back: () => void }) {
             <p className="setting-note">Abriu só uma pasta? Use <strong>Executar nova tarefa</strong> de novo com esta linha:</p>
             <code className="console-line">{CLEAN}</code>
             <p className="setting-note">Uma janela pisca e fecha: é normal. Depois, reinicie o PC por <strong>Ctrl + Alt + Del</strong>, no botão de energia. Vale tirar uma foto desta parte.</p>
-            <p className="setting-note"><strong>Sem teclado:</strong> segure o botão de ligar até o PC desligar. Se você usou o modo uma vez só, a próxima entrada é a normal. Com o “Sempre iniciar assim” ligado, pode ser preciso desligar assim duas vezes.</p>
+            <p className="setting-note"><strong>Sem teclado:</strong> segure o botão de ligar até o PC desligar. Se você usou o modo uma vez só, a próxima entrada é a normal. Se o PC sempre abre no Modo Console, pode ser preciso desligar assim duas vezes.</p>
           </section>
         </>}
-
-        {(state.supported || state.always) && <section className="set-group" aria-label="Sempre">
-            <button {...nav('console-always')} className="setup-line" role="switch" aria-checked={always} onClick={() => { if (always) void direct('always', { kind: 'always', on: false }); else open('always'); }}>
-              <div className="row-text">Sempre iniciar assim<small>{saving === 'always' ? 'Salvando…' : state.paused && !always ? 'Em pausa: a última entrada não terminou bem. Ligue de novo para retomar.' : always ? 'O PC entra direto no launcher toda vez, até você desligar aqui.' : 'Antes de ligar, teste uma vez com “Reiniciar no Modo Console”.'}</small></div> <i /></button>
-            {trouble('always')}
-          </section>}
 
         {state.supported && <>
           <section className="set-group" aria-label="Programas que continuam abertos">

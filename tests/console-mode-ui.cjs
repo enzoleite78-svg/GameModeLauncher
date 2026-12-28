@@ -28,9 +28,10 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   // ---- A página: foco no que importa e nada marcado sozinho ----
   await page();
   assert.equal(await key(), 'console-desktop');
+  assert.match(await text('.console-start'), /Quando eu ligar o PC, abrir:[\s\S]*Área de trabalho normal[\s\S]*Modo Console/); assert.equal(await on('console-start-desktop'), 'true');
   assert.equal(await js("document.querySelectorAll('.console-tag').length"), 1);
   assert.match(await text(`[data-nav-key="console-app-${app}"]`), /GameModeSync\s*Sugerido/);
-  assert.deepEqual([await on('console-app-' + app), await on('console-app-' + second), await on('console-always')], ['false', 'false', 'false']);
+  assert.deepEqual([await on('console-app-' + app), await on('console-app-' + second), await on('console-start-console')], ['false', 'false', 'false']);
   assert.match(await text('[data-nav-key=console-samples]'), /Falta a da área de trabalho/);
   await capture('modo-console-sem-area');
 
@@ -62,35 +63,54 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   // ---- Sempre e programas ----
   // Ligar pergunta antes e mostra a saída de emergência; B desiste sem pedir nada.
   const before = gate.calls.length;
-  await click('console-always'); assert.equal(await key(), 'console-no'); assert.match(await text('dialog[open]'), rescue); await capture('modo-console-sempre');
-  await pad(1); await wait(150); assert.equal(await key(), 'console-always'); assert.equal(gate.calls.length, before);
+  await click('console-start-desktop'); assert.equal(gate.calls.length, before, 'já é o normal');
+  await click('console-start-console'); assert.equal(await key(), 'console-no'); assert.match(await text('dialog[open]'), rescue); await capture('modo-console-sempre');
+  await pad(1); await wait(150); assert.equal(await key(), 'console-start-console'); assert.equal(gate.calls.length, before);
   gate.fail = 'O Windows não guardou o ajuste.';
-  await click('console-always'); await click('console-yes');
-  assert.equal(await on('console-always'), 'false'); assert.match(await text('dialog[open] [role=alert]'), /não guardou/); assert.equal(await key(), 'console-no');
+  await click('console-start-console'); await click('console-yes');
+  assert.equal(await on('console-start-console'), 'false'); assert.match(await text('dialog[open] [role=alert]'), /não guardou/); assert.equal(await key(), 'console-no');
   gate.fail = '';
   await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
-  assert.equal(await on('console-always'), 'true'); assert.equal(await key(), 'console-always'); assert.equal(await js("!!document.querySelector('.console-mode [role=alert]')"), false);
-  assert.match(await text('.console-mode'), /Cancelar também desliga/);
+  assert.deepEqual([await on('console-start-console'), await on('console-start-desktop')], ['true', 'false']); assert.equal(await key(), 'console-start-console'); assert.equal(await js("!!document.querySelector('.console-mode [role=alert]')"), false);
+  assert.match(await text('.console-mode'), /Cancelar também volta à área de trabalho normal/); await capture('modo-console-inicio');
+  // “Área de trabalho normal” desliga na hora, sem perguntar.
+  await click('console-start-desktop'); assert.deepEqual(gate.calls.at(-1), { kind: 'always', on: false }); s = await ask(); assert.deepEqual([s.always, s.armed], [false, false]); assert.equal(await on('console-start-desktop'), 'true');
+  await click('console-start-console'); await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
   await click('console-app-' + app); assert.equal(await on('console-app-' + app), 'true'); assert.equal((await ask()).apps[0].chosen, true);
   await click('console-app-' + app); assert.equal(await on('console-app-' + app), 'false');
-  await click('console-cancel'); s = await ask(); assert.deepEqual([s.always, s.armed], [false, false]); assert.equal(await on('console-always'), 'false');
+  await click('console-cancel'); s = await ask(); assert.deepEqual([s.always, s.armed], [false, false]); assert.equal(await on('console-start-console'), 'false');
+
+  // ---- Ícone na área de trabalho: um atalho de verdade, numa pasta do perfil de teste ----
+  const icon = path.join(process.env.UI_PROFILE, 'area-de-trabalho', 'Modo Console.lnk'), { shell } = require('electron');
+  assert.equal(await on('console-icon'), 'false'); assert.equal(fs.existsSync(icon), false);
+  await click('console-icon'); assert.equal(await on('console-icon'), 'true'); assert.equal(await key(), 'console-icon');
+  const link = shell.readShortcutLink(icon); assert.equal(link.target.toLowerCase(), process.execPath.toLowerCase()); assert.equal(link.args, '--modo-console'); assert.match(link.icon, /console\.ico$/); assert.ok(fs.existsSync(link.icon));
+  await capture('modo-console-icone');
+  await click('console-icon'); assert.equal(await on('console-icon'), 'false'); assert.equal(fs.existsSync(icon), false);
+  await click('console-icon'); fs.rmSync(icon); await page(); assert.equal(await on('console-icon'), 'false', 'apagado à mão'); assert.equal(fs.existsSync(icon), false);
+  shell.writeShortcutLink(icon, 'create', { target: process.execPath, args: '--outro' }); await page();
+  assert.equal(await on('console-icon'), 'false'); assert.match(await text('[data-nav-key=console-icon]'), /não é deste launcher/); await click('console-icon'); assert.equal(shell.readShortcutLink(icon).args, '--outro'); assert.equal(gate.calls.at(-1).kind, 'icon');
+  const icons = gate.calls.filter(c => c.kind === 'icon').length; await click('console-icon'); assert.equal(asked('icon'), icons); fs.rmSync(icon); await page();
 
   // ---- Todo item alcançado só pelo direcional, sem perder o foco ----
   await js("document.querySelector('[data-nav-key=console-back]').focus()");
   const seen = new Set();
-  for (let i = 0; i < 16; i++) { seen.add(await key()); await pad(13); await wait(30); }
-  for (const id of ['console-desktop', 'console-restart', 'console-signout', 'console-always', 'console-app-' + second, 'console-samples', 'console-help', 'console-help-more']) assert.ok(seen.has(id), id + ' em ' + [...seen]);
+  for (let i = 0; i < 18; i++) { seen.add(await key()); await pad(13); await wait(30); }
+  for (const id of ['console-desktop', 'console-restart', 'console-signout', 'console-icon', 'console-app-' + second, 'console-samples', 'console-help', 'console-help-more']) assert.ok(seen.has(id), id + ' em ' + [...seen]);
 
-  // A ajuda vem logo depois dos botões, antes do “Sempre”, e cada parte cabe na tela.
+  assert.ok(seen.has('console-start-desktop') || seen.has('console-start-console'));
+  // A escolha vem antes de tudo; a ajuda, logo depois dos botões; e cada parte cabe na tela.
   const order = await js("[...document.querySelectorAll('.console-mode [data-nav]')].map(e => e.dataset.navKey)");
-  assert.equal(order.indexOf('console-help'), order.indexOf('console-signout') + 1); assert.ok(order.indexOf('console-help-more') < order.indexOf('console-always'));
+  assert.equal(order.indexOf('console-help'), order.indexOf('console-signout') + 1); assert.ok(order.indexOf('console-start-desktop') < order.indexOf('console-restart')); assert.ok(order.indexOf('console-start-console') < order.indexOf('console-icon') && order.indexOf('console-icon') < order.indexOf('console-restart'));
   assert.match(await text('[data-nav-key=console-help]'), /Não feche a janela preta[\s\S]*traz a área de trabalho/); assert.match(await text('[data-nav-key=console-help]'), /em segundos[\s\S]*até 2 minutos/);
   assert.ok((await text('[data-nav-key=console-help-more]')).includes('reg delete "HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Winlogon" /v Shell /f')); assert.match(await text('[data-nav-key=console-help-more]'), /uma janela pisca e fecha: é normal[\s\S]*Ctrl \+ Alt \+ Del[\s\S]*foto[\s\S]*Sem teclado[\s\S]*duas vezes/i);
   for (const scale of [100, 130]) {
     await js(`document.documentElement.style.setProperty('--text-scale', '${scale / 100}')`);
     for (const id of ['console-help', 'console-help-more']) { await js(`document.querySelector('[data-nav-key=${id}]').focus()`); await wait(400); assert.ok(await js(`(() => { const r = document.querySelector('[data-nav-key=${id}]').getBoundingClientRect(); return r.height < innerHeight * .8; })()`), id + ' em ' + scale); await capture(`modo-console-${id}-${scale}`); }
   }
-  await click('console-always'); await capture('modo-console-sempre-130'); await pad(1); await wait(150); await js("document.documentElement.style.setProperty('--text-scale', '1')");
+  await js("document.querySelector('[data-nav-key=console-back]').focus()"); await js("document.querySelector('.console-mode .settings-pane').scrollTop = 0"); await wait(200); await capture('modo-console-inicio-130');
+  await js("document.querySelector('[data-nav-key=console-icon]').focus()"); await wait(400); await capture('modo-console-icone-130');
+  await click('console-start-console'); await capture('modo-console-sempre-130'); await pad(1); await wait(150); await js("document.documentElement.style.setProperty('--text-scale', '1')");
 
   // ---- Acesso rápido: primeiro item, mesmo com o módulo oculto; o erro não se perde ----
   await js("window.__debug.settings({ quickLayout: { order: ['summary','system','actions','pads','battery','network','storage','console','display','power','audio','wireless','cloud'], hidden: ['console'] } })");
@@ -125,22 +145,24 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
 
   // ---- “Sempre” em pausa: aparece desligado, explica, e um toque liga de novo ----
   gate.over = { always: true, paused: true, armed: false, notes: ['Aviso da pausa.'] };
-  await page(); assert.equal(await on('console-always'), 'false'); assert.match(await text('[data-nav-key=console-always]'), /Em pausa[\s\S]*Ligue de novo para retomar/); assert.match(await text('.console-mode'), /Aviso da pausa/);
+  await page(); assert.equal(await on('console-start-console'), 'false'); assert.match(await text('[data-nav-key=console-start-console]'), /Em pausa[\s\S]*Escolha de novo para retomar/); assert.match(await text('.console-mode'), /Aviso da pausa/);
   await capture('modo-console-em-pausa');
-  gate.over = null; await click('console-always'); await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
-  assert.deepEqual(gate.calls.at(-1), { kind: 'always', on: true }); assert.equal(await on('console-always'), 'true');
+  // Escolhido, mas sem preparo no Windows: não aparece como se valesse.
+  gate.over = { always: true, paused: false, armed: false, notes: [] }; await page(); assert.equal(await on('console-start-desktop'), 'true'); assert.match(await text('.console-start'), /ainda não está preparado/);
+  gate.over = null; await click('console-start-console'); await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
+  assert.deepEqual(gate.calls.at(-1), { kind: 'always', on: true }); assert.equal(await on('console-start-console'), 'true');
   await click('console-cancel'); await wait(150);
 
   // ---- Sem suporte: o motivo e nenhum botão morto ----
-  gate.over = { supported: false, reason: 'Outro programa já toma o lugar da área de trabalho neste PC. Nada foi mudado.', apps: [], notes: ['Aviso de teste.'] };
+  gate.over = { supported: false, reason: 'Outro programa já toma o lugar da área de trabalho neste PC. Nada foi mudado.', apps: [], notes: ['Aviso de teste.'], icon: { on: false, reason: 'Só funciona no launcher instalado.' } };
   await page();
   assert.match(await text('.console-mode'), /Outro programa já toma/); assert.match(await text('.console-mode'), /Aviso de teste/);
-  assert.deepEqual(await js("[...document.querySelectorAll('.console-mode [data-nav]')].map(e => e.dataset.navKey)"), ['console-back']); assert.equal(await key(), 'console-back');
+  assert.deepEqual(await js("[...document.querySelectorAll('.console-mode [data-nav]')].map(e => e.dataset.navKey)"), ['console-back', 'console-icon']); assert.equal(await key(), 'console-back'); assert.match(await text('[data-nav-key=console-icon]'), /Só funciona no launcher instalado/);
   await capture('modo-console-sem-suporte');
   // Modo seguro: não arma, mas deixa desligar o “Sempre”.
-  gate.over = { supported: false, reason: 'Indisponível no modo seguro.', always: true, apps: [] };
-  await page(); assert.equal(await on('console-always'), 'true'); assert.equal(await has('console-restart'), false);
-  await click('console-always'); assert.deepEqual(gate.calls.at(-1), { kind: 'always', on: false });
+  gate.over = { supported: false, reason: 'Indisponível no modo seguro.', always: true, armed: true, apps: [] };
+  await page(); assert.equal(await on('console-start-console'), 'true'); assert.equal(await has('console-restart'), false);
+  await click('console-start-desktop'); assert.deepEqual(gate.calls.at(-1), { kind: 'always', on: false });
   gate.over = null;
 
   // ---- Falha pedida no menu sobre o jogo: o launcher mostra o aviso ----

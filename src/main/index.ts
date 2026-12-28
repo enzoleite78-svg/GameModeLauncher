@@ -2,7 +2,7 @@
 import { safeMode } from './safeBoot';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { freemem, homedir, hostname, tmpdir, totalmem } from 'node:os';
+import { homedir, hostname, tmpdir } from 'node:os';
 import { setTimeout as later } from 'node:timers';
 import { captureShelf } from './captureShelf';
 import { validCaptureStep, captureLibrary, captureGridSource, capturePcCount, captureRetroLibrary, capturePerformanceImage } from './captureLibrary';
@@ -20,11 +20,12 @@ import { ExtraButtons, fakePads, hidChannel } from './extraButtons';
 import { GameOptions } from './gameOptions';
 import { PlayMode, modeToken } from './playMode';
 import { closeProgram, isOpen, openProgram, openPrograms, sameProgram } from './programs';
-import { ConsoleMode, startupEcho } from './consoleMode';
+import { startupEcho, type ConsoleMode } from './consoleMode';
+import { ConsoleAsk } from './consoleAsk';
+import { createConsoleMode } from './consoleSetup';
+import { wantsAsk, withoutAsk } from './consoleShortcut';
 import { watchInterface } from './interfaceWatch';
-import { SESSION_ARG, WINLOGON, windowsTools } from './consoleGuard';
-import { startupApps, type StartupApp, type StartupEntry } from './startupApps';
-import { deleteValue, HKCU, HKLM, listValues, readText, writeText } from './native/registry';
+import { SESSION_ARG } from './consoleGuard';
 import { lightOnly, photograph, restoreScreens, screens as listScreens, setScreenHdr, type Rect, type Screen, type ScreenShot } from './native/screens';
 import { displayList, prepareDisplay } from './native/display';
 import { listPowerPlans, changePowerPlan } from './powerPlans';
@@ -38,12 +39,12 @@ import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoo
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames, storeOf } from '../shared/stores';
-import { fileInfo, fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, leaveWindows, pcBattery, placeBehind, processCount, processCreated, processFiles, processTarget, restoreWindow, sessionStart, shutdown, steamTargets, taskbarOpen, topWindows, volume } from './native/windows';
+import { fileInfo, fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, sessionStart, shutdown, steamTargets, taskbarOpen, topWindows, volume } from './native/windows';
 import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
 import { GameFreeze, freezable } from './gameFreeze';
 import { resumePid, suspendPid } from './native/freeze';
-import { spawn as spawnProcess, spawnSync } from 'node:child_process';
+import { spawn as spawnProcess } from 'node:child_process';
 import { Overlay, type RunningGame } from './overlay';
 import { MouseMode } from './mouseMode';
 import { NativeInput, shortcut } from './native/input';
@@ -124,6 +125,8 @@ import { DiagnosticLog } from './diagnosticLog';
 import { diagnosticText, gpuLabel, RestoreRequest, saveResetBackup, windowsVersion } from './maintenance';
 import type { DiagnosticSummary } from '../shared/maintenance';
 import { noLinks } from './realPath';
+import { readJson } from './jsonFile';
+import { defaultSettings, options } from '../shared/settings';
 import { consumeHubSetup } from './hubSetup';
 import { DiscordPresence, type Presence } from './discord';
 
@@ -175,10 +178,10 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
     const pause = channel === 'pause:command' ||
       (['quick:command','controllers:get','system:command','wireless:command','mods:status','mods:open',
         'audio:list','audio:choose','cloud:overview','cloud:folders','cloud:sync','cloud:syncAll','cloud:ask','mode:state','mode:toggle','extras:state','extras:set','extras:prepare'].includes(channel) && event.sender === overlay?.window?.webContents);
-    const hud = channel === 'quick:hudState';
-    const owner = hud ? hudWindow : pause ? overlay?.window : win;
+    const hud = channel === 'quick:hudState', asking = channel === 'console:ask';
+    const owner = asking ? consoleAsk.window : hud ? hudWindow : pause ? overlay?.window : win;
     if (!owner || !frame || event.sender !== owner.webContents ||
-        frame !== owner.webContents.mainFrame || frame.url !== (hud ? rendererURL+'#hud' : pause ? overlay?.url : rendererURL)) {
+        frame !== owner.webContents.mainFrame || frame.url !== (asking ? rendererURL+'#console' : hud ? rendererURL+'#hud' : pause ? overlay?.url : rendererURL)) {
       void logs.write(`IPC recusado (${channel})`);
       throw new Error('Origem IPC inválida.');
     }
@@ -191,7 +194,7 @@ function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1])
 
 function relaunch() {
   // Aberto pelo guardião do Modo Console, é ele quem abre de novo: dois launchers ou tela vazia nunca.
-  if (!consoleMode?.again()) app.relaunch();
+  if (!consoleMode?.again()) app.relaunch({ args: withoutAsk(process.argv.slice(1)) });
   setImmediate(() => app.quit());
 }
 
@@ -203,7 +206,24 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 let consoleMode: ConsoleMode | undefined;
+const prepareConsole = () => consoleMode ??= createConsoleMode({
+  dir: path.join(profiles.base, 'preparo'), pretend: !!captureDir || !!process.env.SAVE_HOME_SANDBOX, session: args.includes(SESSION_ARG),
+  flush: async () => { await catalog?.flush(); },
+});
+/** Definidos em start(). Antes disso, só a Steam diz se há um jogo aberto. */
+let openGame: (() => string | null) | undefined;
+let restartBlock: (() => string | null) | undefined;
+const consoleAsk = new ConsoleAsk({
+  mode: prepareConsole, url: rendererURL + '#console', parent: () => win,
+  game: async () => openGame ? openGame() : !process.env.SAVE_HOME_SANDBOX && await getRunningAppId() ? 'Um jogo da Steam' : null,
+  blocked: () => restartBlock?.() ?? null,
+  look: () => {
+    const s = catalog?.settings ?? readJson<{ settings?: Partial<typeof defaultSettings> }>(path.join(app.getPath('userData'), 'catalog.json'))?.settings;
+    return { textScale: options.textScale.find(x => x === s?.textScale) ?? 100, theme: s?.pcTheme === 'light' ? 'light' : 'dark' };
+  },
+});
 let win: BrowserWindow | null = null;
+let booting = false, askLater = false;
 let discovery: Promise<string | null> | undefined;
 let avatarPath: string | null = null;
 let catalog: CatalogStore;
@@ -1884,82 +1904,22 @@ async function start() {
     pretend ? fakePads(path.join(app.getPath('userData'), 'controle-de-teste.bin')) : { list: () => safeMode ? [] : listHid(), open: (info, model) => hidChannel(openHid(info.path), model.pages) },
     () => catalog.settings.extraButtons);
   // ---------- Modo Console ----------
-  // CONSOLE_FIXTURE=1, só com telas de mentira: como se esta entrada tivesse sido pelo Modo Console.
-  const fakeConsole = { user: null as string | null, bar: process.env.CONSOLE_FIXTURE !== '1' };
-  const windowsDir = process.env.SystemRoot ?? 'C:\\Windows', policies = 'Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System';
-  const detached = (file: string, list: string[], cwd: string, env?: NodeJS.ProcessEnv) => new Promise<boolean>(done => {
-    try {
-      const p = spawnProcess(file, list, { cwd, env, shell: false, detached: true, stdio: 'ignore' });
-      p.once('spawn', () => { p.unref(); done(true); });
-      p.once('error', () => done(false));
-    } catch { done(false); }
-  });
-  const consoleTools = windowsTools(windowsDir);
-  // O modo seguro não carrega partes nativas: ali o `reg` do Windows basta para ver se o valor é nosso e tirá-lo.
-  const reg = (...list: string[]) => spawnSync(consoleTools.reg, list, { shell: false, windowsHide: true, encoding: 'latin1', timeout: 5000 });
-  const safeShellIO = {
-    shell: () => ({ user: /\sREG_(?:EXPAND_)?SZ\s+(.*\S)/.exec(reg('query', 'HKCU\\' + WINLOGON, '/v', 'Shell').stdout ?? '')?.[1] ?? null, machine: null, ruled: false }),
-    setShell: (value: string | null) => reg(...value === null ? ['delete', 'HKCU\\' + WINLOGON, '/v', 'Shell', '/f'] : ['add', 'HKCU\\' + WINLOGON, '/v', 'Shell', '/t', 'REG_SZ', '/d', value, '/f']).status === 0,
-  };
-  consoleMode = new ConsoleMode({
-    dir: path.join(profiles.base, 'preparo'), launcher: process.execPath, tools: consoleTools, safe: safeMode, packaged: pretend || app.isPackaged && process.platform === 'win32',
-    session: pretend ? !fakeConsole.bar : args.includes(SESSION_ARG), quit: () => app.quit(),
-    io: pretend ? {
-      shell: () => ({ user: fakeConsole.user, machine: 'explorer.exe', ruled: false }), setShell: value => { fakeConsole.user = value; return true; },
-      taskbar: () => fakeConsole.bar, explorer: async () => fakeConsole.bar = !existsSync(path.join(app.getPath('userData'), 'sem-area')), rehearse: async () => true, power: async () => true, guarded: () => false,
-      apps: async () => ['GameModeSync', 'Conversa', 'Programa do controle'].map((name, i) => ({ id: String(i).repeat(16), name, file: 'C:\\Apps\\' + name + '.exe', args: [] })),
-      isOpen: () => false, open: async () => true, sample: () => ({ memoryMb: fakeConsole.bar ? 5200 : 4100, totalMb: 32768, processes: fakeConsole.bar ? 210 : 140 }), entered: () => 0, wait: async () => {},
-    } : {
-      ...safeMode ? safeShellIO : {
-      shell: () => ({ user: readText(HKCU, WINLOGON, 'Shell'), machine: readText(HKLM, WINLOGON, 'Shell'), ruled: [HKCU, HKLM].some(root => !!readText(root, policies, 'Shell')) }),
-      setShell: value => value === null ? deleteValue(HKCU, WINLOGON, 'Shell') : writeText(HKCU, WINLOGON, 'Shell', value),
-      },
-      taskbar: taskbarOpen,
-      // Sem as variáveis internas do Electron: tudo o que a pessoa abrir depois as herdaria.
-      explorer: () => detached(consoleTools.explorer, [], windowsDir, Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(?:ELECTRON|CHROME)_/i.test(k)))),
-      rehearse: guard => new Promise(done => {
-        const p = spawnProcess(consoleTools.cmd, [`/d /c call "${guard}" --teste`], { shell: false, windowsHide: true, windowsVerbatimArguments: true, stdio: 'ignore', timeout: 10000 });
-        p.once('error', () => done(false)); p.once('exit', code => done(code === 77));
-      }),
-      power: async kind => { await catalog.flush(); return leaveWindows(kind); },
-      guarded: () => processTarget(process.ppid)?.file.toLowerCase() === consoleTools.cmd.toLowerCase(),
-      apps: listStartup, isOpen: file => isOpen(file), open: item => detached(item.file, item.args, path.dirname(item.file)),
-      sample: () => ({ memoryMb: Math.round((totalmem() - freemem()) / 1048576), totalMb: Math.round(totalmem() / 1048576), processes: processCount() }),
-      entered: sessionStart, wait: ms => new Promise(r => setTimeout(r, ms)),
-    },
-  });
-  /** Só leitura, e só os que estão ligados no Windows. */
-  async function listStartup(): Promise<StartupApp[]> {
-    const base = 'Software\\Microsoft\\Windows\\CurrentVersion\\', approved = base + 'Explorer\\StartupApproved\\', entries: StartupEntry[] = [];
-    // O Gerenciador de Tarefas marca os desligados com o primeiro byte ímpar.
-    const off = (root: typeof HKCU, name: string) => new Set(listValues(root, approved + name).filter(v => v.data[0] & 1).map(v => v.name.toLowerCase()));
-    for (const [place, root, key, flags] of [['usuario', HKCU, base + 'Run', 'Run'], ['pc', HKLM, base + 'Run', 'Run'], ['pc32', HKLM, 'Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Run', 'Run32']] as const) {
-      const skip = off(root, flags);
-      for (const v of listValues(root, key)) if (v.text && v.name && !skip.has(v.name.toLowerCase())) entries.push({ place, name: v.name, command: v.text });
-    }
-    const menu = ['Microsoft', 'Windows', 'Start Menu', 'Programs', 'Startup'];
-    for (const [place, root, folder] of [['pasta', HKCU, path.join(app.getPath('appData'), ...menu)], ['pasta-pc', HKLM, path.join(process.env.ProgramData ?? 'C:\\ProgramData', ...menu)]] as const) {
-      const skip = off(root, 'StartupFolder');
-      for (const file of await fs.readdir(folder).catch(() => [])) {
-        if (!/\.lnk$/i.test(file) || skip.has(file.toLowerCase())) continue;
-        try { const link = shell.readShortcutLink(path.join(folder, file)); entries.push({ place, name: file.slice(0, -4), command: `"${link.target}" ${link.args ?? ''}` }); } catch { /* Atalho que não dá para ler fica de fora. */ }
-      }
-    }
-    return startupApps(entries, [process.execPath]);
-  }
+  prepareConsole();
+  openGame = () => currentGame()?.title ?? (inGame() ? 'Um jogo' : null);
+  restartBlock = () => movingSaves() ? 'Aguarde a cópia dos saves terminar.' : releases.applying ? 'Aguarde a atualização do launcher.' : null;
   handle('console:mode', async (_, change) => {
     if (change === undefined) return consoleMode!.state();
     const kind = change?.kind;
     if (kind === 'restart' || kind === 'signout') {
       if (inGame()) throw new Error('Feche o jogo antes.');
-      if (movingSaves()) throw new Error('Aguarde a cópia dos saves terminar.');
-      if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
+      const wait = restartBlock?.();
+      if (wait) throw new Error(wait);
     }
     const next = await consoleMode!.change(change);
     if (kind === 'desktop' && !pretend) win?.minimize();
     return next;
   });
-  if (pretend && !fakeConsole.bar) consoleMode.measure();
+  if (pretend && consoleMode!.desktopless) consoleMode!.measure();
   const optionId = (id: unknown) => { if (typeof id !== 'string' || !id || id.length > 200) throw new Error('Jogo inválido.'); return id; };
   handle('extras:state', () => extraButtons.state());
   handle('extras:set', async (_, pad, button, target) => { modeReady(); await extraButtons.set(pad, button, target); return extraButtons.state(); });
@@ -2723,7 +2683,10 @@ async function start() {
   });
 
   createWindow();
+  booting = false;
   const main = win!;
+  // O ícone foi usado enquanto o launcher ainda abria.
+  main.once('ready-to-show', () => { if (askLater) { askLater = false; askConsole(); } });
   if (!captureDir && !process.env.SAVE_HOME_SANDBOX) {
     const shown = async () => !main.isDestroyed() && !!await main.webContents.executeJavaScript("!!document.querySelector('.app')").catch(() => false);
     main.webContents.once('did-finish-load', () => void (async () => {
@@ -3302,18 +3265,43 @@ async function start() {
 
 // A área de trabalho acabou de voltar e o Windows abriu o launcher junto com os programas de início.
 const echo = (list: readonly string[]) => startupEcho(path.join(profiles.base, 'preparo'), list, SESSION_ARG, sessionStart());
-if (!captureDir && echo(args)) app.quit();
-else if (app.requestSingleInstanceLock()) {
-  app.on('second-instance', (_, argv) => {
-    if (echo(argv)) return;
-    if (win?.isMinimized()) win.restore();
-    win?.show();
-    win?.focus();
-  });
+const front = () => {
+  if (win?.isMinimized()) win.restore();
+  win?.show();
+  win?.focus();
+};
+/** Ícone "Modo Console" com o launcher aberto. Já dentro do Modo Console, só mostra o launcher. */
+function askConsole() {
+  if (booting || !win || !win.isVisible() && !win.isMinimized()) { askLater = true; return; }
+  front();
+  if (!prepareConsole().desktopless) consoleAsk.open();
+}
+const boot = () => {
+  booting = true;
   void start().catch(async () => {
     await logs.write('Falha ao iniciar o launcher.');
     app.exit(1);
   });
+};
+if (!captureDir && echo(args)) app.quit();
+else if (app.requestSingleInstanceLock()) {
+  // Pelo ícone, com o launcher fechado: só a pergunta, sem carregar a biblioteca. Sem área de trabalho, abre o launcher.
+  let alone = !captureDir && !smoke && wantsAsk(args);
+  app.on('second-instance', (_, argv) => {
+    if (echo(argv)) return;
+    if (alone && wantsAsk(argv)) consoleAsk.open();
+    // Abriram o launcher com a pergunta na tela: ela dá lugar a ele.
+    else if (alone) { alone = false; boot(); consoleAsk.close(); }
+    else if (wantsAsk(argv)) askConsole();
+    else front();
+  });
+  handle('console:ask', (_, command) => consoleAsk.command(command));
+  if (alone) void app.whenReady().then(() => {
+    if (!alone) return;
+    if (prepareConsole().desktopless || !process.env.SAVE_HOME_SANDBOX && !safeMode && !taskbarOpen()) { alone = false; boot(); }
+    else consoleAsk.open();
+  });
+  else boot();
 } else {
   app.quit();
 }
@@ -3341,7 +3329,8 @@ app.on('will-quit', () => {
   scanner?.dispose();
 });
 
-app.on('window-all-closed', () => app.quit());
+// Durante a abertura, a pergunta do ícone pode fechar antes de a janela do launcher existir.
+app.on('window-all-closed', () => { if (!booting) app.quit(); });
 
 /**
  * Modo captura: consoles de exemplo no perfil temporário, com os quatro estados da tela de consoles

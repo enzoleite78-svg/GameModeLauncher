@@ -30,23 +30,31 @@ Se a tela ficar vazia no Modo Console:
 2. **Não feche a janela preta "Modo Console"**: é ela que traz a área de trabalho de volta.
 3. Não voltou? Na mesma janela, **Executar nova tarefa** → `explorer`.
 4. Abriu só uma pasta? **Executar nova tarefa** de novo, com a linha abaixo inteira. Uma janela pisca e fecha: é normal. Depois reinicie o PC por Ctrl+Alt+Del, no botão de energia.
-5. **Sem teclado:** segure o botão de ligar até o PC desligar. Se o modo foi usado uma vez só, a próxima entrada é a normal. Com o "sempre" ligado, pode ser preciso desligar assim duas vezes.
+5. **Sem teclado:** segure o botão de ligar até o PC desligar. Se o modo foi usado uma vez só, a próxima entrada é a normal. Se a escolha ao ligar o PC é "Modo Console", pode ser preciso desligar assim duas vezes.
 
 ```
 reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell /f
 ```
 
-**Parte 1: Modo Console**, com o "Sempre iniciar assim" **desligado** até o passo 7
+**Parte 1: Modo Console**, com "Quando eu ligar o PC, abrir" em **Área de trabalho normal** até o passo 8
 1. **Sair da conta e entrar.** O launcher abre sozinho? Se o Windows 11 (26300) não aceitar o ajuste, abre a área de trabalho normal. Repare na janela preta e em algum aviso do antivírus.
 2. **Voltar à área de trabalho.** A barra e os programas de início precisam voltar.
 3. Entrar de novo e finalizar o launcher pelo Ctrl+Shift+Esc. A área de trabalho deve voltar sozinha.
 4. **Reiniciar no Modo Console.** Depois, desligar por dentro do launcher: a área de trabalho não pode abrir no caminho.
 5. Abrir um jogo da Steam, um emulador e um jogo da loja da Microsoft/Xbox, que pode não abrir sem a área de trabalho.
 6. Suspender e retomar, com e sem jogo.
-7. Só então ligar o "sempre" e reiniciar duas vezes: uma pelo launcher e outra pelo Ctrl+Alt+Del. Depois desligar o "sempre" e reiniciar: a entrada deve ser normal.
-8. Por último, ligar o "sempre" e desligá-lo com o launcher aberto em modo seguro, que usa outros comandos (`reg.exe`). A entrada seguinte deve ser normal.
+7. **Ícone na área de trabalho.** Salve tudo antes.
+   - Ligar o ícone na página e ver se ele aparece, também se a área de trabalho estiver no OneDrive.
+   - Dois cliques, com o launcher fechado e depois aberto: a pergunta aparece e nada reinicia. Cancelar.
+   - Dois cliques e **Reiniciar agora**: o PC entra no Modo Console. Voltar e reiniciar: a entrada deve ser normal.
+   - Com um jogo aberto, a pergunta deve avisar.
+   - Apagar o ícone à mão: a página deve mostrar desligado, e ele não pode voltar sozinho.
+8. Só então escolher **Modo Console** em "Quando eu ligar o PC, abrir" e reiniciar duas vezes: uma pelo launcher e outra pelo Ctrl+Alt+Del. Depois escolher **Área de trabalho normal** e reiniciar: a entrada deve ser normal.
+9. Por último, escolher **Modo Console** e voltar para **Área de trabalho normal** com o launcher aberto em modo seguro, que usa outros comandos (`reg.exe`). A entrada seguinte deve ser normal.
 
-Antes de voltar para a 1.8.1, desligue o "sempre" e cancele o modo. Ela não conhece o Modo Console: com ele armado, a área de trabalho só volta depois de cerca de 90 segundos.
+Limites do ícone: fechar com Alt+F4 a janela "O Windows está reiniciando…" deixa o modo armado; use **Cancelar**. Um ícone com o nome trocado aparece desligado na página e fica na área de trabalho depois de desinstalar. Apague à mão.
+
+Antes de voltar para a 1.8.1, escolha **Área de trabalho normal**, cancele o modo e desligue o ícone. Ela não conhece o Modo Console: com ele armado, a área de trabalho só volta depois de cerca de 90 segundos.
 
 **Parte 2: ROMs do Google Drive**
 1. Criar a chave pela ajuda do launcher (o [guia](compilar-testar-publicar.md#chave-do-google-para-as-roms-do-drive) tem mais detalhes) e entrar com a conta real. Anote os botões que tiverem outro nome.

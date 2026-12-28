@@ -258,7 +258,7 @@ export function SettingsScreen(p: SettingsProps) {
     sistema: () => <>
       <Group title="Este computador">
         <Go k="set-system" label="Sistema" info="Tela, energia, áudio e início" open={() => window.dispatchEvent(new Event('show-system'))} />
-        <Go k="set-console-mode" label="Modo Console" info="Ligar o PC direto no launcher" open={() => setInner('set-console-mode')} />
+        <Go k="set-console-mode" label="Modo Console" info="O que abre ao ligar o PC" open={() => setInner('set-console-mode')} />
         <CacheSettings toast={toast} openStorage={p.openStorage} />
         <CaptureFolder toast={toast} />
         <Go k="set-maintenance" label="Diagnóstico e restauração" open={p.openMaintenance} />

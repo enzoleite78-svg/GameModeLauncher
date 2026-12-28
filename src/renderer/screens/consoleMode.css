@@ -31,3 +31,29 @@ html[data-theme=light] .console-line{background:#1d1b290f}
 .console-sample small{display:block;margin-top:.5rem;font-size:1rem;color:#9fb0c3}
 .setup .console-versus{margin:.4rem 0 0;font-size:1.25rem;font-weight:650}
 @media(orientation:portrait){.console-mode .settings-pane{padding-inline:3rem}}
+/* O que abre ao ligar o PC: duas opções lado a lado, no alto da página. */
+.setup .settings-pane .console-start h3{margin:0 0 .8rem;font-size:1.5rem;color:var(--text)}
+.console-start>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(20rem,1fr));gap:.8rem}
+.setup .settings-pane .console-start .setup-line{justify-content:flex-start;gap:1.1rem;min-height:5.4rem;border:.15rem solid #ffffff1f}
+.setup .settings-pane .console-start .setup-line[aria-checked=true]{border-color:var(--accent);background:#5ce4ff1c}
+.console-start .setup-line b{flex:none;display:grid;place-items:center;width:1.7rem;height:1.7rem;border:.18rem solid currentColor;border-radius:50%;opacity:.7}
+.console-start .setup-line[aria-checked=true] b{border-color:var(--accent);opacity:1}
+.console-start .setup-line[aria-checked=true] b::after{content:'';width:.8rem;height:.8rem;border-radius:50%;background:var(--accent)}
+.setup .console-start .setting-note{margin:.8rem .2rem 0}
+/* A pergunta do ícone: a janela inteira tem 46 letras de largura. */
+html.console-ask{font-size:calc(100vw / 46)}
+html.console-ask :is(body,#root){height:100%;overflow:hidden}
+.console-question{display:flex;flex-direction:column;gap:1.2rem;box-sizing:border-box;height:100vh;padding:2.4rem;border:1px solid #ffffff33;color:var(--text);background:linear-gradient(145deg,#1b2937,#11131f)}
+.console-question h1{margin:0;font-size:2.1rem}
+.console-question .ask-text{flex:1;min-height:0;overflow-y:auto}
+.console-question p{margin:0 0 1.1rem;font-size:1.3rem;line-height:1.5}
+.console-question p:focus{outline:0}
+.console-question .play-note{font-size:1.2rem}
+.console-question .ask-error{color:#ff9f9f}
+.console-question footer{display:flex;justify-content:flex-end;gap:1rem}
+.console-question button{min-height:3.6rem;padding:0 1.6rem;border-radius:.9rem;font-size:1.25rem;font-weight:650;background:var(--glass-strong);color:inherit}
+.console-question .folder-primary{background:var(--accent);color:#051f28}
+.console-question button:focus{outline:.22rem solid var(--text);outline-offset:.2rem}
+html[data-theme=light] .console-question{background:#fff;border-color:#1d1b2933}
+html[data-theme=light] .console-question button:not(.folder-primary){background:#1d1b2914}
+html[data-theme=light] .console-question .ask-error{color:#b3261e}

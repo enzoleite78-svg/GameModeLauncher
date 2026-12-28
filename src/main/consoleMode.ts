@@ -35,6 +35,7 @@ export interface ConsoleOptions {
   /** Aberto pelo guardião nesta entrada (SESSION_ARG). */
   session: boolean;
   quit(): void;
+  icon?: { state(): ConsoleModeState['icon']; set(on: boolean): void };
   now?: () => number;
 }
 interface Saved { always: boolean; keep: string[]; before: string | null; armedAt: number; console: ConsoleSample | null; desktop: ConsoleSample | null }
@@ -55,8 +56,8 @@ export function startupEcho(dir: string, args: readonly string[], sessionArg: st
   } catch { return false; }
 }
 
-const PAUSED = 'O “Sempre iniciar assim” está em pausa, porque a última entrada no Modo Console não terminou bem. A próxima entrada no Windows será a normal. Para retomar, ligue o “Sempre” de novo ou use “Reiniciar no Modo Console” e saia dele normalmente.';
-const PAUSED_HERE = 'O “Sempre iniciar assim” está em pausa, porque a entrada anterior no Modo Console não terminou bem. Ele volta a valer se esta sessão terminar bem: volte à área de trabalho, feche o launcher ou desligue o PC por ele.';
+const PAUSED = 'O Modo Console ao ligar o PC está em pausa, porque a última entrada não terminou bem. A próxima entrada no Windows será a normal. Para retomar, escolha “Modo Console” de novo ou use “Reiniciar no Modo Console” e saia dele normalmente.';
+const PAUSED_HERE = 'O Modo Console ao ligar o PC está em pausa, porque a entrada anterior não terminou bem. Ele volta a valer se esta sessão terminar bem: volte à área de trabalho, feche o launcher ou desligue o PC por ele.';
 
 export class ConsoleMode {
   private data: Saved;
@@ -64,6 +65,10 @@ export class ConsoleMode {
   /** Por assunto: `modo` ou o token do programa. */
   private notes = new Map<string, string>();
   private staying = false;
+  /** As entradas anotadas antes do último pedido de desligar. */
+  private noted: Buffer | null = null;
+  /** Um minuto depois do pedido de desligar aceito. */
+  private giveBack?: NodeJS.Timeout;
   /** Desta sessão: a interface ainda não apareceu (ou não respondeu), está em conferência, ou está de pé. */
   private seen: 'no' | 'checking' | 'yes' = 'no';
   private fell = false;
@@ -98,9 +103,15 @@ export class ConsoleMode {
     return null;
   }
 
+  /** O bastante para a pergunta do ícone, sem olhar os programas de início. */
+  brief() { const reason = this.blocked(); return { supported: !reason, reason }; }
+  private icon(reason: string | null): ConsoleModeState['icon'] {
+    const now = this.o.icon?.state() ?? { on: false, reason: null };
+    return { on: now.on, reason: now.on ? null : reason ?? now.reason };
+  }
   async state(): Promise<ConsoleModeState> {
     const reason = this.blocked(), paused = this.data.always && this.bad > 0, apps = reason ? [] : await this.o.io.apps().catch(() => []);
-    return { supported: !reason, reason, armed: this.armed, always: this.data.always, paused, desktopless: this.desktopless,
+    return { supported: !reason, reason, armed: this.armed, always: this.data.always, paused, desktopless: this.desktopless, icon: this.icon(reason),
       notes: [...paused ? [this.desktopless ? PAUSED_HERE : PAUSED] : [], ...this.notes.values()],
       samples: { console: this.data.console, desktop: this.data.desktop },
       apps: apps.map(a => ({ id: a.id, name: a.name, chosen: this.data.keep.includes(a.id), suggested: /^GameModeSync\b/i.test(a.name) })) };
@@ -119,6 +130,10 @@ export class ConsoleMode {
           throw new Error(kind === 'restart' ? 'O Windows não aceitou reiniciar.' : 'O Windows não aceitou sair da conta.');
         }
         this.notes.delete('modo');
+      } else if (kind === 'icon' && typeof change.on === 'boolean') {
+        const reason = change.on ? this.blocked() : null;
+        if (reason) throw new Error(reason);
+        this.o.icon?.set(change.on);
       } else if (kind === 'cancel') { this.stay(); this.stop(); }
       else if (kind === 'always' && change.on === false) this.stop();
       else if (kind === 'always' && change.on === true) {
@@ -145,7 +160,7 @@ export class ConsoleMode {
     catch {
       // Nesta abertura já não rearma. Na próxima, o arquivo antigo ainda diria "sempre".
       this.data = { ...this.data, always: false };
-      failed.push('Não consegui salvar a escolha. O disco pode estar cheio: libere espaço e desligue de novo, ou o “Sempre” pode voltar.');
+      failed.push('Não consegui salvar a escolha. O disco pode estar cheio: libere espaço e escolha “Área de trabalho normal” de novo, ou o Modo Console pode voltar.');
     }
     if (failed.length) throw new Error(failed.join(' '));
     this.notes.delete('modo');
@@ -259,7 +274,7 @@ export class ConsoleMode {
     // A pessoa entrou de novo no Windows depois de armar e a barra está aqui com o valor intacto: este Windows não usou o ajuste.
     if (!this.o.session && this.armed && entered !== null && this.data.armedAt < entered && this.o.io.taskbar())
       return this.giveUp('Este Windows não usou o Modo Console ao entrar. Ele foi desligado.');
-    if (this.data.always && this.bad >= 2) return this.giveUp('O Modo Console não terminou bem em duas entradas seguidas. O “Sempre iniciar assim” foi desligado.');
+    if (this.data.always && this.bad >= 2) return this.giveUp('O Modo Console não terminou bem em duas entradas seguidas. Ao ligar o PC, volta a abrir a área de trabalho normal.');
     await this.o.io.wait(5000);
     while (this.busy) await this.o.io.wait(500);
     this.seen = await alive().catch(() => false) && !this.fell ? 'yes' : 'no';
@@ -299,7 +314,9 @@ export class ConsoleMode {
   }
   /** Reiniciar, desligar ou sair da conta. O guardião é avisado antes, para não abrir a área de trabalho no caminho. */
   async power(ask: () => Promise<boolean>) {
-    const entries = this.mark(marks.entries), noted = this.o.session && fs.existsSync(entries) ? fs.readFileSync(entries) : null;
+    clearTimeout(this.giveBack);
+    const entries = this.mark(marks.entries);
+    this.noted = this.o.session && fs.existsSync(entries) ? fs.readFileSync(entries) : null;
     this.staying = true;
     if (this.o.session) {
       this.seen = 'yes'; // Quem pediu usou a interface.
@@ -309,16 +326,28 @@ export class ConsoleMode {
     }
     await this.keepAlways();
     if (!await ask().catch(() => false)) {
-      this.stay();
-      if (noted) try { fs.writeFileSync(entries, noted); } catch { /* Segue. */ }
+      this.unleave();
       return false;
     }
     // Um programa pode segurar, e a pessoa desistir: depois de um minuto, fechar volta a ser fechar.
-    setTimeout(() => this.stay(), 60_000).unref();
+    this.giveBack = setTimeout(() => this.stay(), 60_000);
+    this.giveBack.unref();
     return true;
   }
+  /** O pedido não valeu: as entradas anotadas, e com elas a pausa, voltam. */
+  private unleave() {
+    this.stay();
+    if (this.noted) try { fs.writeFileSync(this.mark(marks.entries), this.noted); } catch { /* Segue. */ }
+    this.noted = null;
+  }
+  /** Desiste só do reinício pedido pelo ícone: a escolha de como o PC liga, e a pausa dela, ficam como estavam. */
+  undo() {
+    if (this.busy) throw new Error('O Modo Console ainda está trabalhando.');
+    this.unleave();
+    if (!this.data.always || this.bad) this.disarm();
+  }
   /** O PC não vai mais desligar. */
-  private stay() { this.staying = false; try { dropFile(this.mark(marks.leaving)); } catch { /* O guardião espera no máximo um minuto. */ } }
+  private stay() { clearTimeout(this.giveBack); this.staying = false; try { dropFile(this.mark(marks.leaving)); } catch { /* O guardião espera no máximo um minuto. */ } }
   /**
    * O Windows avisou que está fechando a sessão. Só dá tempo para o que é imediato.
    * No Modo Console, só conta como boa e rearma se a interface respondeu. Se ela nunca apareceu, a entrada fica anotada

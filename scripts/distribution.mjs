@@ -17,7 +17,8 @@ await build({
     extraMetadata: { productName: pkg.build.productName },
     directories: { output: process.env.LAUNCHER_SAIDA || 'release' },
     files: ['dist/**/*', '!**/*.glb', '!**/retro3d/**', '!**/*.map'],
-    extraResources: ['LICENSE', 'README.md'],
+    // console.ico: o ícone "Modo Console" da área de trabalho.
+    extraResources: ['LICENSE', 'README.md', { from: 'build/console.ico', to: 'console.ico' }],
     asarUnpack: ['**/node_modules/koffi/**', '**/*.node'],
     // Koffi fornece binários prontos para as arquiteturas Windows suportadas.
     npmRebuild: false,

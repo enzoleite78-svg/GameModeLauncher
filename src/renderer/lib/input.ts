@@ -124,7 +124,8 @@ export function controllerGlyph(action:Action) {
 window.api?.onControllers?.(configureControllers);
 window.api?.onPauseFamily?.((family,xinput)=>{padFamily=family;padXInput=xinput;setDevice(family);});
 // O overlay também recebe o perfil sem montar o aplicativo nem abrir o catálogo inteiro.
-window.api?.controllers?.().then(configureControllers).catch(()=>{});
+// A pergunta do ícone pode abrir sem o launcher: ela usa os botões padrão.
+if(typeof location==='undefined'||location.hash!=='#console')window.api?.controllers?.().then(configureControllers).catch(()=>{});
 
 // ---------------- Teclado ----------------
 const KEYMAP: Record<string, Action> = {

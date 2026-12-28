@@ -163,13 +163,23 @@ Entrar no Windows direto no launcher, sem barra de tarefas nem programas de iní
 Três nomes parecidos: **Modo Console** é isto. **Início e saída** é o grupo de ajustes que se chamava "Modo console" (iniciar com o Windows, voltar ao launcher, sair); no código ele continua `console`. **Modo Jogo** (`playMode.ts`) é o antigo, que ficou só no GameModeOn; aqui só se desfaz o que sobrou dele.
 
 - `src/main/consoleMode.ts` — a regra toda: armar, cancelar, "sempre", voltar à área de trabalho, avisos e medidas. É **só o launcher que arma**: anota o valor anterior em `preparo/modo-console.json`, grava o guardião, faz um ensaio que não muda nada, muda o Windows e confere lendo de volta. Recusa se outro programa ou uma regra do PC já define o que abre ao entrar.
+- `src/main/consoleSetup.ts` — liga o `consoleMode.ts` ao Windows de verdade (saiu do `index.ts`). Em testes e capturas, tudo ali é de mentira.
 - `src/main/consoleGuard.ts` — o valor `Shell` e o texto do guardião, `preparo/gml.cmd`, que só usa programas do Windows. Ele abre o launcher e devolve a área de trabalho se o launcher sair, cair, travar ou não abrir. **Só desarma, nunca arma.** Um vigia à parte espera 90 s pela interface e, depois, 60 s sem sinal de vida.
 - O valor `Shell` é o do usuário (HKCU, `Winlogon`), e a primeira coisa que ele faz é **apagar a si mesmo**. Por isso vale uma entrada só, e a seguinte é normal mesmo sem a pasta do launcher (com o "sempre" ligado, o launcher grava o valor de novo a cada sessão boa). Sem o guardião, ou com ele cortado, a própria linha abre o Explorer. Não pode ter vírgula, `%` ou `^`, nem chegar a 260 caracteres (`safeShell`).
 - `src/main/interfaceWatch.ts` — vigia da interface, só sem a área de trabalho e sem jogo aberto. Pergunta a cada 10 s, porque o Windows só nota a parada com mouse ou teclado. Após cerca de um minuto sem resposta, derruba e recarrega a interface uma vez; se cair de novo em 10 minutos, fecha o launcher.
 - `src/main/startupApps.ts` — lê os programas que iniciam com o Windows, para a pessoa marcar os que continuam abrindo. Ficam de fora os do Windows, os interpretadores e os comandos ambíguos. Nada vem marcado; o GameModeSync aparece como sugerido.
 - `src/main/native/registry.ts` — registro em Unicode, porque o `reg.exe` estraga os acentos. Falha de leitura é erro, nunca "vazio". No modo seguro, sem partes nativas, usa-se o `reg.exe`, só para ver e desfazer.
 - `src/shared/consoleMode.ts`, `screens/ConsoleMode.tsx` e `lib/consoleMode.ts` — tipos, página e aviso de que a sessão está sem a área de trabalho. Nesse caso, "Voltar à área de trabalho" vira o primeiro item do acesso rápido, mesmo com o módulo oculto.
-- `build/updates.nsh` — ao desinstalar, apaga o valor `Shell` só se for nosso; numa atualização não mexe.
+- A página pergunta "Quando eu ligar o PC, abrir:" **Área de trabalho normal** ou **Modo Console**. É o "sempre" das regras abaixo com outro nome (no código, `always`). A tela marca o que vale de verdade: em pausa ou ainda sem preparo, aparece a área de trabalho normal, com o motivo.
+- `src/main/consoleShortcut.ts` — o ícone "Modo Console" da área de trabalho, com `build/console.ico`. Vem **desligado**; a pessoa liga na mesma página. É um atalho para o launcher com `--modo-console`. O que vale é o arquivo: apagado à mão, aparece desligado e não é recriado. Nunca troca nem apaga um "Modo Console" que não seja nosso (destino e argumento conferidos). Usa a área de trabalho que o Windows informa, que pode estar no OneDrive. Renomeado, deixa de ser reconhecido.
+- `src/main/consoleAsk.ts` e `screens/ConsoleAsk.tsx` (rota `#console`) — a pergunta que o ícone abre, numa janela pequena própria. **O argumento só pergunta, nunca reinicia**, porque qualquer programa pode abrir o launcher com ele.
+  - Com o launcher fechado, abre sem carregar a biblioteca. Com ele aberto, aparece por cima. Já dentro do Modo Console, só mostra o launcher.
+  - Confirmar usa o mesmo caminho de "Reiniciar no Modo Console" e vale para uma entrada. Avisa se há jogo aberto, e espera nova confirmação se ele abriu depois da pergunta. Não reinicia durante a cópia dos saves ou uma atualização.
+  - O botão não responde nos primeiros 0,6 s, para um clique que sobrou não confirmar.
+  - Cancelar enquanto o Windows reinicia (`undo()`) desiste do reinício e **não muda a escolha ao ligar o PC**: se era "Modo Console", continua armado; em pausa ou em uso único, só desarma.
+  - Voltar é ignorado em "O Windows está reiniciando…". Limite: Alt+F4 ainda fecha a janela e deixa o modo armado.
+  - Ao trocar de perfil, o launcher reabre sem o argumento (`withoutAsk`), para a pergunta não aparecer de novo.
+- `build/updates.nsh` — ao desinstalar, apaga o valor `Shell` e o ícone só se forem nossos; numa atualização não mexe.
 
 Recados entre o launcher e o guardião, em `preparo/console/`. O guardião apaga todos no começo de cada entrada, menos `entradas`:
 
@@ -182,7 +192,7 @@ Recados entre o launcher e o guardião, em `preparo/console/`. O guardião apaga
 | `fim` | Guardião | O launcher saiu: o vigia pode parar |
 | `entradas` | Guardião | Uma linha por entrada; o launcher apaga quando a sessão termina bem ou o "sempre" é ligado, e tira só a linha atual quando a sessão foi curta demais |
 
-Regras do "sempre":
+Regras do "sempre" (a escolha **Modo Console** ao ligar o PC):
 - Não é um ajuste fixo: a cada sessão o launcher arma a próxima entrada, só depois de a interface aparecer e continuar respondendo 5 s depois.
 - **Terminou bem**: a interface respondeu na conferência dos 5 s, ou a pessoa usou o próprio launcher para voltar à área de trabalho, reiniciar ou desligar. Aí vale também reiniciar ou sair pelo Windows (`sessionEnd()`) e fechar o launcher (`leave()`).
 - **Não terminou bem**: a interface nunca apareceu ou não respondeu; a sessão foi cortada, como numa queda de energia, ou o vigia da interface desistiu e fechou o launcher. Nesse último caso `failed()` marca a entrada como ruim e desfaz o rearme, mesmo que a conferência já tivesse passado. Não vale se o PC já está desligando: aí é o Windows que derruba a interface.
@@ -191,7 +201,7 @@ Regras do "sempre":
 - **Queda de energia ou desligar no botão depois dos 5 s**: a próxima entrada já estava armada, então **ainda é no Modo Console**. Se ela também for cortada, a seguinte é a normal, e o "sempre" se desliga. Se ela terminar bem, o "sempre" volta a valer.
 - Limite: tela preta com a interface respondendo conta como boa. O launcher não tem como saber que a imagem não aparece.
 - Duas entradas ruins seguidas **desligam** o "sempre". Também desliga se o Windows ignorar o ajuste e abrir a área de trabalho com ele armado.
-- Cancelar desfaz primeiro o Windows e depois grava a escolha, para um disco cheio não impedir. Vale também no modo seguro, que nunca arma.
+- Cancelar na página volta à área de trabalho normal ao ligar o PC. Desfaz primeiro o Windows e depois grava a escolha, para um disco cheio não impedir. Vale também no modo seguro, que nunca arma.
 - Reiniciar, sair da conta e ligar o "sempre" pedem confirmação, e a tela mostra ali mesmo como sair de uma tela vazia: depois já não daria para ler.
 
 O Modo Console nunca muda: HKLM (só lê), serviços, segurança do Windows e as entradas de início dos programas. Também não usa `/f` ao reiniciar ou sair da conta: um programa com trabalho não salvo pode segurar.

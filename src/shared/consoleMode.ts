@@ -13,6 +13,8 @@ export interface ConsoleModeState {
   paused: boolean;
   /** Esta sessão está sem a área de trabalho agora. */
   desktopless: boolean;
+  /** O ícone “Modo Console” na área de trabalho, lido do arquivo. `reason`: por que não dá para criar. */
+  icon: { on: boolean; reason: string | null };
   /** Programas de início que podem continuar abrindo. */
   apps: ConsoleApp[];
   samples: { console: ConsoleSample | null; desktop: ConsoleSample | null };
@@ -20,4 +22,16 @@ export interface ConsoleModeState {
   notes: string[];
 }
 /** `restart` e `signout` só depois de a tela confirmar com a pessoa. */
-export type ConsoleModeChange = { kind: 'restart' | 'signout' | 'cancel' | 'desktop' } | { kind: 'always'; on: boolean } | { kind: 'keep'; id: string; on: boolean };
+export type ConsoleModeChange = { kind: 'restart' | 'signout' | 'cancel' | 'desktop' } | { kind: 'always' | 'icon'; on: boolean } | { kind: 'keep'; id: string; on: boolean };
+
+/** A pergunta aberta pelo ícone da área de trabalho. */
+export interface ConsoleAskState {
+  supported: boolean; reason: string | null;
+  /** Jogo aberto agora: será fechado. */
+  game: string | null;
+  /** O Windows aceitou e está reiniciando. */
+  leaving: boolean;
+  look: { textScale: 100 | 115 | 130; theme: 'dark' | 'light' };
+}
+/** `restart` leva o nome do jogo que a pessoa viu no aviso. */
+export type ConsoleAskCommand = { kind: 'state' | 'shown' | 'cancel' | 'close' } | { kind: 'restart'; game: string | null };

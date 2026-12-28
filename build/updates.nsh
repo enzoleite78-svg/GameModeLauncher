@@ -35,7 +35,7 @@
   Pop $0
 !macroend
 
-; Modo Console: ao desinstalar, a próxima entrada no Windows volta a ser a normal. Só apaga o valor que é nosso.
+; Modo Console: ao desinstalar, a próxima entrada no Windows volta a ser a normal. Só apaga o valor e o ícone que são nossos.
 ; Numa atualização fica como está: o guardião não depende do launcher instalado.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
@@ -55,6 +55,27 @@
     gmlNosso:
       DeleteRegValue HKCU "Software\Microsoft\Windows NT\CurrentVersion\Winlogon" "Shell"
     gmlFim:
+    ; O ícone "Modo Console" da área de trabalho: só sai se abre este launcher com o argumento dele.
+    System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-c000-000000000046}",p 0,i 1,g "{000214f9-0000-0000-c000-000000000046}",*p .r0)i.r1'
+    ${If} $1 = 0
+      System::Call '$0->0(g "{0000010b-0000-0000-c000-000000000046}",*p .r1)i.r2'
+      ${If} $2 = 0
+        System::Call '$1->5(w "$DESKTOP\Modo Console.lnk",i 0)i.r2'
+        ${If} $2 = 0
+          System::Call '$0->3(w .r3,i ${NSIS_MAX_STRLEN},p 0,i 4)i.r2'
+          ${If} $2 = 0
+          ${AndIf} $3 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+            System::Call '$0->10(w .r3,i ${NSIS_MAX_STRLEN})i.r2'
+            ${If} $2 = 0
+            ${AndIf} $3 == "--modo-console"
+              Delete "$DESKTOP\Modo Console.lnk"
+            ${EndIf}
+          ${EndIf}
+        ${EndIf}
+        System::Call '$1->2()'
+      ${EndIf}
+      System::Call '$0->2()'
+    ${EndIf}
     Pop $3
     Pop $2
     Pop $1
