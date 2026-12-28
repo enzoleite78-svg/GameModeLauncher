@@ -68,17 +68,18 @@ Antes de voltar para a 1.8.1, escolha **Área de trabalho normal**, cancele o mo
 9. Depois de 7 dias, conferir se o login continua valendo.
 
 **Parte 3: novidades de 28/12/2026.** O passo a passo está no [guia de novidades](guia-novidades.md).
-1. Pausa: cobre a tela toda, inclusive a barra do Windows. Fechar um jogo de PC e um emulador, e conferir o save do emulador.
+1. Pausa: cobre a tela toda, inclusive a barra do Windows. Fechar um jogo de PC, um **RetroArch** e um **port** de verdade. Conferir o save, se tudo o que eles abriram fechou e se nada seu fechou junto.
 2. Teclado da tela: só abre com A ou clique.
 3. Retrô: "Últimos jogados", texto sem cobrir a caixa e perfil pelo controle.
-4. Fundos da Biblioteca: um papel, um vídeo com som e a música do launcher voltando depois.
+4. Fundos da Biblioteca: um papel, um vídeo com som e a música do launcher voltando depois. Trocar de janela com o launcher à vista: só o vídeo para.
 5. Medidor em um jogo de PC e um emulador, comparando com o Gerenciador de Tarefas. Conferir se o jogo não perde fluidez.
 6. FPS: responder Não, depois Sim, sair da conta, medir e remover.
 7. Franquias: ler o aviso, desfazer, e ver se nada volta sozinho.
 8. Saves, **primeiro num jogo sem importância**:
    - Ligar um jogo com nuvem da Steam, jogar, fechar e ver a cópia no Drive.
    - Repetir em outro PC e conferir que a Steam traz o save e o Drive não atrapalha.
-   - Provocar a pergunta "Qual save fica?", usar "Decidir depois" e ver que nada foi enviado. Depois escolher e voltar uma versão.
+   - Provocar a pergunta "Qual save fica?", usar "Decidir depois" e ver que nada foi enviado. Depois escolher e voltar uma versão. Conferir a cópia local antes e depois da volta.
+   - Conflito real da Steam: com ele aberto, nada pode ir ao Drive. Depois de escolher lá, ver se a cópia volta a funcionar, e se é preciso fechar e abrir a Steam.
    - Trocar de conta da Steam. Ligar um jogo sem nuvem da Steam.
    - Conferir se o jogo aparece no GameModeSync de verdade.
    - Só então ligar um jogo importante.
@@ -98,6 +99,7 @@ Limites conhecidos das ROMs do Drive:
 Ao publicar: conferir a lista do Google em [Publicar](compilar-testar-publicar.md#publicar), levar o guia de como preparar os jogos para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
 
 **Pequenas pendências**
+- A cópia dos saves começa quando o emulador sai, mesmo com um programa filho aberto. Se esse programa ainda gravar, a mudança só vai na cópia seguinte.
 - Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.
 - Consertar `tests/secondary-monitor.cjs` para janelas modais: hoje `console-ask-ui` não roda com `UI_SECONDARY=1`.
 - Enviar a imagem `logo` no painel do Discord (Rich Presence → Art Assets) para o Retrô ter imagem.

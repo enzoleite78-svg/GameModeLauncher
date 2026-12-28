@@ -77,7 +77,7 @@ export function matchPlace(emu: Pick<Emulator, 'name' | 'preset'>, slug: string,
   return found.length === 1 ? found[0].id : null;
 }
 const XBOX = 'Este save é da conta do Xbox, que já tem a nuvem dela. O launcher não mexe nele.';
-const STEAM_CONFLICT = 'A Steam achou dois saves diferentes deste jogo. Abra ele pela Steam e escolha lá primeiro. Nada foi enviado ao Drive.';
+const STEAM_CONFLICT = 'A Steam achou dois saves diferentes deste jogo. Abra ele pela Steam e escolha lá primeiro. Nada foi enviado ao Drive. Se você já escolheu, feche e abra a Steam e tente de novo.';
 const OTHER_FOLDER = 'Este jogo está ligado à pasta de outra conta da Steam. O save da conta em uso não está no Drive. Para guardar o dela, tire este da nuvem e ligue de novo.';
 const OTHER_ACCOUNT = 'A conta da Steam em uso não é a mesma de quando este jogo foi ligado. O save deste PC pode ser de outra pessoa. Nada foi enviado: escolha qual fica.';
 const NO_ACCOUNT = 'Não sei qual conta da Steam está em uso, então não dá para saber de quem é o save deste PC. Nada foi enviado: escolha qual fica.';
@@ -468,15 +468,26 @@ export class CloudService {
     const steam = key.startsWith('emu:') ? 0 : this.o.target(key)?.steam, link = (await this.sync.links())[key];
     if (steam && link?.base && link.steam !== steam) await this.sync.tag(key, steam, AbortSignal.timeout(15_000)).catch(() => {});
   }
+  /** A Steam demora a apagar a marca de conflito. Se depois dela a lista de arquivos foi refeita e confirma o save que está aqui, a pessoa já escolheu lá. */
+  private async solved(key: string, folder: string) {
+    const t = this.o.target(key), account = this.o.steamAccount();
+    if (!t?.steam) return false;
+    const at = await this.o.steam.stamps(t.steam, account);
+    if (at.list <= at.state || at.list < Math.max(this.closed.get(key) ?? 0, await this.changedAt(folder)) - CLOSE) return false;
+    const found: string[] = [], c = await this.o.steam.integrity(t.steam, account, this.steamDirs(t), undefined, found);
+    // Uma lista que só fala de outra pasta não diz nada sobre esta.
+    return !!c?.total && c.same === c.total && found.some(f => { const rel = path.relative(folder, f); return !!rel && !path.isAbsolute(rel) && !/^\.\.(?:[\\/]|$)/.test(rel); });
+  }
   /** Situação da Steam que vale para o save de agora. stale = a Steam ainda não escreveu nada depois que o jogo fechou. */
   private async steamNow(key: string) {
     const state = await this.steamState(key), t = this.o.target(key), link = (await this.sync.links())[key];
     if (state === 'off' || !t?.steam || !link) return state;
+    if (state === 'conflict') return await this.solved(key, link.folder) ? 'synced' : state;
     const account = this.o.steamAccount(), at = await this.o.steam.stamps(t.steam, account);
     const since = Math.max(this.closed.get(key) ?? 0, await this.changedAt(link.folder)) - CLOSE;
     if (!at.state || at.state >= since) return state;
     if (at.list >= since) { const c = await this.o.steam.integrity(t.steam, account, this.steamDirs(t)); if (c?.total && c.same === c.total) return 'synced'; }
-    return state === 'conflict' ? state : 'stale';
+    return 'stale';
   }
 
   /** Última mudança do save. Data no futuro (relógio errado, cópia de outro PC) não conta: ela prenderia o envio até lá. */
@@ -628,7 +639,9 @@ export class CloudService {
     this.tokens.delete(token as string);
     const name = t.emulator ? `${t.emulator.name} - ${slot.label}` : t.name;
     if (cloudId && (await this.syncGames()).some(g => g.id === cloudId)) throw new Error('O GameModeSync deste PC já usa esse jogo da nuvem com outra pasta.');
-    const r = await this.sync.connect(slot.key, cloudId ? name : await this.freshName(name), x.folder, cloudId as string | null, undefined, await this.copies(t) ? { mirror: true, account: this.o.steamAccount() ?? undefined } : {});
+    const mirror = await this.copies(t);
+    if (mirror && await this.steamState(slot.key) === 'conflict' && !await this.solved(slot.key, x.folder)) throw new Error(STEAM_CONFLICT);
+    const r = await this.sync.connect(slot.key, cloudId ? name : await this.freshName(name), x.folder, cloudId as string | null, undefined, mirror ? { mirror: true, account: this.o.steamAccount() ?? undefined } : {});
     if (r.status === 'synced') await this.tag(slot.key);
     return this.shown(r, await this.care(slot.key));
   }
@@ -668,7 +681,10 @@ export class CloudService {
     const { fresh, games, direct, theirs } = await this.swapping(key);
     if (!direct) throw new Error('Troque esta pasta pelo GameModeSync.');
     if (cloudId !== null && !games.some(g => g.id === cloudId)) throw new Error('Essa pasta da nuvem não está livre.');
-    if (!theirs) return this.sync.swap(key as string, fresh, cloudId as string | null);
+    if (!theirs) {
+      await this.steamFirst(key as string, false);
+      return this.sync.swap(key as string, fresh, cloudId as string | null);
+    }
     const open = await this.o.running(key as string);
     if (open) throw new Error(`Feche ${open} antes de trocar.`);
     if (this.asking) throw new Error('Já há uma troca em andamento.');

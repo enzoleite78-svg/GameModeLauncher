@@ -238,3 +238,37 @@ test('apagar uma lista pessoal não bloqueia a franquia de um jogo dela', async 
   const x = id => [id, 'Jogo ' + id, ['Vale', 'Herói'], ['A']], o = empty(), gone = { made: {}, gone: { [M]: { name: 'Lista', gameIds: ['steam:1', 'steam:2'] } } };
   const early = plan([x(1), x(2), [3, 'Herói 3', ['Herói'], ['A']]], o, gone); assert.deepEqual([shown(early), early.memory.made], [{}, {}]);
 });
+
+test('revisão: apagar à mão vale mesmo quando o robô do outro PC já criou o grupo antes da primeira sincronização', async t => {
+  const b = await setup(t);
+  await b.robot.offer(b.games([1, 2, 4, 5]));
+  const other = pick(b.catalog.accountState);
+  for (const [name, ids, block] of [
+    ['Vale', [], true], ['Preferidos', [1, 2, 3], true], ['Preferidos', [1, 2, 3, 6], false], ['Preferidos', [1], false],
+  ]) {
+    const a = await setup(t), id = 'series:00000000-0000-4000-8000-000000000001';
+    await a.catalog.saveOrganization({ ...empty(), franchises: [{ id, name, gameIds: ids.map(i => 'steam:' + i) }] });
+    await a.catalog.saveOrganization(empty(), a.catalog.organization);
+    const mine = pick(a.catalog.accountState);
+    for (const m of [joinData(undefined, mine, other), joinData(undefined, other, mine)]) {
+      assert.deepEqual(shown(m), block ? { Rio: '4,5' } : { Rio: '4,5', Vale: '1,2' });
+      assert.ok(m.franchiseMemory.gone[id]);
+    }
+    // Já sincronizada como apagada e trazida de volta, por exemplo por um backup: fica.
+    if (block && ids.length) { const V = franchiseId('vale'), f = { id: V, name: 'Vale', gameIds: ['steam:1', 'steam:2'] }, base = { ...structuredClone(other), organization: empty(), franchiseMemory: { made: { [V]: f.gameIds }, gone: { [V]: { name: f.name, gameIds: f.gameIds } } } }, back = { ...structuredClone(base), organization: { ...empty(), franchises: [f] } };
+      for (const m of [joinData(base, back, base), joinData(base, base, back)]) assert.deepEqual(shown(m), { Vale: '1,2' }); }
+    // A pessoa já tinha trocado o nome da que o robô fez: é organização dela.
+    const renamed = structuredClone(other); renamed.organization.franchises.find(f => f.name === 'Vale').name = 'Do meu jeito';
+    for (const m of [joinData(undefined, mine, renamed), joinData(undefined, renamed, mine)]) assert.deepEqual(shown(m), { Rio: '4,5', 'Do meu jeito': '1,2' });
+    // Qualquer mudança dela na franquia também poupa: outra ordem, jogo do Retrô, jogo tirado. Vale mesmo com a recusa já gravada pelo robô deste PC.
+    const V = franchiseId('vale'), mark = structuredClone(mine); mark.franchiseMemory = { ...mark.franchiseMemory, made: { ...mark.franchiseMemory.made, [V]: [] } };
+    for (const [change, want] of [[l => [...l].reverse(), '2,1'], [l => [...l, 'retro:' + 'a'.repeat(16)], '1,2,retro:' + 'a'.repeat(16)], [l => l.slice(1), '2'], [l => l, block ? undefined : '1,2']]) {
+      const x = structuredClone(other), f = x.organization.franchises.find(f => f.id === V); f.gameIds = change(f.gameIds); x.franchiseMemory.made[V] = [...new Set([...x.franchiseMemory.made[V], ...f.gameIds])];
+      for (const m of [joinData(undefined, mine, x), joinData(undefined, x, mine)]) assert.equal(shown(m).Vale, want);
+      const now = want === '1,2' ? undefined : want;
+      for (const m of [joinData(undefined, mark, x), joinData(undefined, x, mark)]) { assert.equal(shown(m).Vale, now); assert.equal(shown(joinData(m, m, m)).Vale, now); }
+    }
+    const manual = { ...other, franchiseMemory: none() };
+    assert.deepEqual(shown(joinData(undefined, mine, manual)), { Rio: '4,5', Vale: '1,2' });
+  }
+});

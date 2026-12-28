@@ -7,6 +7,8 @@
 // As fontes, a tabela de plataformas e a normalização de títulos vêm do BoxShelf (main/covers.js e main/lbindex.js,
 // https://github.com/sassiestrhihno/boxshelf-source, GPL-3.0). As imagens só chegam em tempo de execução.
 // Nada substitui arte local, escolhida à mão ou removida pela pessoa. A interface escolhe por token.
+import { bare, norm } from './franchiseNames';
+export { bare, norm };
 import { romStem } from './wiiu';
 import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -58,14 +60,6 @@ const TYPES: Record<string, FoundKind> = { 'Box - Front': 'front', 'Box - Back':
 const DAY = 864e5;
 const VERSION = 1;
 
-const ROMAN: Record<string, number> = { ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8, ix: 9, xi: 11, xii: 12, xiii: 13, xiv: 14, xv: 15, xvi: 16 };
-const ROMAN_RE = new RegExp('\\b(' + Object.keys(ROMAN).sort((a, b) => b.length - a.length).join('|') + ')\\b', 'g');
-/** Título comparável: sem acento, artigo, pontuação nem algarismo romano. */
-export function norm(s: string) {
-  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/&/g, ' and ').replace(/\.?['’]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ').replace(/\b(the|a|an)\b/g, ' ').replace(ROMAN_RE, r => String(ROMAN[r])).replace(/\s+/g, ' ').trim();
-}
-export const bare = (s: string) => s.replace(/\s*[([][^)\]]*[)\]]/g, '').trim();
 /** "Jogo 2 - Subtítulo" → "jogo 2". Vazio quando não há subtítulo. */
 const short = (s: string) => { const at = bare(s).search(/ - |: /); return at > 0 ? norm(bare(s).slice(0, at)) : ''; };
 /** "Série - Subtítulo 3D" → "subtitulo". Só com duas palavras ou mais: uma sozinha é comum demais para identificar o jogo. */

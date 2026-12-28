@@ -5,12 +5,13 @@ O que mudou, onde fica e como testar. Ainda **não foi publicado**: a 1.8.1 não
 Marque o que deu certo e anote o que estranhar.
 
 ## 1. Pausa e fechar o jogo
-**O que é:** o menu do botão Home cobre a tela inteira, até a barra do Windows. Fechar o jogo agora faz uma pergunta só.
+**O que é:** o menu do botão Home cobre a tela inteira, até a barra do Windows. Fechar o jogo agora faz uma pergunta só. Pode vir uma segunda, se algum programa que o jogo abriu continuar aberto.
 
 **Como testar**
 - [ ] Abra um jogo e aperte Home. Não pode sobrar nada do Windows em volta.
 - [ ] Salve dentro do jogo e escolha **Fechar jogo**. Confirme uma vez. O jogo fecha e o launcher volta.
-- [ ] Faça o mesmo num emulador. Pode levar até uns 15 segundos, para o save terminar de gravar.
+- [ ] Faça o mesmo no RetroArch e em um port. Pode levar até uns 15 segundos, para o save terminar de gravar.
+- [ ] Se vier a segunda pergunta, leia os nomes antes de confirmar.
 - [ ] Abra o jogo de novo e veja se o save está lá.
 
 O que não foi salvo dentro do jogo se perde.
@@ -30,7 +31,8 @@ O que não foi salvo dentro do jogo se perde.
 - [ ] Escolha um papel. Ele se mexe e a tela continua lisa?
 - [ ] Escolha **Meu vídeo**. O som entra, e a música do launcher espera.
 - [ ] Use **Tirar som**. A música volta.
-- [ ] Abra um jogo: o vídeo para.
+- [ ] Abra um jogo: o vídeo e a música param.
+- [ ] Clique em outra janela, com o launcher à vista. O vídeo para e a música do launcher toca.
 
 O vídeo fica onde está. Se você mudar o arquivo de lugar, escolha de novo.
 
@@ -118,10 +120,14 @@ Jogo que já estava na nuvem do launcher continua como antes. Para mudar, use **
 Aparece quando há dois saves diferentes ou algo estranho, como um save antigo de volta ou outra conta da Steam.
 - Só um continua valendo. Os dois progressos **não são somados**.
 - O que perde fica guardado: o da nuvem em **Versões**, o deste PC em **Cópias neste PC**.
+- Cada jogo guarda até 20 versões para sempre. Se estiver cheio, a tela avisa: se continuar mesmo assim, a da nuvem pode sumir depois de um tempo.
 - Não tem certeza? **Decidir depois**. Nada é trocado nem enviado enquanto você não escolher.
-- Em **Versões**, **Guardada por segurança** é uma cópia que o launcher separou sozinho porque o save mudou de um jeito que ele não reconheceu.
+- Em **Versões**, **Guardada por segurança** é uma cópia que o launcher separou sozinho porque o save mudou de um jeito que ele não reconheceu. Quer ficar com ela? Aperte **Guardar**.
 - As datas ajudam, mas confira o lugar em que você parou.
 
-**Cuidado:** se a Steam trouxer um save antigo que este PC e o Drive nunca viram, o launcher não tem como saber. Se o progresso parecer velho, pare e não salve por cima.
+**Conflito na Steam**
+Se a Steam achar dois saves diferentes, abra o jogo por ela e escolha lá. Enquanto isso, nada vai para o Drive. Já escolheu e o aviso continua? Feche e abra a Steam e tente de novo.
+
+**Cuidado:** se a Steam trouxer um save antigo que este PC e o Drive nunca viram, o launcher não tem como saber. Se o progresso parecer velho, feche sem salvar e olhe em **Versões**.
 
 Só ligue os jogos importantes depois que este teste der certo.

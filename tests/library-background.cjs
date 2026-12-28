@@ -120,3 +120,24 @@ test('a animação só usa transform e opacity', () => {
   assert.ok(frames.length >= 6);
   for (const f of frames) for (const [, prop] of f.matchAll(/([a-z-]+):/g)) assert.ok(['transform', 'opacity'].includes(prop), prop);
 });
+
+test('música: segue com o launcher à vista e sem foco; para com jogo aberto, janela escondida e vídeo com som', () => {
+  const source = buildSync({ entryPoints: ['src/renderer/lib/music.ts'], bundle: true, platform: 'node', write: false, external: ['react', './settings'] }).outputFiles[0].text;
+  /** `allowed` é falso com jogo aberto. O áudio começa tocando. */
+  const start = allowed => {
+    const mod = {}, timers = [], audio = { paused: false, volume: 0.5, async play() { this.paused = false; }, pause() { this.paused = true; } }, now = { focused: true, visible: true, video: false };
+    const doc = { get visibilityState() { return now.visible ? 'visible' : 'hidden'; }, hasFocus: () => now.focused, querySelectorAll: () => now.video ? [{ paused: false, muted: false, volume: 1 }] : [] };
+    const win = { api: { music: async () => null }, addEventListener() {}, setTimeout: f => timers.push(f) }, hooks = { useState: initial => [initial === undefined ? audio : initial, () => {}], useEffect: run => run() };
+    new Function('module', 'require', 'document', 'window', source)(mod, id => id === 'react' ? hooks : { useSettings: () => ({ music: true, musicVolume: 50 }) }, doc, win);
+    mod.exports.useMusic(allowed);
+    return change => { Object.assign(now, change); for (let i = 0; i < 25; i++) timers.shift()(); return !audio.paused; };
+  };
+  const plays = start(true);
+  assert.equal(plays({}), true);
+  assert.equal(plays({ focused: false }), true, 'à vista e sem foco');
+  assert.equal(plays({ visible: false }), false, 'escondida');
+  assert.equal(plays({ visible: true }), true, 'à vista de novo, ainda sem foco');
+  // Sem foco, ela só volta depois que o vídeo termina de sumir.
+  assert.equal(plays({ focused: true, video: true }), false); assert.equal(plays({ focused: false }), false); assert.equal(plays({ video: false }), true);
+  assert.equal(start(false)({}), false, 'jogo aberto');
+});

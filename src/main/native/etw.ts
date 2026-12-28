@@ -86,7 +86,7 @@ export function consume(from: { session: string } | { file: string }, onRecord: 
 }
 
 /** `name` é só deste launcher (cada perfil tem o seu, e só abre uma vez): se já existe, é sobra de uma queda dele e é encerrada antes.
- *  Ao fechar vale o identificador da própria sessão, nunca o nome. */
+ *  Ao fechar usa o identificador. Se o leitor falhar, encerra pelo nome do perfil para evitar um identificador reaproveitado. */
 export async function openFrames(wants: (pid: number) => boolean, onFrame: (frame: Frame) => void, name = SESSION): Promise<FrameSession> {
   const koffi = native(), api = dll('advapi32');
   const start = api?.('StartTraceW', 'uint32', 'void *', 'str16', 'void *'), control = api?.('ControlTraceW', 'uint32', 'uint64', 'str16', 'void *', 'uint32');
@@ -113,7 +113,11 @@ export async function openFrames(wants: (pid: number) => boolean, onFrame: (fram
       if (!wants(header.readUInt32LE(12))) return;
       const frame = decodeFrame(header, data());
       if (frame) onFrame(frame);
-    }).then(() => { over = true; });
+    }).then(status => {
+      // Uma falha de ProcessTrace encerra o leitor, mas a sessão pode continuar ativa.
+      if (status && !over) control(0, name, sessionProperties(), 1);
+      over = true;
+    });
     return { ended, async kernel(on) { turn(providers.kernel, on); }, async close() { stop(); await ended; } };
   } catch (error) { stop(); throw error; }
 }

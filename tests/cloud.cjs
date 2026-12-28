@@ -1641,3 +1641,193 @@ test('resposta reaproveitada: a versão que sai fica guardada mesmo se já tem u
   await g.play({ end: () => g.a.save('meio 2') }); const more = JSON.parse(g.w.read(file)), base = more.anteriores.at(-1), top = more.atual.numero; more.atual.nota = 'outra nota'; more.anteriores = Array.from({ length: 20 }, (_, i) => ({ ...base, numero: 1 + i % (top - 1), paraSempre: true, nota: 'minha' })); g.w.put(file, JSON.stringify(more));
   assert.equal(await spend(3), 'conflict'); assert.equal(await g.count(), top);
 });
+
+test('revisão: trocar de pasta não libera o save de outra conta após reabrir', async t => {
+  const w = place(t); let account = '7';
+  const a = await steamPc(t, w, 'A', { steamAccount: () => account });
+  a.save('meu'); await a.connect(); eight(a);
+  account = '8'; a.save('da outra conta'); await a.s.after('steam:10');
+  account = '7';
+  const sync = pc(w, 'novo', { file: a.at('nuvem/saves.json') });
+  const id = (await sync.links())['steam:10'].id;
+  assert.match(await sync.pending('steam:10'), /conta da Steam/);
+  await assert.rejects(sync.swap('steam:10', 'Nova', null), /resolva/i);
+  assert.equal((await sync.links())['steam:10'].id, id);
+  assert.equal((await sync.sync('steam:10', null)).status, 'conflict');
+  assert.equal(await drive(w, a.s), 1);
+});
+
+test('revisão: conflito da Steam impede a primeira cópia', async t => {
+  const w = place(t), a = await steamPc(t, w, 'A');
+  a.save('em conflito'); a.state('conflictingchanges');
+  await assert.rejects(a.connect(), /dois saves diferentes/);
+  assert.equal((await a.s.sync.links())['steam:10'], undefined);
+});
+
+test('revisão: em conflito na Steam, trocar pasta não envia a cópia', async t => {
+  const w = place(t), a = await steamPc(t, w, 'A');
+  a.save('meu'); await a.connect(); a.save('em conflito'); a.state('conflictingchanges');
+  await assert.rejects(a.s.swap('steam:10', null), /dois saves diferentes/);
+  assert.equal(await drive(w, a.s), 1);
+});
+
+test('revisão: o banco não sugere a pasta de outro código Steam nem de outra conta', async t => {
+  const w = place(t), at = { documents: w.at('Docs'), steam: w.at('steam'), home: w.at('eu'), local: w.at('L') };
+  w.put('banco.json', JSON.stringify([
+    { name: 'Homônimo', steam: 11, saves: ['<winDocuments>/Outro'] },
+    { name: 'Corrida', steam: 12, saves: ['<root>/UserData/<storeUserId>/12/remote'] },
+  ]));
+  w.put('Docs/Outro/1', 'outro jogo'); w.put('steam/UserData/8/12/remote/1', 'outra conta');
+  const db = new SaveDatabase(w.at('banco.json'), null);
+  const find = (name, steam) => db.folders({ name, steam, account: '7' }, at);
+  assert.deepEqual([(await find('Homônimo', 10)).folders.length, (await find('Corrida', 12)).folders.length], [0, 0]);
+});
+
+test('revisão: resposta parcial não vale depois de restaurar de propósito com outro progresso intacto', async t => {
+  const g = await game(t, true);
+  const advance = i => g.play({ end: () => { g.a.save('s' + i); g.put('mundo.sav', 'm' + i); } });
+  await advance(1); await advance(2);
+  const good = await g.count();
+  let round = 2;
+  const back = () => g.play({ pre: () => g.put('mundo.sav', 'm1'), open: () => g.put('jogo.log', 'log ' + round), end: () => g.a.save('s' + ++round) });
+  assert.equal(await back(), 'conflict'); await g.a.s.run('steam:10', 'local');
+  await g.a.s.restore('steam:10', good);
+  assert.equal(g.a.read('Docs/Nuvem/mundo.sav'), 'm2');
+  const n = await g.count();
+  assert.equal(await back(), 'conflict');
+  assert.equal(await g.count(), n);
+});
+
+test('revisão: cópias com data futura não descartam a única cópia do save que está sendo trocado', async t => {
+  const w = place(t), a = pc(w, 'A'), b = pc(w, 'B');
+  w.put('a/1', 'antes'); w.put('b/1', 'antes'); await a.connect('j', 'J', w.at('a'), null);
+  await b.connect('j', 'J', w.at('b'), (await a.links()).j.id);
+  w.put('b/1', 'depois'); await b.sync('j', null);
+  for (let i = 10; i < 20; i++) w.put('pc-A/copias/j/2099-01-' + i + '_00-00-00-000-antes-de-baixar/1', 'outra');
+  assert.equal((await a.sync('j', null)).status, 'synced');
+  const dirs = fs.readdirSync(a.copies('j'));
+  assert.equal(dirs.length, 10);
+  assert.ok(dirs.some(d => w.read('pc-A/copias/j/' + d + '/1') === 'antes'));
+});
+
+test('revisão: releitura detecta mudança de mesmo tamanho no meio do arquivo', async t => {
+  const { hashFile } = load(['cloudFiles.ts']), w = place(t), file = w.at('partida');
+  const size = 512 * 1024;
+  w.put('partida', Buffer.alloc(size, 1));
+  let changed = false;
+  await assert.rejects(hashFile(file, () => {
+    if (changed) return;
+    changed = true; w.put('partida', Buffer.alloc(size, 2));
+    fs.utimesSync(file, 1000000, 1000000);
+  }), /mudou enquanto era lido/);
+  assert.ok(changed);
+});
+
+test('revisão: arquivo preso de mesmo tamanho e data, substituído pela Steam, não usa a leitura antiga', async t => {
+  const g = await game(t, true), file = g.a.at('Docs/Nuvem/1.sav');
+  const write = x => { g.a.save(x); fs.utimesSync(file, 1000000, 1000000); };
+  await g.play({ end: () => write('s1') }); await g.play({ end: () => write('s2') });
+  const n = await g.count();
+  const r = await g.play({ pre: () => { fs.renameSync(file, g.a.at('fora')); write('s1'); }, stuck: '1.sav', end: () => g.a.save('jogado do antigo') });
+  assert.equal(r, 'conflict');
+  assert.equal(await g.count(), n);
+});
+
+test('revisão: depois da terceira vaga, preserva a primeira e a última com estrelas dos dois PCs', async t => {
+  const g = await duo(t, { '1.sav': 'início' }), key = 'steam:10';
+  const change = async (p, i) => { p.save('fora ' + i); await p.s.cycle(); return p.s.sync.result(key); };
+  const safe = async () => (await g.a.s.versions(key)).filter(v => v.reason === 'guardada').map(v => v.number);
+  for (let i = 1; i <= 3; i++) assert.equal((await change(g.a, i)).status, 'synced');
+  assert.deepEqual(await safe(), [3, 2, 1]);
+  assert.equal((await change(g.a, 4)).status, 'conflict');
+  await g.a.s.run(key, 'local');
+  await g.b.s.run(key, 'cloud');
+  const second = await change(g.b, 5);
+  t.diagnostic('Segundo PC após a resposta do primeiro: ' + second.status);
+  if (second.status === 'conflict') {
+    assert.match(second.detail, /mudou várias vezes/);
+    await g.b.s.run(key, 'local');
+  }
+  await g.a.s.forever(key, 2, true);
+  for (let i = 6; i <= 10; i++) assert.equal((await change(g.b, i)).status, 'synced');
+  const kept = await safe();
+  assert.deepEqual([kept.length, kept.at(-1), kept[0]], [3, 1, (await g.top()) - 1]);
+  assert.ok((await g.b.s.versions(key)).find(v => v.number === 2)?.forever);
+  await g.b.s.forever(key, 2, false);
+  assert.equal((await g.a.s.versions(key)).find(v => v.number === 2)?.forever, false);
+});
+
+test('revisão: a Steam já trouxe este arquivo, mesmo com nome de log ele não pode ficar para trás', async t => {
+  const g = await duo(t, { '1.sav': '0', 'mundo.log': '0' });
+  const set = (p, i) => { p.save('s' + i); g.put(p, 'mundo.log', 'm' + i); };
+  await g.turn(g.a, { end: p => set(p, 1) });
+  await g.turn(g.b, { open: p => set(p, 1), end: p => set(p, 2) });
+  const link = (await g.b.s.sync.links())['steam:10'];
+  assert.ok(link.steamed.includes('mundo.log'));
+  assert.ok(link.habit.includes('mundo.log'));
+  await g.turn(g.a, { open: p => set(p, 2), end: p => set(p, 3) });
+  const n = await g.top();
+  const verdict = await g.turn(g.b, { open: p => { p.save('s3'); g.put(p, 'mundo.log', 'incompleto'); }, end: p => p.save('s4') });
+  assert.equal(verdict, 'conflict');
+  assert.equal(await g.top(), n);
+});
+
+test('revisão: marca de conflito da Steam segura o envio, até a lista dela confirmar o save daqui', async t => {
+  const w = place(t), a = await steamPc(t, w, 'A'), mark = a.at('steam/userdata/7/config/localconfig.vdf'), past = s => { const at = Date.now() / 1000 - s; return [at, at]; };
+  const list = (body, state = 1) => a.put('steam/userdata/7/10/remotecache.vdf', `"10"{"ChangeNumber" "4" "Nuvem/1.sav"{"root" "2" "size" "${body.length}" "sha" "${crypto.createHash('sha1').update(body).digest('hex')}" "syncstate" "${state}"}}`);
+  a.save('um'); await a.connect(); a.save('dois'); a.state('conflictingchanges');
+  // A lista é de antes da marca, é de outro save ou ainda não foi confirmada: o conflito vale.
+  list('dois'); fs.utimesSync(a.at('steam/userdata/7/10/remotecache.vdf'), ...past(60)); await a.s.cycle(); assert.equal(await drive(w, a.s), 1);
+  fs.utimesSync(mark, ...past(600)); list('nove'); await a.s.cycle(); assert.equal(await drive(w, a.s), 1);
+  list('dois', 3); await a.s.cycle(); assert.equal(await drive(w, a.s), 1); await assert.rejects(a.s.run('steam:10', null), /dois saves diferentes/);
+  // Escolheu na Steam, e a marca ficou para trás: a cópia volta a andar.
+  list('dois'); await a.s.cycle(); assert.equal(await drive(w, a.s), 2); assert.equal(a.s.sync.result('steam:10').status, 'synced');
+});
+
+test('revisão: save que reaparece durante o download não pode ser sobrescrito sem cópia', async t => {
+  const w = place(t), store = new FolderStore(w.at('drive')), a = pc(w, 'A', { store: () => store });
+  w.put('a/1', 'nuvem'); await a.connect('j', 'J', w.at('a'), null);
+  fs.renameSync(w.at('a'), w.at('fora'));
+  const download = store.download.bind(store);
+  store.download = async (...args) => { const ok = await download(...args); w.put('a/1', 'progresso'); return ok; };
+  await assert.rejects(a.restore('j', 1), /save mudou/);
+  assert.equal(w.read('a/1'), 'progresso');
+});
+test('revisão: ao desfazer uma troca com erro, preserva o progresso escrito depois da primeira troca', async t => {
+  const w = place(t), a = pc(w, 'A'), fp = require('node:fs/promises'), real = fp.rename;
+  four(w, 'velho'); await a.connect('j', 'J', w.at('a'), null); four(w, 'novo'); await a.sync('j', null);
+  let n = 0;
+  fp.rename = async (from, to) => {
+    if (String(from).endsWith('.gms-tmp') && ++n === 2) { w.put('a/1', 'progresso'); throw Object.assign(new Error('preso'), { code: 'EBUSY' }); }
+    return real(from, to);
+  };
+  try { await assert.rejects(a.restore('j', 1), /Windows não deixou/); } finally { fp.rename = real; }
+  assert.equal(read4(w), 'progresso,novo,novo,novo');
+  assert.equal((await pc(w, 'A').sync('j', null, { auto: true })).status, 'conflict');
+  assert.equal(await count(a), 2);
+});
+
+test('revisão: dentro de userdata não indica a conta inteira nem outro jogo da mesma conta', async t => {
+  const w = place(t), at = { steam: w.at('steam'), home: w.at('eu'), local: w.at('L') };
+  w.put('steam/userdata/7/11/remote/1', 'outro jogo');
+  w.put('steam/userdata/7/12/remote/1', 'certo');
+  w.put('banco.json', JSON.stringify([{ name: 'Corrida', steam: 12, saves: [
+    '<root>/userdata/<storeUserId>/*', '<root>/userdata/<storeUserId>/11/remote', '<root>/userdata/<storeUserId>/<storeGameId>/remote'
+  ] }]));
+  const hit = await new SaveDatabase(w.at('banco.json'), null).folders({ name: 'Corrida', steam: 12, account: '7' }, at);
+  assert.deepEqual(hit.folders, [w.at('steam/userdata/7/12/remote')]);
+});
+test('conflito na Steam: a lista dela só libera a pasta que ela confirma, na primeira ligação e ao trocar', async t => {
+  const w = place(t), a = await steamPc(t, w, 'A'), mark = a.at('steam/userdata/7/config/localconfig.vdf'), old = () => { const at = Date.now() / 1000 - 600; fs.utimesSync(mark, at, at); };
+  const list = (...names) => a.put('steam/userdata/7/10/remotecache.vdf', `"10"{"ChangeNumber" "4" ${names.map(([n, body, state = 1]) => `"${n}"{"root" "2" "size" "${body.length}" "sha" "${crypto.createHash('sha1').update(body).digest('hex')}" "syncstate" "${state}"}`).join(' ')}}`);
+  const link = async folder => a.s.connect((await a.s.picked('steam:10', 'steam:10', folder)).token, null);
+  a.save('um'); a.put('Outra/1.sav', 'outro save'); a.state('conflictingchanges'); old(); list(['Nuvem/1.sav', 'um']);
+  // A pessoa apontou outra pasta: a lista não diz nada sobre ela.
+  await assert.rejects(link(a.at('Outra')), /dois saves diferentes/); assert.deepEqual(await a.s.sync.links(), {});
+  // Um arquivo sem confirmar, que sumiu ou fora do alcance do launcher: o conflito vale.
+  for (const more of [['Nuvem/2.sav', 'dois', 3], ['Nuvem/2.sav', 'dois'], ['%Estranho%../../2.sav', 'dois']]) { list(['Nuvem/1.sav', 'um'], more); await assert.rejects(link(a.at('Docs/Nuvem')), /dois saves diferentes/); }
+  list(['Nuvem/1.sav', 'um']); assert.equal((await link(a.at('Docs/Nuvem'))).status, 'synced');
+  // Trocar a pasta do Drive segue a mesma regra.
+  a.save('mudou aqui'); await assert.rejects(a.s.swap('steam:10', null), /feche e abra a Steam/); assert.equal(await drive(w, a.s), 1);
+  list(['Nuvem/1.sav', 'mudou aqui']); assert.equal((await a.s.swap('steam:10', null)).status, 'synced');
+});

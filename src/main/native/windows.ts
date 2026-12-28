@@ -73,7 +73,7 @@ export function shutdown() { return run('shutdown', ['/s', '/t', '0']); }
 /** Reiniciar ou sair da conta. Nunca com /f: um programa com trabalho não salvo pode segurar. */
 export const leaveWindows = (kind: 'restart' | 'signout') => run('shutdown', kind === 'restart' ? ['/r', '/t', '0'] : ['/l']);
 export function closeRetro(pid: number, force: boolean) {
-  return run('taskkill', ['/PID', String(pid), '/T', ...(force ? ['/F'] : [])]);
+  return run('taskkill', ['/PID', String(pid), ...(force ? ['/F'] : [])]);
 }
 
 const enumerate = dll('psapi')?.('EnumProcesses', 'int', 'void *', 'uint32', 'void *');
@@ -235,6 +235,58 @@ export function frontWindow(hwnd: number | bigint) {
 /** Instante de criação do processo, para conferir se o PID ainda é o mesmo. */
 export const processCreated = (pid: number) => inspect(pid)?.created;
 export const processTarget = (pid: number) => inspect(pid);
+const snapshot = kernel?.('CreateToolhelp32Snapshot', 'uintptr_t', 'uint32', 'uint32');
+const firstProcess = kernel?.('Process32FirstW', 'int', 'uintptr_t', 'void *'), nextProcess = kernel?.('Process32NextW', 'int', 'uintptr_t', 'void *');
+/** Navegador e lojas que o emulador abriu para um link não fazem parte do jogo. */
+const NOT_GAME = /^(?:chrome|msedge|firefox|brave|opera|vivaldi|steam|steamwebhelper|discord)\.exe$/i;
+/** Um iniciador pode abrir o jogo por um destes. Eles não entram na lista, mas o que abriram entra. */
+const SHELL = /^(?:cmd|powershell)\.exe$/i;
+const born = (t: Target) => Buffer.from(t.created, 'hex').readBigUInt64LE();
+/** Filhos e netos ainda abertos destes processos, que podem já ter saído. Só leitura: uma foto da lista do Windows. */
+export function openedBy(roots: Target[]): Target[] {
+  const list = roots.length && process.arch !== 'ia32' && close && firstProcess && nextProcess ? snapshot?.(2, 0) : 0;
+  if (!list || BigInt(list) === 0xffffffffffffffffn) return [];
+  // PROCESSENTRY32W em 64 bits: 568 bytes, número no 8 e o de quem abriu no 32.
+  const entry = Buffer.alloc(568), children = new Map<number, number[]>(), open = new Set<number>();
+  entry.writeUInt32LE(entry.length);
+  try {
+    for (let ok = firstProcess!(list, entry); ok; ok = nextProcess!(list, entry)) {
+      const parent = entry.readUInt32LE(32);
+      open.add(entry.readUInt32LE(8));
+      children.set(parent, [...children.get(parent) ?? [], entry.readUInt32LE(8)]);
+    }
+  } finally { close!(list); }
+  const found = [...roots], windows = path.dirname(system32).toLowerCase() + path.sep, home = path.dirname(roots[0].file).toLowerCase() + path.sep;
+  // Quem abriu já saiu (um "cmd /c start", por exemplo): da mesma pasta e mais novo que o emulador, ainda é da família.
+  // Emulador solto na raiz de um disco não tem pasta própria: ali `home` termina em duas barras e nada combina.
+  for (const [parent, ids] of children) if (!open.has(parent)) for (const id of ids) {
+    const lost = found.some(t => t.pid === id) ? undefined : inspect(id);
+    if (lost && lost.file.toLowerCase().startsWith(home) && born(lost) >= born(roots[0]) && !NOT_GAME.test(path.basename(lost.file))) found.push(lost);
+  }
+  for (let i = 0; i < found.length; i++) {
+    const parent = found[i], ids = children.get(parent.pid);
+    if (!ids) continue;
+    // O número do pai pode ser de outro programa agora: o que nasceu depois da troca é dele.
+    const now = inspect(parent.pid), end = now && now.created !== parent.created ? born(now) : undefined;
+    let window: boolean | undefined;
+    for (const id of ids) {
+      const child = found.some(t => t.pid === id) ? undefined : inspect(id);
+      // Mais velho que o pai: o número do pai é que foi reaproveitado.
+      if (!child || born(child) < born(parent) || end !== undefined && born(child) >= end) continue;
+      const file = child.file.toLowerCase(), name = path.basename(file);
+      if (file.startsWith(windows) ? !SHELL.test(name) : NOT_GAME.test(name)) continue;
+      // De outra pasta, aberto por quem tem janela: é um programa da pessoa, como o editor de texto. Sem janela, quem abriu é só um iniciador.
+      if (!file.startsWith(home) && !file.startsWith(windows) && (window ??= hasWindow([parent]))) continue;
+      found.push(child);
+    }
+  }
+  return found.slice(roots.length).filter(t => !t.file.toLowerCase().startsWith(windows));
+}
+/** O processo e os que ele abriu: às vezes o que o launcher abre é só um iniciador, e o jogo é filho dele. */
+export function processFamily(pid: number): Target[] {
+  const first = inspect(pid);
+  return first ? [first, ...openedBy([first])] : [];
+}
 /** SW_RESTORE e traz para a frente (botão "Mostrar Steam"). */
 export function restoreWindow(hwnd: number | bigint) { return !!show?.(hwnd, 9) && !!activate?.(hwnd); }
 

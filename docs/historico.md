@@ -36,21 +36,23 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 
 **Rodada de 28/12/2026**, no código e não publicada. O guia para o dono está em [guia-novidades](guia-novidades.md). Os testes abaixo usam só dados de mentira. **Nada foi provado em jogo, conta ou Windows reais.**
 
-**Resultado dos testes, antes da revisão do Codex** (depois dela haverá outra rodada):
-- Conferência dos tipos e compilação: ok.
-- Sem tela: 582 passaram, nenhuma falha.
-- De tela: 59 de 62 passaram na rodada geral. Os outros 3 (som dos consoles, jogos adicionados e pausa na segunda tela com escala de 300%) falharam por erro dos próprios testes, que foram corrigidos e passaram.
+**Resultado dos testes**
+- **Antes do Codex** (commit `5d85fb6`): tipos e compilação ok; 598 sem tela e 62 de 62 de tela passaram.
+- **Revisão do Codex:** 20 consertos, 2 deles críticos, nos saves: uma troca podia passar por cima de um save que apareceu no meio, e desfazer uma troca com erro podia apagar o que outro programa tinha gravado. Ele rodou 326 testes de 15 arquivos sem tela, incluindo a rodada longa dos saves, e nenhum de tela.
+- **Conferência da equipe:** 16 consertos ficaram como estavam. 3 foram ajustados: fechar o emulador (deixava programas dele abertos), franquia renomeada entre dois PCs e marca velha de conflito da Steam (podia travar a cópia). 1 foi desfeito: a música parava ao trocar de janela, e o certo é continuar.
+- **Rodada final** (28/12/2026, depois dos consertos do Codex): tipos e compilação ok; 626 de 626 sem tela e 62 de 62 de tela, todos de primeira.
+- **Repetição depois do último conserto de fechar jogo:** 627 de 627 sem tela; 7 de 7 de tela (`pause`, `pause-skins`, `keyboard`, `quick-panel`, `meter`, `retro-game` e `cloud`); e a rodada longa dos saves (`11,40,60`), com 115 de 115 em `cloud.cjs`.
 
 | O que entrou | Testes escritos | Falta no uso real |
 | :--- | :--- | :--- |
-| Pausa no monitor inteiro, uma pergunta só para fechar o jogo e teclado da tela só com A ou clique | `pause.cjs` (18) | Barra do Windows escondida; fechar jogo de PC e emulador e conferir o save |
+| Pausa no monitor inteiro, fechar o jogo com tudo o que ele abriu e teclado da tela só com A ou clique | `pause.cjs` (27) | Barra do Windows escondida; fechar jogo de PC, RetroArch e port, e conferir o save |
 | Som de passar mais grave; no Retrô, texto fora da caixa, "Últimos jogados" no lugar de "Todos" e perfil pelo controle | `retro-shelf.cjs` (7) e `retro-shelf-ui.cjs` | Ouvir o som e ver a estante na TV |
-| Fundo da Biblioteca: cores, papéis animados e vídeo com som | `library-background.cjs` (7) e `library-background-ui.cjs` | Fluidez com vídeo grande e troca com a música |
+| Fundo da Biblioteca: cores, papéis animados e vídeo com som | `library-background.cjs` (8) e `library-background-ui.cjs` | Fluidez com vídeo grande e troca com a música |
 | Sensores da placa de vídeo e medidor por cima do jogo | `performance-monitor.cjs` (11), `hud.cjs` (15) e `meter-ui.cjs` | Comparar com o Gerenciador de Tarefas; medidor em jogo de PC e emulador |
-| FPS com permissão pelo botão | `fps.cjs` (26) | O roteiro inteiro da permissão e o número em jogo real |
+| FPS com permissão pelo botão | `fps.cjs` (30) | O roteiro inteiro da permissão e o número em jogo real |
 | ROMs do Drive só com login, na aba "Nuvem e Google Drive" | `drive-roms.cjs` (53) e `google-tab-ui.cjs` | Login com conta real |
-| Franquias organizadas sozinhas | `franchises.cjs` (16) e `franchises-ui.cjs` | Ver se os grupos fazem sentido na biblioteca real |
-| Saves: modo cópia com a Steam, dúvida que não se perde, troca interrompida, contas da Steam, busca da pasta e versão guardada por segurança | `cloud.cjs` (85, com sorteio) e `cloud-ui.cjs` | Tudo: Steam, Drive, dois PCs e GameModeSync de verdade |
+| Franquias organizadas sozinhas | `franchises.cjs` (17) e `franchises-ui.cjs` | Ver se os grupos fazem sentido na biblioteca real |
+| Saves: modo cópia com a Steam, dúvida que não se perde, troca interrompida, contas da Steam, busca da pasta e versão guardada por segurança | `cloud.cjs` (115, com sorteio) e `cloud-ui.cjs` | Tudo: Steam, Drive, dois PCs e GameModeSync de verdade |
 
 **Decisões**
 - Temperatura da CPU fica de fora: exigiria um driver, e a regra do projeto é não usar nenhum.

@@ -62,12 +62,18 @@ export class FpsAccess {
     const { account, member, ours } = this.look();
     if (!account || member === undefined) return this.fail('O Windows não deixou conferir esta conta.');
     if (!ours) return this.fail(fpsText.notOurs);
+    if (!account.trusted) return this.fail('O launcher foi aberto com outra conta. Abra na sua e tente de novo.');
     if (!member) { dropFile(this.file); return this.state(); }
     return this.finish(await this.system.run(accessCommand('Remove', account.sid)), false);
   }); }
 
   /** Vale o que o Windows mostra depois, não o que o comando respondeu. */
   private finish(result: RunResult, wanted: boolean): FpsAccessReply {
+    // Outra pessoa pode ter dado a permissão enquanto o aviso estava aberto.
+    if (wanted && (result === 'refused' || result === 'failed')) {
+      dropFile(this.file);
+      return result === 'refused' ? { ...this.state(), refused: true } : this.fail('O Windows não fez a mudança.');
+    }
     const { account, member, ours } = this.look();
     // Sem conseguir conferir, ou se o Windows ainda pode concluir, a anotação fica.
     if (member === false && result !== 'slow') dropFile(this.file);

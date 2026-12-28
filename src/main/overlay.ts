@@ -2,7 +2,7 @@ import { BrowserWindow, screen } from 'electron';
 import { inputAvailable, typeKey } from './native/sendInput';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { alive, closeRetro, closeSteam, closeTargets, hasWindow, previousWindow, processTarget, shutdown, steamTargets, suspend, volume, type Target } from './native/windows';
+import { alive, closeRetro, closeSteam, closeTargets, hasWindow, openedBy, previousWindow, processFamily, shutdown, steamTargets, suspend, volume, type Target } from './native/windows';
 import type { PauseInfo, PauseReply } from '../shared/pause';
 
 export interface RunningGame extends PauseInfo {
@@ -11,6 +11,13 @@ export interface RunningGame extends PauseInfo {
   pid?: number;
 }
 type Pending = { token: string; execute: () => Promise<PauseReply> };
+/** Vários processos do mesmo programa aparecem uma vez, com a quantidade. */
+const names = (files: string[]) => {
+  const all = files.map(file => path.basename(file));
+  return [...new Set(all)].map(name => { const n = all.filter(x => x === name).length; return n > 1 ? `${name} (${n})` : name; }).join(' · ');
+};
+/** Só o que cabe na pergunta, até 8 nomes. O resto não é fechado escondido: vai para a pergunta seguinte. */
+const fit = (list: Target[]) => { const shown = new Set([...new Set(list.map(t => path.basename(t.file)))].slice(0, 8)); return list.filter(t => shown.has(path.basename(t.file))); };
 const unavailable = { error: 'Ação indisponível neste PC.' };
 
 // O Windows encolhe a janela nova para o espaço fora da barra de tarefas. Só o tamanho pedido depois vale para o monitor inteiro.
@@ -40,6 +47,8 @@ export class Overlay {
   private targetWindow?: ReturnType<typeof previousWindow>;
   private pending?: Pending;
   private busy = false;
+  /** Fechando um emulador, ou com uma resposta disso na tela: o fim da partida não tira o menu antes da hora. */
+  private held = false;
   private previous?: ReturnType<typeof previousWindow>;
   private game?: RunningGame;
   constructor(private main: BrowserWindow, readonly url: string,
@@ -87,7 +96,7 @@ export class Overlay {
     });
     // O jogo fechou sozinho com o menu aberto: o menu sai junto.
     clearInterval(this.watch);
-    if (this.game && !this.demo) this.watch = setInterval(() => { if (this.window !== win) return; if (!this.busy && !this.mode && !this.current()) this.leave(); }, 700);
+    if (this.game && !this.demo) this.watch = setInterval(() => { if (this.window !== win) return; if (!this.busy && !this.held && !this.mode && !this.current()) this.leave(); }, 700);
     this.watch?.unref?.();
     void win.loadURL(this.url).catch(() => { if (this.window === win) this.dismiss(); });
   }
@@ -118,6 +127,12 @@ export class Overlay {
   dismiss(destination?: 'home' | 'settings' | 'discord' | 'shelf' | 'quit') {
     const win = this.window;
     if (!win) return;
+    if (destination === 'quit' && this.held) {
+      // O fim da partida traz o launcher para a frente; o foco volta para o menu.
+      setTimeout(() => { if (this.window === win) win.focus(); }, 150);
+      return;
+    }
+    this.held = false;
     const external = !!this.mode;
     const restoreQuick = this.quick && !this.game;
     if(this.mode && !this.main.isDestroyed())this.main.webContents.send('pause:block',false);
@@ -144,8 +159,13 @@ export class Overlay {
     if (destination) this.main.webContents.send('pause:route', destination);
   }
 
-  /** O jogo acabou: fecha o menu e volta ao launcher, sem tentar trazer a janela do jogo de volta. */
-  private leave() { this.game = undefined; this.quick = false; this.previous = undefined; this.dismiss(); }
+  /** O jogo acabou: fecha o menu e volta ao launcher, sem tentar trazer a janela do jogo de volta. Se outro já começou, vai para ele. */
+  private leave() { this.follow(); this.quick = false; this.dismiss(); }
+  private follow() {
+    const now = this.current();
+    this.game = now && now.start !== this.game?.start ? now : undefined;
+    this.previous = undefined;
+  }
 
   private sameGame() {
     const now = this.current();
@@ -162,7 +182,7 @@ export class Overlay {
   /** Uma pergunta só. Depois do sim, o launcher força sozinho o que não fechar. */
   private async prepareClose(win: BrowserWindow, game: RunningGame): Promise<PauseReply> {
     const confirm = (files: string[], execute: Pending['execute']) => this.ask('Fechar ' + game.title + '?',
-      'O que você não salvou dentro do jogo será perdido. Vai fechar: ' + files.map(file => path.basename(file)).join(' · '), 'Fechar jogo', execute,
+      'O que você não salvou dentro do jogo será perdido. Vai fechar: ' + names(files), 'Fechar jogo', execute,
       'Fechando o jogo… Se ele não sair em alguns segundos, o launcher força.');
     if (this.demo) return confirm(['Jogo.exe', 'Motor.exe'], async () => unavailable);
     const same = () => this.window === win && this.sameGame();
@@ -173,14 +193,37 @@ export class Overlay {
       return confirm(targets.map(t => t.file), () => this.closeGame(win, targets, same, (left, force) =>
         typeof game.target === 'number' ? closeSteam(dir!, left, same, force) : closeTargets(list, left, same, force)));
     }
-    const pid = game.pid, emulator = pid ? processTarget(pid) : undefined;
-    if (!pid || !emulator) return { error: 'O emulador original já saiu.' };
-    return confirm([emulator.file], () => this.closeGame(win, [emulator], same, async (left, force) => !!left.length && same() && closeRetro(pid, force), true));
+    const family = game.pid ? fit(processFamily(game.pid)) : [];
+    if (!family.length) return { error: 'O emulador original já saiu.' };
+    return confirm(family.map(t => t.file), () => this.closeFamily(win, game, family));
+  }
+
+  /** A partida acaba quando o emulador sai, mas um programa que ele abriu pode continuar: a conferência vai até o fim da lista confirmada. */
+  private async closeFamily(win: BrowserWindow, game: RunningGame, family: Target[]): Promise<PauseReply> {
+    const same = () => { const now = this.current(); return this.window === win && (!now || typeof now.target === 'object' && now.start === game.start); };
+    this.held = true;
+    return this.closeGame(win, family, same, async (left, force) =>
+      same() && (await Promise.all(left.filter(alive).map(t => closeRetro(t.pid, force)))).every(Boolean), async () => {
+      // Abriu depois da pergunta: não foi confirmado, então não fecha sem perguntar.
+      let late = openedBy(family);
+      if (late.length) { await new Promise(resolve => setTimeout(resolve, 1000)); late = late.filter(alive); }
+      if (!late.length) return;
+      if (!same()) return this.other(win);
+      late = fit(late);
+      return this.ask('Fechar também o que ficou aberto?', 'O jogo tinha aberto e ainda não fechou: ' + names(late.map(t => t.file)) + '. O que não foi salvo será perdido.',
+        'Fechar', () => this.closeFamily(win, game, late), 'Fechando… Se não sair em alguns segundos, o launcher força.');
+    });
+  }
+
+  /** Outra partida começou no meio: parou de conferir, então não dá para dizer que fechou. O menu passa a ser o do jogo novo. */
+  private other(win: BrowserWindow): PauseReply {
+    if (this.window === win) this.follow();
+    return { error: 'Outro jogo abriu. O anterior pode continuar aberto.' };
   }
 
   // Primeiro o pedido normal: é nele que o jogo e o emulador gravam o save. Só os processos confirmados são forçados.
   private async closeGame(win: BrowserWindow, targets: Target[], same: () => boolean,
-    end: (left: Target[], force: boolean) => Promise<boolean>, emulator = false): Promise<PauseReply> {
+    end: (left: Target[], force: boolean) => Promise<boolean>, rest?: () => Promise<PauseReply | undefined>): Promise<PauseReply> {
     if (!same()) return unavailable;
     this.freezer?.thaw();
     const shown = hasWindow(targets);
@@ -188,7 +231,7 @@ export class Overlay {
       for (let i = 0; same() && targets.some(alive); i++) {
         const closed = shown && !hasWindow(targets);
         // No PC pode sobrar só um processo de apoio, sem janela: o jogo já fechou.
-        if (closed && !emulator && i >= 20) return true;
+        if (closed && !rest && i >= 20) return true;
         if (i >= (closed ? saving : tries)) return false;
         await new Promise(resolve => setTimeout(resolve, 100));
       }
@@ -201,7 +244,10 @@ export class Overlay {
       await end(targets.filter(alive), true);
       if (!await gone(30, 30)) return { error: 'Não foi possível fechar o jogo.' };
     }
-    if (this.window === win) this.leave();
+    if (rest && !same() && targets.some(alive)) return this.other(win);
+    const more = await rest?.();
+    if (more) return more;
+    if (this.window === win) { this.held = false; this.leave(); }
     return {};
   }
 
@@ -212,6 +258,7 @@ export class Overlay {
     try {
       const pending = this.pending;
       this.pending = undefined;
+      this.held = false;
       if (action === 'resume') { this.dismiss(); return {}; }
       if(action==='type'){
         if(this.mode==='keyboard' && !this.demo && !this.targetWindow?.active())return {error:'Volte à janela indicada para digitar.'};

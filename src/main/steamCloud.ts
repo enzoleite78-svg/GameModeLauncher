@@ -167,8 +167,8 @@ export class SteamCloud {
     return { folders: here.slice(0, 8), whole };
   }
 
-  /** Compara os arquivos deste PC com os que a Steam anotou na última sincronização. Só lê. */
-  async integrity(id: number, account: string | null, dirs: Partial<Record<number, string>>, signal?: AbortSignal): Promise<SteamCheck | null> {
+  /** Compara os arquivos deste PC com os que a Steam anotou na última sincronização. Só lê. `found` recebe o caminho dos iguais. */
+  async integrity(id: number, account: string | null, dirs: Partial<Record<number, string>>, signal?: AbortSignal, found?: string[]): Promise<SteamCheck | null> {
     const root = this.steam();
     if (!root || !account) return null;
     const user = path.join(root, 'userdata', account, String(id));
@@ -186,7 +186,7 @@ export class SteamCloud {
       const stat = await fs.stat(file).catch(() => null);
       if (!stat?.isFile()) out.missing.push(name);
       else if (stat.size !== Number(vstr(f, 'size')) || await sha1(file, signal) !== vstr(f, 'sha')?.toLowerCase()) out.changed.push(name);
-      else out.same++;
+      else { out.same++; found?.push(file); }
     }
     return out;
   }

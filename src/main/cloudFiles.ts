@@ -25,7 +25,7 @@ const powerOf2 = (n: number) => n >= 512 && (n & (n - 1)) === 0;
 export async function hashFile(file: string, copy?: (chunk: Buffer) => Promise<unknown> | void) {
   const handle = await fs.open(file, 'r');
   try {
-    const { size } = await handle.stat(), hash = createHash('sha256');
+    const { size, mtimeMs, ctimeMs } = await handle.stat(), hash = createHash('sha256');
     // Saves de GBA têm 16 bytes de relógio no fim: eles não contam.
     const until = size > 16 && powerOf2(size - 16) ? size - 16 : Infinity;
     const buffer = Buffer.allocUnsafe(Math.min(1 << 18, Math.max(1, size)));
@@ -45,12 +45,13 @@ export async function hashFile(file: string, copy?: (chunk: Buffer) => Promise<u
       }
       at += bytesRead;
     }
-    if (at !== size) throw new SaveBusy('O save mudou enquanto era lido.');
+    const end = await handle.stat();
+    if (at !== size || end.size !== size || end.mtimeMs !== mtimeMs || end.ctimeMs !== ctimeMs) throw new SaveBusy('O save mudou enquanto era lido.');
     return { sha: hash.digest('hex'), blank, size };
   } finally { await handle.close(); }
 }
 
-const known = new Map<string, { size: number; mtime: number; sha: string; blank: boolean }>();
+const known = new Map<string, { size: number; mtime: number; ctime: number; ino: number; sha: string; blank: boolean }>();
 
 /** `fresh` relê tudo; sem ele, arquivos que não mudaram de data nem tamanho usam a última leitura. `open`: o jogo está abrindo, então um arquivo preso não impede de ver os outros. */
 export async function look(folder: string, fresh = true, open = false, tries = 5): Promise<Snapshot> {
@@ -68,13 +69,22 @@ export async function look(folder: string, fresh = true, open = false, tries = 5
       if (!stat) continue;
       if ((bytes += stat.size) > MAX_BYTES) return 'A pasta passa de 2 GB: não parece uma pasta de saves.';
       let seen = known.get(full);
-      if (fresh || !seen || seen.size !== stat.size || seen.mtime !== stat.mtimeMs || Date.now() - stat.mtimeMs < 3000) {
-        const read = await hashFile(full).catch(err => { if (open && (err instanceof SaveBusy || err.code !== 'ENOENT' || tries < 2)) return null; throw err; });
+      // Uma cópia trazida pela Steam pode manter a data e o tamanho do arquivo anterior.
+      const meta = { size: stat.size, mtime: stat.mtimeMs, ctime: stat.ctimeMs, ino: stat.ino };
+      if (seen && (seen.size !== meta.size || seen.mtime !== meta.mtime || seen.ctime !== meta.ctime || seen.ino !== meta.ino)) seen = undefined;
+      if (fresh || !seen || Date.now() - stat.mtimeMs < 3000) {
+        const read = await hashFile(full).catch(err => {
+          if (open && (err.code !== 'ENOENT' || tries < 2)) {
+            if (err instanceof SaveBusy || err.code === 'ENOENT') seen = undefined;
+            return null;
+          }
+          throw err;
+        });
         if (read) {
-          seen = { size: stat.size, mtime: stat.mtimeMs, sha: read.sha, blank: read.blank };
+          seen = { ...meta, sha: read.sha, blank: read.blank };
           if (known.size > MAX_FILES) known.clear();
           known.set(full, seen);
-        } else if (!seen || seen.size !== stat.size || seen.mtime !== stat.mtimeMs) { held.push(name); seen = { size: stat.size, mtime: stat.mtimeMs, sha: HELD, blank: false }; }
+        } else if (!seen) { held.push(name); seen = { ...meta, sha: HELD, blank: false }; }
       }
       data ||= !seen.blank;
       newest = Math.max(newest, stat.mtimeMs);

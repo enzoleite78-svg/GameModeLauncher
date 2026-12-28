@@ -27,7 +27,7 @@ export const TONE = (s: CloudStatus) => s === 'synced' ? 'ok' : ['conflict', 'st
 const STEAM = {
   synced: ['Sincronizado', 'ok', 'A Steam já guardou os saves deste jogo na nuvem dela.'],
   pending: ['Falta sincronizar', 'wait', 'A Steam termina a sincronização quando o jogo for aberto ou fechado.'],
-  conflict: ['Conflito na Steam', 'alert', 'Ao abrir o jogo, a Steam pergunta qual save usar.'],
+  conflict: ['Conflito na Steam', 'alert', 'Ao abrir o jogo, a Steam pergunta qual save usar. Se você já escolheu, feche e abra a Steam e tente de novo.'],
   off: ['Desligada', 'wait', 'A nuvem deste jogo está desligada na Steam. Dá para ligar nas propriedades do jogo.'],
   idle: ['Disponível', 'ok', 'A Steam cuida dos saves deste jogo quando ele é aberto por ela.'],
 } as const;

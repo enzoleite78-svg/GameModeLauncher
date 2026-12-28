@@ -159,14 +159,20 @@ export class SaveDatabase {
 
   /** `sure`: a única pasta certa. Na dúvida entre jogos, pastas ou contas, a pessoa escolhe. `xbox`: há save da loja do Xbox, que fica de fora. `guess`: o jogo que parece ser, quando só a pasta ou o programa dele bate. */
   async folders(game: { name: string; steam: number; dir?: string; exe?: string; /** Conta em uso na Steam (o número curto). */ account?: string | null }, at: Places): Promise<{ folders: string[]; sure?: string; xbox: boolean; known: boolean; guess?: string }> {
-    const rules = await this.load(), named = () => { const same = rules.filter(r => sameName(r.name, game.name)); return same.find(r => r.name === game.name) ?? (same.length === 1 ? same[0] : undefined); };
+    const rules = (await this.load()).filter(r => !game.steam || !r.steam || r.steam === game.steam), named = () => { const same = rules.filter(r => sameName(r.name, game.name)); return same.find(r => r.name === game.name) ?? (same.length === 1 ? same[0] : undefined); };
     const sureRule = (game.steam ? rules.find(r => r.steam === game.steam) : undefined) ?? named(), rule = sureRule ?? await this.guess(game, rules);
     const found: (FoundFolder & { save: string })[] = [];
     let xbox = false;
     for (const save of rule?.saves ?? []) for (const f of await resolveRule(save, at, game)) {
       if (xboxSave(f.dir)) { xbox = true; continue; }
       // Dentro da Steam, a pasta de outra conta é de outra pessoa. Sem saber a conta em uso, nenhuma serve.
-      if (save.startsWith('<root>/userdata/<storeUserId>') && f.users[0] !== game.account) continue;
+      if (at.steam) {
+        const rel = path.relative(path.join(at.steam, 'userdata'), f.dir);
+        if (!path.isAbsolute(rel) && !/^\.\.(?:[\\/]|$)/.test(rel)) {
+          const [account, app] = rel.split(/[\\/]/);
+          if (!game.account || account !== game.account || !game.steam || app !== String(game.steam)) continue;
+        }
+      }
       // Uma dentro da outra: fica a de fora.
       if (found.some(x => overlap(x.dir, f.dir) && x.dir.length <= f.dir.length)) continue;
       for (let i = found.length; i--;) if (overlap(found[i].dir, f.dir)) found.splice(i, 1);

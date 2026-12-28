@@ -163,13 +163,13 @@ function judge(link: Link, game: CloudRecord, list: Drift[], still?: boolean) {
   const back = seen.filter(x => x.v || x.d.old);
   const id = 'R' + createHash('sha256').update(back.map(x => stamp(x.d.p, x.d.sha)).sort().join()).digest('hex').slice(0, 16), pair = id + '>' + (game.atual ? sign(game.atual.arquivos) : '');
   // Nesse caso, um sim da pessoa vale sempre para estes conteúdos. Sem isso, só para a mesma troca.
-  const settled = !!link.answered?.some(a => still ? a.startsWith(id + '>') : a === pair && !revived(game) && !losing(game, []));
+  const settled = !revived(game) && !!link.answered?.some(a => still ? a.startsWith(id + '>') : a === pair && !losing(game, []));
   return { doubt: back.length && !settled ? pair : null, stray: Object.fromEntries([...seen.map(x => x.d), ...list.filter(d => !d.sha && base.has(d.p))].filter(d => d.odd).map(d => [d.p, d.was])) };
 }
 /** A Steam trouxe o save do outro PC, que já está no Drive? Devolve o que ficou diferente, fora o log que o jogo muda em toda abertura; nada, se ela não trouxe. */
 function brought(l: Link, game: CloudRecord, cloud: Version, photo: NonNullable<Link['photos']>[number]) {
   const base = new Map(l.base?.files.map(f => [f.caminho.toLowerCase(), short(f.sha256)])), theirs = new Map([...byPath(cloud.arquivos)].map(([p, f]) => [p, short(f.sha256)]));
-  const here = closedFiles(l), noise = new Set(photo.drift?.filter(d => scrap(d.p) && !d.odd).map(d => d.p));
+  const here = closedFiles(l), noise = new Set(photo.drift?.filter(d => scrap(d.p) && !d.odd && !l.steamed?.includes(d.p)).map(d => d.p));
   for (const d of photo.drift ?? []) if (d.sha) here.set(d.p, d.sha); else here.delete(d.p);
   const news = [...theirs].filter(([p, sha]) => base.get(p) !== sha && here.get(p) === sha);
   if (!news.length || photo.own || l.account && photo.account !== l.account) return null;
@@ -421,6 +421,8 @@ export class CloudSync {
       if (cloudId && Object.values(links).some(l => l.id === cloudId)) throw new Error('Essa pasta da nuvem já está em uso.');
       const wrong = await this.fix(key) ?? this.half((await this.links())[key]);
       if (wrong) throw new Error(wrong);
+      if (this.owed.length) await this.persist(() => {});
+      if (await this.pending(key)) throw new Error('Resolva a dúvida sobre o save antes de trocar a pasta.');
       await this.attach(key, name, link.folder, cloudId, signal, { mirror: link.mirror, account: link.account });
       this.last.delete(key);
     });
@@ -440,7 +442,11 @@ export class CloudSync {
       id = randomUUID().replace(/-/g, '').slice(0, 12);
       await store.write(`jogos/${id}/jogo.json`, this.bytes({ formato: 1, id, nome: name, automatico: true, criadoUtc: new Date().toISOString(), anteriores: [] }), '', signal);
     }
-    await this.persist(s => { this.drop(s, key); s.links[key] = { id: id!, name, folder: path.resolve(folder), base: null, at: 0, ...(mirror && { mirror }), ...(account && { account }) }; });
+    await this.persist(s => {
+      // Uma foto pode ter registrado uma dúvida enquanto a nuvem respondia.
+      if (doubts(s.links[key]).some(d => !d.idle)) throw new Error('Resolva a dúvida sobre o save antes de trocar a pasta.');
+      this.drop(s, key); s.links[key] = { id: id!, name, folder: path.resolve(folder), base: null, at: 0, ...(mirror && { mirror }), ...(account && { account }) };
+    });
     this.listing = undefined;
     await this.place(id, folder, undefined, signal).catch(() => {});
     await this.announce(signal).catch(() => {});
@@ -475,7 +481,7 @@ export class CloudSync {
   /** O que a pessoa ainda precisa resolver, mesmo sem internet ou antes da primeira conferência. */
   async pending(key: string, hold?: string) { const list = doubts((await this.links())[key]).filter(d => !d.idle); return list.length ? tell(list, { hold }) : null; }
   /** null = não há mais troca no meio: a pasta está inteira, ou não dava para desfazer e virou dúvida. Um texto = não dá para mexer agora, e nem uma escolha vale até lá. */
-  private async fix(key: string): Promise<string | null> {
+  private async fix(key: string, rollback = false): Promise<string | null> {
     const trade = (await this.links())[key]?.trade;
     if (!trade) return null;
     // O save mudou depois da queda, ou a cópia não serve: a pessoa escolhe, e a dúvida só sai com a escolha terminada.
@@ -486,7 +492,7 @@ export class CloudSync {
     // A pasta inteira precisa ser explicada pela troca: um arquivo a mais, a menos ou diferente é progresso de alguém.
     const known = !here.missing && trade.before && trade.files.every(f => isNew(f) || isOld(f)) && [...before].every(([p, f]) => wanted.has(p) || sha(p) === f.sha256) && [...now.keys()].every(p => wanted.has(p) || before.has(p));
     if (!known) return giveUp();
-    if (!trade.files.every(isNew) && !trade.files.every(isOld)) {
+    if ((rollback || !trade.files.every(isNew)) && !trade.files.every(isOld)) {
       const open = await this.o.running(key);
       if (open) return `Uma troca de save parou no meio. Feche ${open} para o launcher voltar o de antes.`;
       const back = trade.files.filter(isNew);
@@ -906,24 +912,22 @@ export class CloudSync {
       }
       const copy = here.files.length ? await this.copy(key, link, here, reason) : null;
       const again = await look(link.folder);
-      if (!here.missing && (again.error || !sameFiles(again.files, here.files))) throw new Error('O save mudou durante o download. Tente de novo.');
-      const done: Trade['files'] = [];
+      if ((again.error && !(here.missing && again.missing)) || !sameFiles(again.files, here.files)) throw new Error('O save mudou durante o download. Tente de novo.');
       const trade: Trade = { folder: link.folder, copy, before: light(here.files), files: wanted.map(f => { const old = mine.get(f.caminho.toLowerCase()); return { to: f.caminho, sha: f.sha256, old: old ? { caminho: old.caminho, sha: old.sha256 } : null }; }) };
       await this.persist(s => { const l = s.links[key]; if (l) { l.trade = trade; delete l.trip; } });
       try {
         let checked = 0;
-        for (const [i, f] of wanted.entries()) {
+        for (const f of wanted) {
           signal?.throwIfAborted();
           if (Date.now() - checked > 250) { const open = await this.o.running(key); if (open) throw new Error(`Feche ${open} para sincronizar.`); checked = Date.now(); }
           const target = within(link.folder, f.caminho);
           await fs.mkdir(path.dirname(target), { recursive: true });
           await this.replace(within(path.join(dir, 'x'), f.caminho), target);
-          done.push(trade.files[i]);
         }
         await this.settle(key);
       } catch (err) {
-        // Parou no meio: volta o que já tinha trocado, para não ficar um save misturado. Se nem isso der, a marca fica e tento de novo depois.
-        await this.undo(trade, done).then(() => this.settle(key)).catch(() => {});
+        // Antes de desfazer, confere o progresso e a cópia como faria depois de uma queda.
+        await this.fix(key, true).catch(() => {});
         throw err;
       }
     });
@@ -938,7 +942,9 @@ export class CloudSync {
     await copyFolder(link.folder, dir, here.files);
     if (!sameFiles((await look(dir)).files, here.files)) throw new Error('Não consegui guardar a cópia do save atual. Nada mudou.');
     // Guarda as 10 mais novas. As de conflito nunca saem sozinhas.
-    const old = (await fs.readdir(root)).filter(n => /^\d{4}-\d\d-\d\d_[\d-]+-antes-de-\w+$/.test(n)).sort().reverse().slice(COPIES);
+    // O relógio pode ter voltado. A cópia desta troca precisa sobreviver até para desfazê-la.
+    const automatic = /^\d{4}-\d\d-\d\d_[\d-]+-antes-de-\w+$/;
+    const old = (await fs.readdir(root)).filter(n => n !== name && automatic.test(n)).sort().reverse().slice(automatic.test(name) ? COPIES - 1 : COPIES);
     for (const n of old) await fs.rm(path.join(root, n), { recursive: true, force: true }).catch(() => {});
     return dir;
   }

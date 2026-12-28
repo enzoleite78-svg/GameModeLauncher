@@ -1,12 +1,12 @@
 // Robô das franquias: agrupa os jogos da biblioteca pela franquia que a Steam guarda neste PC. Só leitura local, sem internet.
 // Franquia feita à mão nunca muda sozinha: ela só recebe sugestões.
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import type { Franchise, FranchiseMemory, FranchiseNotice, FranchiseRobotState, FranchiseSuggestion, Organization } from '../shared/organization';
 import { pcId } from '../shared/stores';
 import type { Game } from '../shared/types';
-import { bare, norm } from './boxArt';
+import { bare, franchiseId, most, seriesKey, tidy } from './franchiseNames';
+export { franchiseId };
 import type { CatalogStore } from './catalog';
 import { appInfoFiles, child, readAppInfo, type Node } from './steamCloud';
 
@@ -16,7 +16,6 @@ export interface Facts { series: string[]; studios: string[]; date: number; off?
 
 const steamApp = (g: RobotGame) => g.id.startsWith('steam:') ? Number(g.id.slice(6)) : 0;
 const clean = (v: unknown) => typeof v === 'string' ? v.replace(/[\x00-\x1f\x7f™®©]/g, ' ').replace(/\s+/g, ' ').trim() : '';
-const tidy = (s: string) => norm(s.replace(/[™®©]/g, ''));
 
 export function factsOf(raw: Node): Facts {
   const common = child(child(raw, 'appinfo') ?? raw, 'common'), series: string[] = [], studios: string[] = [];
@@ -36,7 +35,6 @@ const glued = (s: string) => tidy(s).replace(/ /g, '');
 /** Assinaturas, selos e editoras que se cadastram como franquia: "Casa Games", "CasaStudios", "EA Play". */
 const LABEL = /(?:games?|studios?|software|softworks|interactive|entertainment|publishing)$|^(?:ea (?:play|originals|sports)|ubisoft|xbox|playstation|nintendo|steam)\b/;
 const TRIAL = /\b(?:(?:closed|open|public|technical) (?:beta|alpha|test)|beta|demo|playtest|test server)$/;
-const seriesKey = (s: string) => { const all = tidy(s); return all.replace(/ (franchise|series|saga|collection)$/, '') || all; };
 const EDITION = / (?:(?:[a-z0-9]+ )?edition|edicao(?: [a-z0-9]+){0,3}|game of year(?: edition)?|goty|definitive|complete|deluxe|ultimate|enhanced|remaster(?:ed)?|remake|redux|hd|directors cut)$/;
 /** `norm` já trocou os outros algarismos romanos. */
 const NUMBER = / (?:\d{1,4}|2k\d\d|i|x)$/;
@@ -45,11 +43,6 @@ export function baseTitle(name: string) {
   let s = tidy(bare(name)), was = '';
   while (s !== was) { was = s; s = s.replace(EDITION, ''); }
   return s.replace(NUMBER, '');
-}
-/** Sempre o mesmo id para o mesmo nome: dois PCs da conta chegam à mesma franquia. */
-export function franchiseId(key: string) {
-  const h = createHash('sha1').update('franquia:' + key).digest('hex');
-  return `series:${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`;
 }
 
 // ---- decidir ----
@@ -116,7 +109,6 @@ export function planFranchises(games: RobotGame[], facts: ReadonlyMap<number, Fa
   // Franquias apagadas pela pessoa: valem pelo nome ou, com outro nome, por ter no grupo a maior parte dos jogos, e pelo menos dois.
   // A conta é sobre a lista toda, não só sobre o que já carregou. `sure`: tudo carregou e só cabe em um grupo.
   const lost = Object.values(memory.gone ?? {}).map(f => ({ key: seriesKey(f.name), gameIds: f.gameIds, sure: f.gameIds.every(id => (byId.get(id)?.series.size ?? 2) < 2) }));
-  const most = (f: typeof lost[number], ids: Set<string>) => { const n = f.gameIds.filter(id => ids.has(id)).length; return n > 1 && n * 2 > f.gameIds.length; };
   const erased = (key: string, ids: Set<string>) => lost.filter(f => f.key === key || most(f, ids));
   const banned: Group[] = [];
   let learned = false;

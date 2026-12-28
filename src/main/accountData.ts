@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isDeepStrictEqual as same } from 'node:util';
 import { validateCatalog, type Catalog } from './catalog';
+import { editedGroup, erasedGroup } from './franchiseNames';
 import { CloudRace, type CloudStore } from './cloudStore';
 import { emptyRetro, LIMITS, type RetroData } from '../shared/retro';
 import { validAvatar } from '../shared/avatars';
@@ -96,6 +97,12 @@ function keepGone(base: AccountData | undefined, sides: AccountData[], out: Acco
     let gameIds = f.gameIds;
     for (const side of sides) {
       const put = made(side, f.id), here = find(side, f.id), was = find(base, f.id), before = made(base, f.id);
+      if (!here && !was && !before) {
+        // Primeira vez que os dois lados se veem: o que a pessoa já tinha mudado na franquia do robô fica.
+        const theirs = sides.find(s => find(s, f.id)), list = made(theirs, f.id);
+        if (list && editedGroup(f, list)) continue;
+        if (list && erasedGroup(f, side.franchiseMemory?.gone)) return [];
+      }
       if (!put) continue;
       // Se a falta já era conhecida e o outro lado tem, foi a pessoa que pôs de volta.
       if (!here) { if (was || !before) return []; continue; }

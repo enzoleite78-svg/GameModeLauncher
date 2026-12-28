@@ -90,7 +90,7 @@ function fakeWindows() {
   const koffi = { address: b => memory.push(b) - 1, register: f => f, unregister() {}, pointer: x => x, proto: () => 0 };
   const code = buildSync({ entryPoints: ['src/main/native/etw.ts'], bundle: true, platform: 'node', write: false, external: ['./dll'] }).outputFiles[0].text, module = { exports: {} };
   new Function('module', 'exports', 'require', code)(module, module.exports, id => id === './dll' ? { dll: () => name => api[name], native: () => koffi } : require(id));
-  return { live, open: name => module.exports.openFrames(() => true, () => {}, name), end: name => end(live.get(name)) };
+  return { live, api, open: name => module.exports.openFrames(() => true, () => {}, name), end: name => end(live.get(name)) };
 }
 test('dois launchers medem ao mesmo tempo, e um não encerra a sessão do outro', async () => {
   const { sessionName } = load('fps'), A = sessionName?.('C:\\dados\\um'), B = sessionName?.('C:\\dados\\dois'), w = fakeWindows();
@@ -280,4 +280,43 @@ test('conta tirada do grupo por fora: a anotação some, menos enquanto o Window
   // Durante o pedido, a tela pode perguntar. E sem conseguir conferir o grupo, nada é apagado.
   let go; const busy = access(t, { result: new Promise(r => { go = r; }) }), asking = busy.a.enable(); await wait(5); busy.a.state(); assert.ok(fs.existsSync(busy.note)); go('refused'); await asking;
   const blind = access(t, { hidden: true }); fs.writeFileSync(blind.note, JSON.stringify({ sid: ME })); blind.a.state(); assert.ok(fs.existsSync(blind.note));
+});
+
+test('revisão: recusa ou falha ao ativar nunca dá ao launcher a permissão que chegou por fora', async t => {
+  for (const result of ['refused', 'failed']) {
+    let done;
+    const x = access(t, { result: new Promise(r => { done = r; }) });
+    const pending = x.a.enable();
+    x.group.add(ME); done(result);
+    assert.equal((await pending).ours, false);
+    assert.equal(fs.existsSync(x.note), false);
+    assert.ok((await x.a.disable()).error);
+    assert.equal(x.log.length, 1);
+  }
+});
+
+test('revisão: recusar o aviso não deixa pedido pendente se a consulta do grupo falhar', async t => {
+  let done;
+  const x = access(t, { result: new Promise(r => { done = r; }) });
+  const pending = x.a.enable();
+  x.o.hidden = true; done('refused');
+  assert.ok((await pending).refused);
+  assert.equal(fs.existsSync(x.note), false);
+});
+
+test('revisão: conta diferente da sessão também não pode pedir retirada', async t => {
+  const x = access(t);
+  await x.a.enable();
+  x.o.account = { sid: ME, trusted: false };
+  assert.ok((await x.a.disable()).error);
+  assert.equal(x.log.length, 1);
+  assert.ok(x.group.has(ME));
+});
+
+test('revisão: falha do leitor de eventos não deixa uma sessão ativa', async () => {
+  const w = fakeWindows();
+  w.api.ProcessTrace.async = (_, n, a, b, done) => done(null, 87);
+  const session = await w.open('perfil');
+  await session.ended; await session.close();
+  assert.equal(w.live.size, 0);
 });

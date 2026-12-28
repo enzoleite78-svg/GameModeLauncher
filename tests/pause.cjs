@@ -154,14 +154,14 @@ test('Steam revalida criação, ignora novos processos e não usa /T nem /F', as
 function menu(game) {
   const calls = [];
   const { Overlay } = load('overlay', { electron: {}, './native/windows': {
-    closeRetro: async (...args) => { calls.push(args); return true; }, alive: t => game.open !== false && !game.gone?.includes(t.pid), hasWindow: () => game.window !== false, processTarget: pid => ({ file: 'C:\\Emu\\emulador.exe', pid }), closeTargets: async (...args) => { calls.push(args); return true; },
+    closeRetro: async (...args) => { calls.push(args); return true; }, alive: t => game.open !== false && !game.gone?.includes(t.pid), hasWindow: () => game.window !== false, processFamily: pid => [{ file: 'C:\\Emu\\emulador.exe', pid }, ...(game.children ?? []).map(id => ({ file: 'C:\\Emu\\filho' + id + '.exe', pid: id }))], openedBy: () => (game.late ?? []).filter(id => !game.gone?.includes(id)).map(id => ({ file: 'C:\\Emu\\tarde' + id + '.exe', pid: id })), closeTargets: async (...args) => { calls.push(args); return true; },
     steamTargets: async () => [{ file: 'Aurora.exe', pid: 15 }],
     closeSteam: async (...args) => { calls.push(args); return true; },
     shutdown: async () => { calls.push('shutdown'); return true; },
     suspend: () => { calls.push('suspend'); return true; },
   } }, (fn, ms) => setTimeout(fn, ms / 20));
-  const overlay = new Overlay({ isDestroyed: () => true }, '', () => game);
-  overlay.window = { destroy() {} };
+  const overlay = new Overlay({ isDestroyed: () => true }, '', () => game.over ? undefined : game);
+  overlay.window = { destroy() {}, focus() {} };
   overlay.game = { ...game };
   return { calls, overlay, invoke: overlay.command.bind(overlay) };
 }
@@ -309,4 +309,116 @@ test('o pause lê pela Gamepad API só os controles sem XInput', () => {
   pads[1].buttons = [{ pressed: false }, { pressed: true }];
   tick();
   assert.deepEqual(actions, ['back']);
+});
+
+test('revisão: emulador que saiu entre pergunta e confirmação não recebe nem o pedido normal pelo PID', async () => {
+  const game = { start: 1, pid: 22, target: { retro: 'Teste' } }, { calls, invoke } = menu(game);
+  const { prompt } = await invoke('close');
+  game.gone = [22]; // A execução identificada na pergunta saiu. O número pode ter outro dono.
+  await invoke('confirm', prompt.token);
+  assert.deepEqual(calls, []);
+});
+
+test('iniciador que abre o jogo como filho: os dois aparecem na pergunta, e só os confirmados são fechados', async () => {
+  const game = { start: 1, pid: 22, children: [23, 24], gone: [], target: { retro: 'Teste' } }, { calls, invoke } = menu(game);
+  const { prompt } = await invoke('close');
+  assert.match(prompt.detail, /emulador\.exe · filho23\.exe · filho24\.exe/);
+  game.children = [23, 24, 25]; // Abriu depois da pergunta.
+  const reply = invoke('confirm', prompt.token);
+  await until(() => calls.length === 3); game.gone = [24];
+  await until(() => calls.length === 5); game.open = false;
+  assert.deepEqual(await reply, {});
+  assert.deepEqual(calls, [[22, false], [23, false], [24, false], [22, true], [23, true]]);
+});
+test('o emulador sai primeiro e a partida acaba: o menu espera e força o filho que ficou', async () => {
+  const game = { start: 1, pid: 22, children: [23], gone: [], target: { retro: 'Teste' } }, { calls, overlay, invoke } = menu(game);
+  const { prompt } = await invoke('close'), reply = invoke('confirm', prompt.token);
+  await until(() => calls.length === 2); game.gone = [22]; game.over = true; overlay.dismiss('quit');
+  assert.ok(overlay.window, 'o menu saiu com o jogo aberto');
+  await until(() => calls.length === 3); game.gone = [22, 23];
+  assert.deepEqual(await reply, {}); assert.equal(overlay.window, undefined); assert.deepEqual(calls[2], [23, true]);
+  // O que não fecha vira aviso, e o aviso fica na tela até a pessoa responder.
+  const stuck = { start: 1, pid: 22, children: [23], gone: [], target: { retro: 'Teste' } }, m = menu(stuck), q = await m.invoke('close');
+  const answer = m.invoke('confirm', q.prompt.token); await until(() => m.calls.length === 2); stuck.gone = [22]; stuck.over = true;
+  assert.match((await answer).error, /Não foi possível/); m.overlay.dismiss('quit'); assert.ok(m.overlay.window);
+  await m.invoke('resume'); assert.equal(m.overlay.window, undefined);
+});
+test('outra partida começa no meio: o menu não diz que fechou nem força o que ficou', async () => {
+  const game = { start: 1, pid: 22, children: [23], gone: [], target: { retro: 'Teste' } }, { calls, overlay, invoke } = menu(game);
+  const { prompt } = await invoke('close'), reply = invoke('confirm', prompt.token);
+  await until(() => calls.length === 2); game.start = 2;
+  assert.match((await reply).error, /Outro jogo abriu/); assert.equal(calls.length, 2);
+  // O fim de outra partida não tira o aviso. Continuar vai para o jogo novo, não para o antigo nem para o launcher por cima dele.
+  overlay.dismiss('quit'); assert.ok(overlay.window);
+  const fronts = []; overlay.main.isDestroyed = () => false; overlay.previous = undefined; overlay.freezer = { thaw() {}, front: g => { fronts.push(g.start); return true; } };
+  await invoke('resume'); assert.equal(overlay.window, undefined); assert.deepEqual(fronts, [2]);
+});
+test('programa que nasceu depois da confirmação: não fecha sozinho nem some da vista, vira outra pergunta', async () => {
+  for (const yes of [true, false]) {
+    const game = { start: 1, pid: 22, late: [30], gone: [], target: { retro: 'Teste' } }, { calls, overlay, invoke } = menu(game);
+    const first = await invoke('close'), reply = invoke('confirm', first.prompt.token);
+    await until(() => calls.length === 1); game.gone = [22]; game.over = true;
+    const { prompt } = await reply; assert.match(prompt.detail, /ainda não fechou: tarde30\.exe/); assert.deepEqual(calls, [[22, false]]);
+    overlay.dismiss('quit'); assert.ok(overlay.window);
+    if (!yes) { await invoke('cancel'); await invoke('confirm', prompt.token); assert.equal(calls.length, 1); overlay.dismiss('quit'); assert.equal(overlay.window, undefined); continue; }
+    const last = invoke('confirm', prompt.token); await until(() => calls.length === 2); game.gone = [22, 30];
+    assert.deepEqual(await last, {}); assert.deepEqual(calls[1], [30, false]); assert.equal(overlay.window, undefined);
+  }
+});
+test('lista enorme: nada é fechado sem aparecer na pergunta', async () => {
+  const game = { start: 1, pid: 22, children: [1, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9], target: { retro: 'Teste' } }, { invoke } = menu(game);
+  assert.match((await invoke('close')).prompt.detail, /Vai fechar: emulador\.exe · filho1\.exe \(3\) · filho2\.exe .*filho7\.exe$/);
+  // O que não coube na pergunta não é fechado escondido: vira a seguinte.
+  Object.assign(game, { gone: [], late: [8, 9] }); const m = menu(game), first = await m.invoke('close'), reply = m.invoke('confirm', first.prompt.token);
+  await until(() => m.calls.length === 10); game.gone = [22, 1, 2, 3, 4, 5, 6, 7]; game.over = true;
+  assert.match((await reply).prompt.detail, /tarde8\.exe · tarde9\.exe/); assert.ok(!m.calls.some(c => c[0] === 8 || c[0] === 9));
+});
+/** Um Windows de mentira: [número, quem abriu, arquivo, criação, tem janela]. */
+function fakeWindows(rows) {
+  let at = 0; const row = id => rows.find(r => r[0] === Number(id));
+  const next = (_, e) => { const r = rows[at++]; if (!r) return 0; e.writeUInt32LE(r[0], 8); e.writeUInt32LE(r[1], 32); return 1; }, wins = () => rows.filter(r => r[4]);
+  const api = { CreateToolhelp32Snapshot: () => { at = 0; return 1; }, Process32FirstW: next, Process32NextW: next, CloseHandle: () => 1, OpenProcess: (_, __, id) => row(id)?.[2] ? id : 0,
+    QueryFullProcessImageNameW: (h, _, file, size) => { size.writeUInt32LE(file.write(row(h)[2], 'utf16le') / 2); return 1; }, GetProcessTimes: (h, created) => { created.writeBigUInt64LE(BigInt(row(h)[3])); return 1; },
+    FindWindowExW: (_, after) => { const w = wins(), i = after ? w.findIndex(r => r[0] === after) + 1 : 0; return w[i]?.[0] ?? 0; }, IsWindowVisible: () => 1, IsIconic: () => 0, GetWindowThreadProcessId: (h, pid) => { pid.writeUInt32LE(h); return 1; } };
+  return load('native/windows', { './dll': { system32: 'C:\\Windows\\System32', dll: () => name => api[name] } });
+}
+test('família: quem entra e quem fica de fora', { skip: process.platform !== 'win32' }, () => {
+  const sys = 'C:\\Windows\\System32\\', emu = 'D:\\Emu\\emu.exe', ids = list => list.map(t => t.pid);
+  const rows = window => [[1, 0, '', 0], [10, 1, emu, 100, window], [11, 10, 'D:\\Emu\\bin\\motor.exe', 110], [12, 10, 'D:\\Emu\\velho.exe', 90], [13, 10, sys + 'conhost.exe', 110], [14, 10, 'C:\\Web\\chrome.exe', 110],
+    [15, 10, sys + 'cmd.exe', 110], [16, 15, 'D:\\Emu\\jogo.exe', 120], [17, 10, 'C:\\Editor\\editor.exe', 110], [18, 17, 'C:\\Editor\\ajuda.exe', 120], [19, 1, 'D:\\Emu\\outro.exe', 110], [20, 11, '', 0]];
+  assert.deepEqual(ids(fakeWindows(rows(true)).processFamily(10)), [10, 11, 16], 'o editor aberto pelo emulador é da pessoa');
+  assert.deepEqual(ids(fakeWindows(rows(false)).processFamily(10)), [10, 11, 17, 16, 18], 'iniciador sem janela abre o jogo de outra pasta');
+  // O pai saiu e o número foi para outro programa: só o que nasceu antes da troca é da família.
+  const root = [{ pid: 10, file: emu, created: (b => { b.writeBigUInt64LE(100n); return b.toString('hex'); })(Buffer.alloc(8)) }];
+  assert.deepEqual(ids(fakeWindows([[10, 1, 'C:\\Outro\\x.exe', 200], [11, 10, 'D:\\Emu\\motor.exe', 150], [12, 10, 'D:\\Emu\\depois.exe', 250]]).openedBy(root)), [11]);
+  assert.deepEqual(ids(fakeWindows([[11, 10, 'D:\\Emu\\motor.exe', 150]]).openedBy(root)), [11]);
+  // Quem abriu o jogo já saiu: só entra o da mesma pasta e mais novo que o emulador.
+  assert.deepEqual(ids(fakeWindows([[10, 1, emu, 100, true], [21, 99, 'D:\\Emu\\jogo.exe', 120], [22, 99, 'D:\\Emu\\antigo.exe', 90], [23, 99, 'C:\\Outro\\x.exe', 120]]).processFamily(10)), [10, 21]);
+  // Solto na raiz do disco, nem tudo o que está no disco é da família.
+  assert.deepEqual(ids(fakeWindows([[10, 1, 'D:\\emu.exe', 100, true], [21, 99, 'D:\\Outro\\x.exe', 120], [22, 99, 'D:\\y.exe', 120]]).processFamily(10)), [10]);
+});
+test('processos de verdade: acha o filho e o neto, com a identidade, e deixa de fora o que não é da família', { skip: process.platform !== 'win32' }, async t => {
+  const { spawn } = require('node:child_process'), { processFamily, closeRetro, alive } = load('native/windows'), idle = 'setInterval(()=>{},1e3)', o = { stdio: 'ignore', windowsHide: true, detached: true };
+  const open = depth => depth ? `require('child_process').spawn(process.execPath,['-e',${JSON.stringify(open(depth - 1))}],${JSON.stringify(o)});${idle}` : idle;
+  const parent = spawn(process.execPath, ['-e', open(2)], o), other = spawn(process.execPath, ['-e', idle], o);
+  let family = []; t.after(() => { for (const id of new Set([...family.map(x => x.pid), parent.pid, other.pid])) try { process.kill(id); } catch { /* já saiu */ } });
+  await until(() => (family = processFamily(parent.pid)).length === 3);
+  assert.equal(family[0].pid, parent.pid); assert.ok(!family.some(x => x.pid === other.pid)); assert.ok(family.every(alive));
+  await Promise.all(family.map(x => closeRetro(x.pid, true))); await until(() => !family.some(alive));
+  assert.equal(processFamily(other.pid).length, 1); assert.deepEqual(processFamily(parent.pid), []);
+});
+
+test('revisão: cada pedido fecha só o processo indicado, sem levar filhos fora da confirmação', async () => {
+  const calls = [];
+  const windows = load('native/windows', {
+    './dll': { dll: () => undefined, system32: 'sistema' },
+    'node:child_process': { spawn(_, args) {
+      calls.push(args);
+      const p = new (require('node:events').EventEmitter)();
+      setImmediate(() => p.emit('exit', 0));
+      return p;
+    } },
+  });
+  await windows.closeRetro(22, false); await windows.closeRetro(22, true);
+  assert.deepEqual(calls, [['/PID', '22'], ['/PID', '22', '/F']]);
 });
