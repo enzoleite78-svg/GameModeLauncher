@@ -8,6 +8,7 @@
 | [`docs/compilar-testar-publicar.md`](docs/compilar-testar-publicar.md) | Comandos, testes e o passo a passo de uma versão nova. |
 | [`docs/roadmap.md`](docs/roadmap.md) | O que já foi feito e **o que falta**. |
 | [`docs/historico.md`](docs/historico.md) | Cada versão, o que foi conferido e os testes físicos pendentes. |
+| [`docs/guia-novidades.md`](docs/guia-novidades.md) | Guia para o dono testar as novidades ainda não publicadas. |
 | [`docs/especificacao.md`](docs/especificacao.md) | Ideia original. Onde divergir deste arquivo, vale este. Os desenhos de referência ficam fora do repositório, em `../imagens da interface/` e `../imagens da interface retro/`. |
 
 ## Como está
@@ -20,7 +21,7 @@
 - **EmuFii (AGPL-3.0)**: só inspiração de ideias. **Não copiar código.**
 - **Nenhuma chave de API no repositório.** Cada usuário informa as suas (Steam Web API, SteamGridDB, ScreenScraper, RetroAchievements) nas configurações.
 - **Não distribuir ROMs, BIOS nem arte de jogos.** Imagens vêm do cache local da Steam/CDN em tempo de execução.
-- **ROMs do Google Drive** (pronto, não publicado): o launcher só copia para o PC as que a própria pessoa guardou no Drive dela. Ligação separada da dos saves, só leitura, desligada por padrão, com a chave da pessoa e nunca com a publicada.
+- **ROMs do Google Drive** (pronto, não publicado): o launcher só copia para o PC as que a própria pessoa guardou no Drive dela. Ligação separada da dos saves (outra permissão e outro login), só leitura e desligada até a pessoa entrar. Usa a chave que vem no launcher; a própria só aparece em cópia sem chave ou para quem já usa a sua.
 - Recomps e ports ficam **só no modo Retrô**. RetroArch também (excluído do modo PC).
 - Não depender do BoxShelf instalado.
 - Entrada híbrida: **controle primeiro**, mas mouse e teclado funcionam. Glyphs se adaptam ao controle conectado.
