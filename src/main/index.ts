@@ -223,7 +223,7 @@ const consoleAsk = new ConsoleAsk({
   },
 });
 let win: BrowserWindow | null = null;
-let booting = false, askLater = false;
+let booting = false, opened = false, askLater = false;
 let discovery: Promise<string | null> | undefined;
 let avatarPath: string | null = null;
 let catalog: CatalogStore;
@@ -2686,7 +2686,7 @@ async function start() {
   booting = false;
   const main = win!;
   // O ícone foi usado enquanto o launcher ainda abria.
-  main.once('ready-to-show', () => { if (askLater) { askLater = false; askConsole(); } });
+  main.once('ready-to-show', () => { opened = true; if (askLater) { askLater = false; askConsole(); } });
   if (!captureDir && !process.env.SAVE_HOME_SANDBOX) {
     const shown = async () => !main.isDestroyed() && !!await main.webContents.executeJavaScript("!!document.querySelector('.app')").catch(() => false);
     main.webContents.once('did-finish-load', () => void (async () => {
@@ -3272,7 +3272,9 @@ const front = () => {
 };
 /** Ícone "Modo Console" com o launcher aberto. Já dentro do Modo Console, só mostra o launcher. */
 function askConsole() {
-  if (booting || !win || !win.isVisible() && !win.isMinimized()) { askLater = true; return; }
+  // Só espera quem ainda vai abrir. Depois disso, minimizado ou escondido, o launcher volta para a frente agora.
+  if (!opened) { askLater = true; return; }
+  if (!win) return;
   front();
   if (!prepareConsole().desktopless) consoleAsk.open();
 }

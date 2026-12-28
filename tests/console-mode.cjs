@@ -319,6 +319,83 @@ test('reiniciar, desistir e reiniciar de novo: o prazo do primeiro pedido não a
   } finally { end(); }
 });
 
+/** Numa sessão do modo, com o "sempre" em pausa por causa da entrada anterior. */
+async function pausedSession(w, { pcs, make }) {
+  await make().change({ kind: 'always', on: true }); enter(w, pcs); enter(w, pcs);
+  const m = make({ session: true }); await m.ready(yes); const s = await m.state(); assert.deepEqual([s.always, s.paused, s.armed], [true, true, false]); return m;
+}
+const how = async m => { const s = await m.state(); return [s.always, s.paused, s.armed]; };
+test('dois pedidos seguidos, com o segundo recusado ou desfeito: a pausa volta', async () => {
+  for (const first of ['restart', 'desligar']) for (const second of ['restart', 'desligar', 'desfeito']) {
+    const w = world(), kit = pc(w), { pcs, end } = kit, name = first + ' e ' + second;
+    try {
+      const m = await pausedSession(w, kit), ask = (kind, ok) => { pcs.power = ok; return kind === 'restart' ? m.change({ kind }) : m.power(async () => ok); };
+      await ask(first, true); assert.ok(!w.has(ENTRIES));
+      if (second === 'restart') await assert.rejects(ask(second, false), /não aceitou/); else if (second === 'desligar') assert.equal(await ask(second, false), false); else { await ask('restart', true); m.undo(); }
+      // O que a pessoa armou com "Reiniciar no Modo Console" continua; o que o pedido armou sozinho, não.
+      assert.deepEqual(await how(m), [true, true, first === 'restart' && second !== 'desfeito'], name); assert.equal(w.read(ENTRIES), 'x\r\nx\r\n', name); assert.ok(!w.has(LEAVING));
+    } finally { end(); }
+  }
+});
+test('as entradas guardadas por um pedido não voltam por cima de uma escolha mais nova', async () => {
+  for (const newer of [{ kind: 'cancel' }, { kind: 'always', on: false }, { kind: 'always', on: true }, { kind: 'desktop' }]) {
+    const w = world(), kit = pc(w), { pcs, end } = kit, name = JSON.stringify(newer);
+    try {
+      const m = await pausedSession(w, kit); await m.change({ kind: 'restart' }); await m.change(newer); const before = await how(m);
+      m.undo(); assert.ok(!w.has(ENTRIES), name); assert.deepEqual(await how(m), before, name);
+      assert.equal(await m.power(async () => false), false); assert.ok(!w.has(ENTRIES), name); assert.deepEqual(await how(m), before, name);
+    } finally { end(); }
+  }
+});
+test('desligar recusado em pausa: não fica armado; o que já estava armado continua', async () => {
+  const w = world(), kit = pc(w), { pcs, make, end } = kit;
+  try {
+    let m = await pausedSession(w, kit); assert.equal(await m.power(async () => { assert.ok(isOurs(pcs.user)); return false; }), false);
+    assert.deepEqual(await how(m), [true, true, false]); assert.equal(pcs.user, null); assert.equal(w.read(ENTRIES), 'x\r\nx\r\n');
+    // Armado pela pessoa, mesmo depois de um desligar que tinha armado sozinho.
+    assert.ok(await m.power(yes)); await m.change({ kind: 'restart' }); assert.equal(await m.power(async () => false), false); assert.deepEqual(await how(m), [true, true, true]);
+    // A escolha feita enquanto o Windows respondia vale mais que a recusa.
+    m = await pausedSession(w, kit); assert.equal(await m.power(async () => { await m.change({ kind: 'always', on: true }); return false; }), false); assert.deepEqual(await how(m), [true, false, true]);
+    // Fora de pausa e já armado.
+    m = make(); assert.equal(await m.power(async () => false), false); assert.deepEqual(await how(m), [true, false, true]);
+  } finally { end(); }
+});
+test('o Windows fecha a sessão perto do prazo de um pedido: o recado fica, mas não para sempre', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world(), kit = pc(w), { pcs, end } = kit;
+  try {
+    const m = await pausedSession(w, kit); await m.change({ kind: 'restart' }); t.mock.timers.tick(55_000); m.sessionEnd();
+    t.mock.timers.tick(5000); assert.ok(w.has(LEAVING), 'o prazo antigo não vale mais'); t.mock.timers.tick(114_000); assert.ok(w.has(LEAVING));
+    await m.leave(); assert.ok(!pcs.log.includes('explorer:normal'), 'fechando: não abre a área de trabalho no caminho');
+    // O PC continuou ligado: o recado sai, desistir ainda devolve a pausa e fechar abre a área de trabalho.
+    t.mock.timers.tick(1000); assert.ok(!w.has(LEAVING)); m.undo(); assert.deepEqual(await how(m), [true, true, false]);
+    await m.leave(); assert.ok(pcs.log.includes('explorer:normal') && pcs.bar);
+  } finally { end(); }
+});
+
+test('o Windows fecha a sessão enquanto responde ao pedido: vale o prazo maior, e nenhum prazo sobra', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world(), kit = pc(w), { end } = kit;
+  try {
+    const m = await pausedSession(w, kit); assert.ok(await m.power(async () => { m.sessionEnd(); return true; }));
+    t.mock.timers.tick(119_000); assert.ok(w.has(LEAVING), 'o de 60 s não entra no lugar'); t.mock.timers.tick(1000); assert.ok(!w.has(LEAVING));
+    // Um pedido novo logo depois não perde o recado para um prazo esquecido.
+    assert.ok(await m.power(async () => { m.sessionEnd(); return true; })); t.mock.timers.tick(70_000);
+    assert.ok(await m.power(yes)); t.mock.timers.tick(59_000); assert.ok(w.has(LEAVING)); t.mock.timers.tick(1000); assert.ok(!w.has(LEAVING), 'e o novo volta a ter um minuto');
+  } finally { end(); }
+});
+test('em pausa e armado de propósito: sem o aviso de que a próxima entrada é a normal', async () => {
+  const w = world(), kit = pc(w), { pcs, make, end } = kit;
+  try {
+    const m = await pausedSession(w, kit); assert.equal((await m.state()).notes.length, 1);
+    await m.change({ kind: 'restart' }); pcs.power = false; await assert.rejects(m.change({ kind: 'restart' }), /não aceitou/);
+    let s = await m.state(); assert.deepEqual([s.always, s.paused, s.armed, s.notes], [true, true, true, []]);
+    // Na área de trabalho também. Desarmado, o aviso volta.
+    pcs.bar = true; const d = make(); s = await d.state(); assert.deepEqual([s.paused, s.armed, s.notes], [true, true, []]);
+    d.undo(); s = await d.state(); assert.deepEqual([s.paused, s.armed], [true, false]); assert.match(s.notes[0], /A próxima entrada no Windows será a normal/);
+  } finally { end(); }
+});
+
 test('sair, reabrir o launcher e a área de trabalho que não abre', async () => {
   const w = world(), { pcs, make, end } = pc(w, { bar: false });
   try {
@@ -458,7 +535,8 @@ const busy=f=>{for(const end=Date.now()+10000;;)try{return f();}catch(e){if(e.co
 const plan=JSON.parse(fs.readFileSync(at('plano.json'))),step=plan.shift();fs.writeFileSync(at('plano.json'),JSON.stringify(plan));
 const mark=(n,v='')=>busy(()=>fs.writeFileSync(at(path.join('Usuário Zé','preparo','console',n)),v)),arm=()=>busy(()=>fs.writeFileSync(at('shell.txt'),fs.readFileSync(at('valor.txt'))));
 log('launcher:'+step+':'+(fs.existsSync(at('shell.txt'))?'armado':'limpo'));
-const after=()=>{const t=setInterval(()=>{if(fs.existsSync(at('chamado'))){clearInterval(t);setTimeout(()=>log('launcher:fim'),1500);}},50);};
+// Se a área de trabalho nunca abrir, o falso não fica aberto: sai em dois minutos com uma linha que reprova o teste.
+const after=()=>{const end=Date.now()+120000,t=setInterval(()=>{if(fs.existsSync(at('chamado'))){clearInterval(t);setTimeout(()=>log('launcher:fim'),1500);}else if(Date.now()>end){clearInterval(t);log('launcher:desistiu');}},50);};
 let n=0;const beat=()=>mark('vivo',String(++n).padStart(6,'0')+'\\r\\n');
 if(step==='cai')process.exit(3);
 if(step==='trava')after();

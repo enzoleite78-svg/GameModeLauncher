@@ -47,7 +47,7 @@ reg delete "HKCU\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" /v Shell
    - Ligar o ícone na página e ver se ele aparece, também se a área de trabalho estiver no OneDrive.
    - Dois cliques, com o launcher fechado e depois aberto: a pergunta aparece e nada reinicia. Cancelar.
    - Dois cliques e **Reiniciar agora**: o PC entra no Modo Console. Voltar e reiniciar: a entrada deve ser normal.
-   - Com um jogo aberto, a pergunta deve avisar.
+   - Com o launcher minimizado, e depois com um jogo aberto (a pergunta deve avisar): responder direto pelo controle, sem clicar na pergunta antes.
    - Apagar o ícone à mão: a página deve mostrar desligado, e ele não pode voltar sozinho.
 8. Só então escolher **Modo Console** em "Quando eu ligar o PC, abrir" e reiniciar duas vezes: uma pelo launcher e outra pelo Ctrl+Alt+Del. Depois escolher **Área de trabalho normal** e reiniciar: a entrada deve ser normal.
 9. Por último, escolher **Modo Console** e voltar para **Área de trabalho normal** com o launcher aberto em modo seguro, que usa outros comandos (`reg.exe`). A entrada seguinte deve ser normal.
@@ -83,6 +83,7 @@ Ao publicar: levar os guias da chave e de como preparar os jogos para o README e
 
 **Pequenas pendências**
 - Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.
+- Consertar `tests/secondary-monitor.cjs` para janelas modais: hoje `console-ask-ui` não roda com `UI_SECONDARY=1`.
 - Enviar a imagem `logo` no painel do Discord (Rich Presence → Art Assets) para o Retrô ter imagem.
 - Conferir a regra de pasta do Ryujinx (`bis/user/save`) no código oficial.
 - O RetroAchievements não tem 3DS nem Wii U: não há o que buscar.

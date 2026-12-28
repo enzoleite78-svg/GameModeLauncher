@@ -16,7 +16,7 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 - "Sempre iniciar assim" virou "Quando eu ligar o PC, abrir: Área de trabalho normal / Modo Console". A regra por baixo é a mesma.
 - O ícone **pergunta antes de reiniciar**, porque reiniciar fecha os programas abertos e o que não foi salvo se perde. Vem desligado e vale para uma entrada.
 
-**Conferido:** 38 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs` e `tests/console-ask-ui.cjs`. Revisado duas vezes antes do commit `feff2f0` e de novo na revisão final, que mudou o que conta como entrada boa no "sempre" e pôs a emergência na tela antes de ativar.
+**Conferido:** 44 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs` e `tests/console-ask-ui.cjs`. Revisado duas vezes antes do commit `feff2f0` e de novo na revisão final, que mudou o que conta como entrada boa no "sempre" e pôs a emergência na tela antes de ativar.
 
 **Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta-24122026).
 

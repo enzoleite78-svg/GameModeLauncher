@@ -8,6 +8,10 @@ if (process.type === 'browser') {
   const { app, BrowserWindow } = electron, dir = process.env.TEST_PROFILE, step = process.env.TEST_STEP;
   app.setPath('userData', dir); app.setPath('sessionData', dir);
   require('./secondary-monitor.cjs')(electron);
+  // Com o PC em uso, outra janela pode cobrir a do teste ou ficar com o foco. O Chromium então para de desenhar, e a tela ignora
+  // teclas e controle, como deve. Só aqui, a página continua desenhando e se vê com o foco.
+  app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+  const focused = async w => { const d = w.webContents.debugger; if (!d.isAttached()) d.attach('1.3'); await d.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }); assert.ok(await w.webContents.executeJavaScript('document.hasFocus()')); };
   const mark = text => fs.appendFileSync(path.join(dir, 'eventos'), text + '\n');
   setTimeout(() => { mark('demorou'); app.exit(1); }, 90_000).unref();
   const koffi = require('koffi'), load = koffi.load;
@@ -16,10 +20,12 @@ if (process.type === 'browser') {
   const until = async (test, what) => { for (let i = 0; i < 400; i++) { if (await test()) return; await wait(100); } throw new Error('Não aconteceu: ' + what); };
   const js = (w, code) => w.webContents.executeJavaScript(code), key = w => js(w, 'document.activeElement.dataset.navKey ?? ""'), text = w => js(w, 'document.body.innerText');
   const press = async (w, code) => { w.webContents.sendInputEvent({ type: 'keyDown', keyCode: code }); w.webContents.sendInputEvent({ type: 'keyUp', keyCode: code }); await wait(200); };
-  const pad = async (w, button) => { await js(w, `(async () => { const c = { index: 0, id: 'Xbox', connected: true, axes: [], buttons: [] }; navigator.getGamepads = () => [c];
-    const e = new Event('gamepadconnected'); e.gamepad = c; window.dispatchEvent(e); const f = () => new Promise(r => requestAnimationFrame(r)); await f(); c.buttons[${button}] = { pressed: true }; await f(); await f(); })()`).catch(() => {}); await wait(200); };
+  // Fechar a janela no meio não pode deixar o teste esperando a página.
+  const pad = async (w, button) => { await Promise.race([new Promise(r => w.once('closed', r)), js(w, `(async () => { const c = { index: 0, id: 'Xbox', connected: true, axes: [], buttons: [] }; navigator.getGamepads = () => [c];
+    const e = new Event('gamepadconnected'); e.gamepad = c; window.dispatchEvent(e); const f = () => new Promise(r => requestAnimationFrame(r)); await f(); c.buttons[${button}] = { pressed: true }; await f(); await f(); })()`).catch(() => {})]); await wait(200); };
   const capture = async (w, name) => { const out = path.join(__dirname, '../.captures'); fs.mkdirSync(out, { recursive: true }); fs.writeFileSync(path.join(out, name + '.png'), (await w.webContents.capturePage()).toPNG()); };
-  const shown = async () => { await until(() => asks().length === 1 && asks()[0].isVisible(), 'a pergunta'); const w = asks()[0]; await wait(400); return w; };
+  const shown = async () => { await until(() => asks().length === 1 && asks()[0].isVisible(), 'a pergunta'); const w = asks()[0]; await focused(w); await wait(400); return w; };
+  const click = () => app.emit('second-instance', {}, [ARG], dir, null);
   /** Nada passa da borda, e os botões ficam à vista. */
   const fits = w => js(w, `(() => { const t = document.querySelector('.ask-text'), f = document.querySelector('footer').getBoundingClientRect(); return t.scrollHeight <= t.clientHeight + 1 && f.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; })()`);
   // Um jogo aberto de mentira, só na resposta que chega à pergunta.
@@ -60,6 +66,19 @@ if (process.type === 'browser') {
       await pad(w, 0); await until(() => !asks().length, 'fechar'); assert.equal((await js(main, 'window.api.consoleMode()')).armed, false); assert.ok(!main.isDestroyed());
       app.quit();
     },
+    async abrindo() {
+      // Antes de a janela existir e com ela ainda sem aparecer.
+      await until(() => mains().length === 1 && mains()[0].isVisible(), 'o launcher'); const w = await shown(); assert.equal(w.getParentWindow(), mains()[0]); assert.equal(asks().length, 1); app.quit();
+    },
+    async escondido() {
+      await until(() => mains().length === 1 && mains()[0].isVisible(), 'o launcher'); const main = mains()[0];
+      await until(() => js(main, "!!document.querySelector('.app')"), 'a biblioteca'); main.hide(); assert.deepEqual([main.isVisible(), main.isMinimized()], [false, false]); mark('pronto');
+      let w = await shown(); assert.ok(main.isVisible(), 'o launcher volta'); assert.equal(await key(w), 'ask-yes'); assert.equal((await js(main, 'window.api.consoleMode()')).armed, false);
+      // A própria pergunta escondida: o ícone traz a mesma de volta. Fechada, o launcher volta a aceitar uso.
+      w.hide(); assert.ok(!w.isVisible()); click(); assert.equal(await shown(), w);
+      assert.equal(main.isEnabled(), false);
+      await pad(w, 1); await until(() => !asks().length, 'fechar'); await wait(500); assert.equal(asks().length, 0, 'nenhum pedido guardado'); assert.ok(main.isEnabled()); app.quit();
+    },
     async dentro() {
       await until(() => mains().length === 1 && mains()[0].isVisible(), 'o launcher'); const main = mains()[0];
       await until(() => js(main, "!!document.querySelector('.app')"), 'a biblioteca'); main.minimize(); mark('pronto');
@@ -67,7 +86,9 @@ if (process.type === 'browser') {
     },
   };
   app.whenReady().then(() => steps[step]?.()).then(() => mark('ok'), error => { console.error(error); mark('erro'); app.exit(1); });
+  if (step === 'abrindo') app.once('browser-window-created', () => setImmediate(() => { assert.ok(!mains()[0]?.isVisible()); click(); }));
   require('../dist/main/index.cjs');
+  if (step === 'abrindo') click();
 } else {
   const run = (dir, step, args, extra = {}) => new Promise(done => spawn(electron, [__filename, '--windowed', '--user-data-dir=' + dir, ...args], { stdio: 'inherit',
     env: { ...process.env, TEST_PROFILE: dir, TEST_STEP: step, VITE_DEV_URL: '', SAVE_HOME_SANDBOX: '1', ...extra } }).on('exit', done));
@@ -84,6 +105,8 @@ if (process.type === 'browser') {
     for (const scale of [100, 130]) { const at = profile(); fs.writeFileSync(path.join(at, 'catalog.json'), JSON.stringify({ settings: { textScale: scale, pcTheme: 'light' } })); assert.equal(await run(at, 'jogo', [ARG], { TEST_SCALE: String(scale) }), 0); console.log('jogo', events(at)); }
     let dir = profile(), first = run(dir, 'promovido', [ARG]); await until(dir, 'pronto'); await run(dir, '', []); assert.equal(await first, 0); console.log('promovido', events(dir));
     dir = profile(); first = run(dir, 'aberto', []); await until(dir, 'pronto'); await run(dir, '', [ARG]); await until(dir, 'de novo'); await run(dir, '', [ARG, ARG]); fs.writeFileSync(path.join(dir, 'segunda'), ''); assert.equal(await first, 0); console.log('aberto', events(dir));
+    dir = profile(); assert.equal(await run(dir, 'abrindo', []), 0); console.log('abrindo', events(dir));
+    dir = profile(); first = run(dir, 'escondido', []); await until(dir, 'pronto'); await run(dir, '', [ARG]); assert.equal(await first, 0); console.log('escondido', events(dir));
     dir = profile(); first = run(dir, 'dentro', [], { CONSOLE_FIXTURE: '1' }); await until(dir, 'pronto'); await run(dir, '', [ARG]); assert.equal(await first, 0); console.log('dentro', events(dir));
     console.log('Pergunta do ícone: ok');
   })().catch(error => { console.error(error); process.exitCode = 1; });

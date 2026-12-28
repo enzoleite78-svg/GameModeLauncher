@@ -173,7 +173,7 @@ Três nomes parecidos: **Modo Console** é isto. **Início e saída** é o grupo
 - A página pergunta "Quando eu ligar o PC, abrir:" **Área de trabalho normal** ou **Modo Console**. É o "sempre" das regras abaixo com outro nome (no código, `always`). A tela marca o que vale de verdade: em pausa ou ainda sem preparo, aparece a área de trabalho normal, com o motivo.
 - `src/main/consoleShortcut.ts` — o ícone "Modo Console" da área de trabalho, com `build/console.ico`. Vem **desligado**; a pessoa liga na mesma página. É um atalho para o launcher com `--modo-console`. O que vale é o arquivo: apagado à mão, aparece desligado e não é recriado. Nunca troca nem apaga um "Modo Console" que não seja nosso (destino e argumento conferidos). Usa a área de trabalho que o Windows informa, que pode estar no OneDrive. Renomeado, deixa de ser reconhecido.
 - `src/main/consoleAsk.ts` e `screens/ConsoleAsk.tsx` (rota `#console`) — a pergunta que o ícone abre, numa janela pequena própria. **O argumento só pergunta, nunca reinicia**, porque qualquer programa pode abrir o launcher com ele.
-  - Com o launcher fechado, abre sem carregar a biblioteca. Com ele aberto, aparece por cima. Já dentro do Modo Console, só mostra o launcher.
+  - Com o launcher fechado, abre sem carregar a biblioteca. Com ele aberto, minimizado ou escondido, o launcher volta para a frente e a pergunta aparece por cima; se ainda está abrindo, ela espera. Já dentro do Modo Console, só mostra o launcher.
   - Confirmar usa o mesmo caminho de "Reiniciar no Modo Console" e vale para uma entrada. Avisa se há jogo aberto, e espera nova confirmação se ele abriu depois da pergunta. Não reinicia durante a cópia dos saves ou uma atualização.
   - O botão não responde nos primeiros 0,6 s, para um clique que sobrou não confirmar.
   - Cancelar enquanto o Windows reinicia (`undo()`) desiste do reinício e **não muda a escolha ao ligar o PC**: se era "Modo Console", continua armado; em pausa ou em uso único, só desarma.
@@ -187,7 +187,7 @@ Recados entre o launcher e o guardião, em `preparo/console/`. O guardião apaga
 | :--- | :--- | :--- |
 | `vivo` | Launcher | A interface apareceu; o número dentro muda a cada 10 s |
 | `reiniciar` | Launcher | Abra-me de novo (troca de perfil, restauração) |
-| `desligando` | Launcher | O PC está desligando, reiniciando ou saindo da conta: não abra o Explorer. Se em um minuto nada acontecer, a área de trabalho volta |
+| `desligando` | Launcher | O PC está desligando, reiniciando ou saindo da conta: não abra o Explorer. Se em um minuto nada acontecer, a área de trabalho volta. Com o launcher aberto, é ele que tira o recado: 1 minuto depois do pedido aceito, ou 2 depois de o Windows avisar que vai fechar |
 | `barra` | Os dois | A área de trabalho já voltou: não abra outra nem mexa no `Shell` |
 | `fim` | Guardião | O launcher saiu: o vigia pode parar |
 | `entradas` | Guardião | Uma linha por entrada; o launcher apaga quando a sessão termina bem ou o "sempre" é ligado, e tira só a linha atual quando a sessão foi curta demais |
@@ -197,7 +197,8 @@ Regras do "sempre" (a escolha **Modo Console** ao ligar o PC):
 - **Terminou bem**: a interface respondeu na conferência dos 5 s, ou a pessoa usou o próprio launcher para voltar à área de trabalho, reiniciar ou desligar. Aí vale também reiniciar ou sair pelo Windows (`sessionEnd()`) e fechar o launcher (`leave()`).
 - **Não terminou bem**: a interface nunca apareceu ou não respondeu; a sessão foi cortada, como numa queda de energia, ou o vigia da interface desistiu e fechou o launcher. Nesse último caso `failed()` marca a entrada como ruim e desfaz o rearme, mesmo que a conferência já tivesse passado. Não vale se o PC já está desligando: aí é o Windows que derruba a interface.
 - **Não conta**: sair depois de a interface aparecer, mas antes da conferência. A próxima entrada é normal, e o "sempre" se arma de novo na próxima abertura do launcher.
-- Uma entrada ruim **pausa** o "sempre": ele não se arma mais. Volta se uma sessão do Modo Console terminar bem ou se a pessoa o ligar de novo. Abrir o launcher na área de trabalho não conta como prova.
+- Uma entrada ruim **pausa** o "sempre": ele não se arma mais. Volta se uma sessão do Modo Console terminar bem ou se a pessoa o ligar de novo. Abrir o launcher na área de trabalho não conta como prova. O aviso da pausa some enquanto o modo está armado, porque aí a próxima entrada é nele.
+- Pedido de desligar ou reiniciar que o Windows recusa não muda nada: a pausa volta, mesmo após dois pedidos seguidos, e o que o pedido armou sozinho é desarmado.
 - **Queda de energia ou desligar no botão depois dos 5 s**: a próxima entrada já estava armada, então **ainda é no Modo Console**. Se ela também for cortada, a seguinte é a normal, e o "sempre" se desliga. Se ela terminar bem, o "sempre" volta a valer.
 - Limite: tela preta com a interface respondendo conta como boa. O launcher não tem como saber que a imagem não aparece.
 - Duas entradas ruins seguidas **desligam** o "sempre". Também desliga se o Windows ignorar o ajuste e abrir a área de trabalho com ele armado.

@@ -20,13 +20,16 @@ const COLUMNS = 46, LINES = 31;
 export class ConsoleAsk {
   window?: BrowserWindow;
   private leaving = false;
+  /** A janela já apareceu uma vez. */
+  private shown = false;
   private busy = false;
   constructor(private o: AskOptions) {}
 
   /** Só mostra a pergunta. Chamar de novo traz a mesma para a frente. */
   open() {
-    if (this.window) { if (this.window.isVisible()) { this.window.show(); this.window.focus(); } return; }
-    this.leaving = false;
+    // Ainda abrindo, ela aparece sozinha. Depois, volta para a frente mesmo que tenha ficado escondida.
+    if (this.window) { if (this.shown) { this.window.show(); this.window.focus(); } return; }
+    this.leaving = this.shown = false;
     const parent = this.o.parent(), area = (parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getDisplayNearestPoint(screen.getCursorScreenPoint())).workArea;
     // Legível na TV: a letra segue a largura da tela, como no launcher, e o tamanho do texto escolhido.
     const unit = Math.min(Math.max(area.width * .0084, 14), 28) * this.o.look().textScale / 100;
@@ -45,7 +48,7 @@ export class ConsoleAsk {
     win.on('closed', () => { clearTimeout(late); if (this.window === win) this.window = undefined; });
     void win.loadURL(this.o.url).catch(() => { if (!win.isDestroyed()) win.destroy(); });
   }
-  private show() { const win = this.window; if (win && !win.isDestroyed() && !win.isVisible()) { win.show(); win.focus(); } }
+  private show() { const win = this.window; if (win && !win.isDestroyed() && !this.shown) { this.shown = true; win.show(); win.focus(); } }
   close() { this.window?.close(); }
 
   private async state(): Promise<ConsoleAskState> {

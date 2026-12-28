@@ -65,10 +65,12 @@ export class ConsoleMode {
   /** Por assunto: `modo` ou o token do programa. */
   private notes = new Map<string, string>();
   private staying = false;
-  /** As entradas anotadas antes do último pedido de desligar. */
-  private noted: Buffer | null = null;
-  /** Um minuto depois do pedido de desligar aceito. */
+  /** O que um pedido de desligar ainda sem fim mudou: as entradas que apagou e se foi ele que armou o "sempre". */
+  private pending: { entries: Buffer | null; rearmed: boolean } | null = null;
+  /** Um tempo depois de o desligamento ser aceito, ou de o Windows avisar que vai fechar. */
   private giveBack?: NodeJS.Timeout;
+  /** O Windows avisou que está fechando a sessão. */
+  private closing = false;
   /** Desta sessão: a interface ainda não apareceu (ou não respondeu), está em conferência, ou está de pé. */
   private seen: 'no' | 'checking' | 'yes' = 'no';
   private fell = false;
@@ -110,9 +112,10 @@ export class ConsoleMode {
     return { on: now.on, reason: now.on ? null : reason ?? now.reason };
   }
   async state(): Promise<ConsoleModeState> {
-    const reason = this.blocked(), paused = this.data.always && this.bad > 0, apps = reason ? [] : await this.o.io.apps().catch(() => []);
-    return { supported: !reason, reason, armed: this.armed, always: this.data.always, paused, desktopless: this.desktopless, icon: this.icon(reason),
-      notes: [...paused ? [this.desktopless ? PAUSED_HERE : PAUSED] : [], ...this.notes.values()],
+    const reason = this.blocked(), armed = this.armed, paused = this.data.always && this.bad > 0, apps = reason ? [] : await this.o.io.apps().catch(() => []);
+    return { supported: !reason, reason, armed, always: this.data.always, paused, desktopless: this.desktopless, icon: this.icon(reason),
+      // Armado, a próxima entrada é no Modo Console, e o aviso da pausa diria o contrário.
+      notes: [...paused && !armed ? [this.desktopless ? PAUSED_HERE : PAUSED] : [], ...this.notes.values()],
       samples: { console: this.data.console, desktop: this.data.desktop },
       apps: apps.map(a => ({ id: a.id, name: a.name, chosen: this.data.keep.includes(a.id), suggested: /^GameModeSync\b/i.test(a.name) })) };
   }
@@ -129,6 +132,7 @@ export class ConsoleMode {
           if (!was) this.disarm();
           throw new Error(kind === 'restart' ? 'O Windows não aceitou reiniciar.' : 'O Windows não aceitou sair da conta.');
         }
+        if (this.pending) this.pending.rearmed = false; // Agora quem armou foi a pessoa.
         this.notes.delete('modo');
       } else if (kind === 'icon' && typeof change.on === 'boolean') {
         const reason = change.on ? this.blocked() : null;
@@ -154,6 +158,7 @@ export class ConsoleMode {
   }
   /** Primeiro o Windows, depois o disco: nem um disco cheio impede de cancelar. Vale também no modo seguro. */
   private stop() {
+    this.pending = null;
     const failed: string[] = [];
     try { this.disarm(); } catch (error) { failed.push((error as Error).message); }
     try { this.save({ always: false }); }
@@ -256,7 +261,7 @@ export class ConsoleMode {
     try { this.disarm(); } catch { /* O guardião também limpa. */ }
   }
   /** Só quando uma sessão do Modo Console termina bem ou a pessoa liga o "sempre" de novo. */
-  private ended() { try { dropFile(this.mark(marks.entries)); } catch { /* Conta como ruim: o lado seguro. */ } }
+  private ended() { this.pending = null; try { dropFile(this.mark(marks.entries)); } catch { /* Conta como ruim: o lado seguro. */ } }
 
   /** Um número que muda. O arquivo fica aberto e do mesmo tamanho: nem um disco cheio parece um launcher travado. */
   beat() {
@@ -315,8 +320,10 @@ export class ConsoleMode {
   /** Reiniciar, desligar ou sair da conta. O guardião é avisado antes, para não abrir a área de trabalho no caminho. */
   async power(ask: () => Promise<boolean>) {
     clearTimeout(this.giveBack);
-    const entries = this.mark(marks.entries);
-    this.noted = this.o.session && fs.existsSync(entries) ? fs.readFileSync(entries) : null;
+    this.closing = false;
+    const entries = this.mark(marks.entries), was = this.armed;
+    // Um pedido anterior que algum programa segurou já apagou as entradas: vale o que ele guardou.
+    const pending = { entries: this.o.session && fs.existsSync(entries) ? fs.readFileSync(entries) : this.pending?.entries ?? null, rearmed: this.pending?.rearmed ?? false };
     this.staying = true;
     if (this.o.session) {
       this.seen = 'yes'; // Quem pediu usou a interface.
@@ -324,21 +331,25 @@ export class ConsoleMode {
       this.barHere();
       this.ended();
     }
+    this.pending = pending;
     await this.keepAlways();
+    if (!was && this.armed) pending.rearmed = true;
     if (!await ask().catch(() => false)) {
+      const rearmed = this.pending?.rearmed;
       this.unleave();
+      if (rearmed) try { this.disarm(); } catch (error) { this.notes.set('modo', (error as Error).message); }
       return false;
     }
     // Um programa pode segurar, e a pessoa desistir: depois de um minuto, fechar volta a ser fechar.
-    this.giveBack = setTimeout(() => this.stay(), 60_000);
-    this.giveBack.unref();
+    // Se o Windows já avisou enquanto respondia, vale o prazo maior de sessionEnd().
+    if (!this.closing) this.hold(60_000);
     return true;
   }
   /** O pedido não valeu: as entradas anotadas, e com elas a pausa, voltam. */
   private unleave() {
     this.stay();
-    if (this.noted) try { fs.writeFileSync(this.mark(marks.entries), this.noted); } catch { /* Segue. */ }
-    this.noted = null;
+    if (this.pending?.entries) try { fs.writeFileSync(this.mark(marks.entries), this.pending.entries); } catch { /* Segue. */ }
+    this.pending = null;
   }
   /** Desiste só do reinício pedido pelo ícone: a escolha de como o PC liga, e a pausa dela, ficam como estavam. */
   undo() {
@@ -346,16 +357,21 @@ export class ConsoleMode {
     this.unleave();
     if (!this.data.always || this.bad) this.disarm();
   }
+  /** Um prazo só, para o recado não ficar para sempre. */
+  private hold(ms: number) { clearTimeout(this.giveBack); this.giveBack = setTimeout(() => this.stay(), ms); this.giveBack.unref(); }
   /** O PC não vai mais desligar. */
-  private stay() { clearTimeout(this.giveBack); this.staying = false; try { dropFile(this.mark(marks.leaving)); } catch { /* O guardião espera no máximo um minuto. */ } }
+  private stay() { clearTimeout(this.giveBack); this.staying = this.closing = false; try { dropFile(this.mark(marks.leaving)); } catch { /* O guardião espera no máximo um minuto. */ } }
   /**
    * O Windows avisou que está fechando a sessão. Só dá tempo para o que é imediato.
    * No Modo Console, só conta como boa e rearma se a interface respondeu. Se ela nunca apareceu, a entrada fica anotada
    * como ruim; se apareceu e a pessoa saiu antes da conferência, não conta, e a próxima entrada é a normal.
    */
   sessionEnd() {
-    this.staying = true;
-    if (this.o.session) { try { this.put(marks.leaving); } catch { /* Segue. */ } this.settle(); }
+    // O prazo de um pedido anterior não pode apagar o recado agora. Se o PC continuar ligado mesmo assim, fechar volta a ser fechar.
+    this.hold(120_000);
+    this.staying = this.closing = true;
+    // Com um pedido em curso, as entradas já saíram e ele ainda pode ser desfeito.
+    if (this.o.session) { try { this.put(marks.leaving); } catch { /* Segue. */ } if (!this.pending) this.settle(); }
     try { if (this.data.always && (!this.o.session || this.seen === 'yes') && !this.bad && !this.armed && !this.blocked() && fs.existsSync(this.guard)) { this.save({ armedAt: this.now() }); this.set(); } } catch { /* Fica para a próxima abertura. */ }
   }
   /** Antes de o launcher fechar. Se falhar, o guardião abre a área de trabalho. */

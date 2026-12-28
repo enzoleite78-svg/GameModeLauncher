@@ -147,6 +147,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   gate.over = { always: true, paused: true, armed: false, notes: ['Aviso da pausa.'] };
   await page(); assert.equal(await on('console-start-console'), 'false'); assert.match(await text('[data-nav-key=console-start-console]'), /Em pausa[\s\S]*Escolha de novo para retomar/); assert.match(await text('.console-mode'), /Aviso da pausa/);
   await capture('modo-console-em-pausa');
+  // Em pausa, mas armado por “Reiniciar no Modo Console”: a faixa diz a próxima entrada, e a escolha segue em pausa.
+  gate.over = { always: true, paused: true, armed: true, notes: [] }; await page(); assert.equal(await on('console-start-console'), 'false'); assert.match(await text('[data-nav-key=console-start-console]'), /Em pausa/);
+  assert.match(await text('.console-mode'), /A próxima entrada será no Modo Console[\s\S]*Vale para uma entrada só/); assert.doesNotMatch(await text('.console-mode'), /entrada no Windows será a normal|ainda não está preparado/);
   // Escolhido, mas sem preparo no Windows: não aparece como se valesse.
   gate.over = { always: true, paused: false, armed: false, notes: [] }; await page(); assert.equal(await on('console-start-desktop'), 'true'); assert.match(await text('.console-start'), /ainda não está preparado/);
   gate.over = null; await click('console-start-console'); await click('console-yes'); await until("!document.querySelector('dialog[open]')"); await wait(80);
@@ -177,7 +180,8 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   await click('system-desktop'); gate.over = null; await click('system-confirm');
   for (let i = 0; i < 30 && !win.isMinimized(); i++) await wait(100);
   assert.equal(win.isMinimized(), true); win.restore(); await until("!document.querySelector('.system-confirm[open]')");
-  assert.equal(await js("!!document.querySelector('[data-nav-key=system-desktop][data-main]')"), false);
+  // O painel relê o estado do Windows logo depois de fechar a confirmação.
+  await until("!document.querySelector('[data-nav-key=system-desktop][data-main]')");
   console.log('Modo Console: ok');
   // ---- Fechar a janela principal encerra o launcher, mesmo com um aviso escondido ----
   const { app: main, BrowserWindow } = require('electron'), hidden = new BrowserWindow({ show: false });
