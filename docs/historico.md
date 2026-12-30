@@ -2,6 +2,20 @@
 
 O que entrou em cada versão, o que foi conferido e os testes que só dão para fazer no uso real. A lista de novidades para quem usa fica no CHANGELOG do [`README.md`](../README.md). As partes antigas foram mantidas como foram escritas e podem citar decisões que mudaram depois; "PLAN.md" nelas é um arquivo local que já foi reescrito.
 
+## v1.9.1
+
+**Publicada em 30/12/2026.** Só correções da 1.9.0.
+
+| O que mudou | Testes escritos |
+| :--- | :--- |
+| "Aperte o botão", nos botões extras e no controle dos emuladores: um aperto feito dentro do jogo podia virar configuração. Agora a espera para quando o launcher não está na frente e recomeça na volta, depois de soltar tudo. No modo mouse, os apertos não valem e ela desiste em 8 s sem mudar nada. No menu do botão Home continua valendo sempre | `controllers.cjs` e `gameplay-ui.cjs` |
+| Retrô com a estante 3D no tema claro: "Adicionar", "Procurar", "Manual", "Capturas" e "Voltar à estante" voltaram a ter fundo de botão | Nenhum novo |
+
+- **Testes da 1.9.1**, terminados às 19h56 de 30/12/2026: tipos e compilação ok; 741 de 741 sem tela; 12 de 12 de tela (gameplay, emulator-pads, controllers, game-controls, steam-attention, keyboard, retro-game, retro-shelf, retro-picker, focus, pause e contrast). Foram só as telas afetadas, **não** a bateria inteira. A aba Mídias foi vista em foto da tela, na estante clara. O "aperte o botão" foi testado com controle simulado.
+- **Instalador da 1.9.1:** feito em 30/12/2026 às 19h59, com a chave do Google. `distribution` 9 de 9 e abriu em `--smoke`. 112.840.122 bytes, SHA-256 `c000ed6b23b1865ba5f372bdfd166f1dc19c30a767b2315ae34fa2646c385a64`.
+
+Falta ver os dois no uso real.
+
 ## v1.9.0
 
 **Publicada em 30/12/2026.** Reúne tudo desde a 1.8.1. As versões 1.8.2 a 1.8.10 foram só testes no PC do dono e nunca saíram dele.

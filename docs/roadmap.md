@@ -13,7 +13,7 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 
 **A 1.9.0 foi publicada em 30/12/2026.** O dono usou a versão de teste 1.8.10 e escreveu "tudo funcionando". Depois disse que testou o Modo Console e gostou. Não há registro de cada passo. Por isso as listas abaixo continuam: marque só o que for conferido de verdade.
 
-**Ajuste para depois:** na estante clara do Retrô, em Mídias, os botões "Adicionar", "Procurar", "Manual", "Capturas" e "Voltar à estante" ficam sem fundo visível. Dá para ler.
+**A 1.9.1 foi publicada em 30/12/2026.** São dois consertos, descritos no [histórico](historico.md#v191). Falta conferir no uso real: com a espera de "aperte o botão" aberta, ir para um jogo, apertar botões e voltar; nada pode ter mudado.
 
 **Testar no uso real, da 1.8.1 e de antes**
 - Conquistas da conta do RetroAchievements, filtro da família Steam e troca da pasta da nuvem no Google Drive.
@@ -135,6 +135,7 @@ Limites conhecidos das ROMs do Drive:
 - **Jogo congelado no menu Home:** o código está pronto na 1.9. O launcher confere se o jogo voltou a rodar antes de fechar, suspender ou desligar, e só congela o emulador que ele mesmo abriu. Falta o teste com jogos e emuladores reais.
 - **Esperando o dono:** o texto sobre jogos online, que podem cair se ficarem congelados, e a opção "nunca congelar" por jogo.
 - **Segunda tela com um aparelho conectado:** ela apaga ao fechar o jogo. Está consertado só no ramo da 2.0; falta trazer para cá.
+- **Espera do botão no controle dos emuladores:** com o launcher atrás de outra janela, os segundos param, mas a barra continua esvaziando. É só visual.
 - A cópia dos saves começa quando o emulador sai, mesmo com um programa filho aberto. Se esse programa ainda gravar, a mudança só vai na cópia seguinte.
 - Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.
 - Consertar `tests/secondary-monitor.cjs` para janelas modais: hoje `console-ask-ui` não roda com `UI_SECONDARY=1`.
@@ -241,6 +242,9 @@ Limites conhecidos das ROMs do Drive:
 
 ## ✅ v1.9.0 — Drive, emuladores e Modo Console — publicada em 30/12/2026
 - ROMs do Google Drive, baixar emuladores, controle nos emuladores, Modo Console, medidor e FPS, cópia dos saves com a Steam, pastas de saves, franquias e fundos da Biblioteca. Detalhes no [histórico](historico.md#v190).
+
+## ✅ v1.9.1 — Correções — publicada em 30/12/2026
+- "Aperte o botão" só vale com o launcher na frente, e botões visíveis em Mídias na estante clara.
 
 ## v1.x — Extensibilidade (Fase 6)
 - API e gerenciador de extensões: temas, Sound Packs, Animation Packs, lojas e emuladores (4.23).

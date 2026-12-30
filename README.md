@@ -119,6 +119,12 @@ node --test tests/performance.cjs
 
 ## CHANGELOG
 
+### 1.9.1
+
+**Corrigido**
+- Ao escolher um botão em "aperte o botão", o que você aperta dentro do jogo não vira mais configuração. Só vale com o launcher na frente.
+- Na página dos jogos do Retrô, com a estante 3D e o tema claro, "Adicionar", "Procurar", "Manual", "Capturas" e "Voltar à estante" voltaram a parecer botões.
+
 ### 1.9.0
 
 - **Seus jogos do Google Drive no Retrô.** Entre com a sua conta, escolha as pastas em que você guardou as suas ROMs, e elas aparecem como "Para instalar". O launcher baixa, descompacta e põe no disco que você escolher, com o tempo que falta. O launcher não oferece nem procura ROMs em outro lugar.

@@ -12,7 +12,7 @@
 | [`docs/especificacao.md`](docs/especificacao.md) | Ideia original. Onde divergir deste arquivo, vale este. Os desenhos de referência ficam fora do repositório, em `../imagens da interface/` e `../imagens da interface retro/`. |
 
 ## Como está
-- Versão publicada: **1.9.0** (30/12/2026). Instala e atualiza **só pelo GameModeHub**, sem .exe em outro lugar.
+- Versão publicada: **1.9.1** (30/12/2026). Instala e atualiza **só pelo GameModeHub**, sem .exe em outro lugar.
 - O que foi pedido até aqui está pronto. Faltam principalmente os testes no uso real, listados no roadmap.
 - Faz parte de uma família, cada um com repositório e chat próprios: **GameModeHub** (instala e atualiza todos), **GameModeSync** (saves entre PC, Steam Deck, celular, 3DS e Switch) e **GameModeOn** (prepara o PC para jogar). O launcher funciona sem o Sync e sem o On. Não edite os projetos deles daqui: combine com o chat de cada um.
 
