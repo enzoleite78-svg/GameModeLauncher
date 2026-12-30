@@ -1,6 +1,6 @@
 # GameModeLauncher
 
-Launcher para Windows x64, com interface para controle, teclado e mouse. O modo PC reúne jogos da Steam e os da Epic e da GOG, quando habilitados, e os que você adicionar. O modo Retrô organiza a biblioteca por console, com estante 3D, lista simples e emuladores configurados pelo usuário.
+Launcher para Windows x64, com interface para controle, teclado e mouse. O modo PC reúne jogos da Steam e os da Epic e da GOG, quando habilitados, e os que você adicionar. O modo Retrô organiza a biblioteca por console, com estante 3D, lista simples e emuladores que você já tem ou que o launcher baixa do lugar oficial, com a sua confirmação.
 
 ![Tela Início com biblioteca de demonstração](docs/capturas/inicio.png)
 
@@ -38,11 +38,56 @@ A biblioteca local da Steam funciona sem chave. O launcher guarda as credenciais
 - **ScreenScraper** — Crie sua conta. A documentação do serviço orienta solicitar as credenciais de desenvolvedor pelo fórum. Informe os dados autorizados em **Retrô → Consoles, Emuladores e Jogos → Fontes de artes e dados**. [Cadastro](https://www.screenscraper.fr/membreinscription.php) · [Documentação da API](https://www.screenscraper.fr/webapi2.php)
 - **RetroAchievements** — Obtenha a Web API Key nas configurações da sua conta. Informe usuário e chave em **Retrô → Consoles, Emuladores e Jogos → Fontes de artes e dados**. [Guia do RetroAchievements](https://api-docs.retroachievements.org/getting-started)
 
-Use suas próprias ROMs, BIOS e instalações de emuladores. O launcher não baixa esses arquivos.
+## Jogos, BIOS e emuladores
+
+**O launcher não oferece, não procura e não baixa ROMs nem BIOS de lugar nenhum da internet.** Use os seus próprios jogos. A única coisa que ele copia para o PC são os arquivos que você mesmo guardou no seu Google Drive, se você ligar essa opção.
+
+### Seus jogos no Google Drive
+
+Opcional e desligado até você entrar. Em **Configurações → Nuvem e Google Drive → 2. Jogos**, entre na sua conta e escolha as pastas. Os jogos aparecem no Retrô como "Para instalar", e você escolhe quais e em qual disco. Eles ficam em `GameModeLauncher\roms`, separados por console. Desinstalar manda os arquivos para a Lixeira.
+
+- É uma ligação separada da nuvem dos saves e **só de leitura**: o launcher não muda nem apaga nada no seu Drive. O Google pede acesso de leitura ao Drive inteiro, mas o launcher só procura jogos nas pastas que você escolher.
+- O Google mostra o aviso **"O Google não verificou este app"**, porque o launcher ainda não passou pela verificação dele. Para continuar, use **Avançado → Acessar**. Se preferir não continuar, o resto do launcher funciona igual.
+- Enquanto não houver essa verificação, o Google limita quantas pessoas podem entrar. Se aparecer "Acesso bloqueado", o limite foi atingido.
+
+### Como preparar os jogos no Drive
+
+1. Faça **uma pasta por console**, com o nome dele: `PS3`, `Xbox 360`, `Wii U`, `PS1`.
+2. Jogo que é uma pasta (PS3, Xbox 360, Wii U): compacte a pasta inteira, **um compactado por jogo**, com o nome do jogo. No Windows: botão direito na pasta, compactar em **.zip**.
+3. Prefira **.zip**. Também servem .rar e .7z, desde que os nomes de dentro não estejam em japonês ou outro alfabeto.
+4. **Sem senha e sem dividir em partes.**
+5. Jogo de vários discos: um compactado por disco, com o mesmo nome e `(Disc 1)`, `(Disc 2)` no final.
+6. Arcade: deixe o `.zip` como está. Ele não é aberto.
+
+O launcher baixa, descompacta, confere e apaga a cópia baixada. O arquivo do Drive não muda. Durante a instalação, o disco precisa caber o compactado **e** o jogo aberto.
+
+### Baixar emuladores
+
+Se faltar o emulador de um jogo, o launcher mostra de onde ele vem, a licença, o tamanho e o disco, e só baixa depois do seu sim. A lista completa fica em **Retrô → Consoles, Emuladores e Jogos → Baixar emulador**.
+
+- São 16: RetroArch, Dolphin, Cemu, Azahar, melonDS, mGBA, Mesen, Snes9x, DuckStation, PCSX2, RPCS3, PPSSPP, Vita3K, xemu, Xenia e Flycast.
+- Eles vêm só do projeto original no GitHub ou, no caso do Dolphin e do RetroArch, do site oficial. Nenhum vem junto com o launcher.
+- **Switch fica de fora:** os projetos originais foram encerrados. Se você já tem um emulador, pode adicioná-lo.
+- BIOS e sistema dos consoles são seus. O launcher diz o que falta e onde pôr.
+- O launcher não atualiza os emuladores depois.
+
+Ao abrir um jogo, o launcher ajusta o controle em seis emuladores (Dolphin, Cemu, RPCS3, PCSX2, DuckStation e Azahar). Ele muda só as linhas de controle, com o emulador fechado e guardando o que havia antes. Se você já tinha configurado, ele pergunta. Para desligar: **Configurações → Controles → Emuladores**.
+
+## Modo Console
+
+Opcional: o Windows entra direto no launcher, sem barra de tarefas nem programas de início. Fica em **Configurações → Sistema → Modo Console**.
+
+- Vale para uma entrada ou para sempre que o PC ligar, à sua escolha. Um ícone na área de trabalho, também opcional, reinicia o PC nesse modo.
+- Muda só um ajuste do seu usuário, que se desfaz sozinho. Se o launcher fechar ou travar, a área de trabalho volta.
+- Comece por **Reiniciar no Modo Console**, que vale uma vez só. Leia antes, na mesma página, como sair se a tela ficar vazia, e deixe um teclado por perto.
+- Alguns jogos, como os da loja da Microsoft, podem não abrir sem a área de trabalho.
+
+## Nuvem
+
 
 ### Nuvem de saves
 
-A página de cada jogo mostra se os saves estão na nuvem. Jogos com Steam Cloud usam a da própria Steam. Os outros, e os emuladores, podem ser guardados no seu Google Drive, na pasta `GameModeHub/Saves`, no mesmo formato do [GameModeSync](https://github.com/enzoleite78-svg/GameModeSync). O launcher só enxerga os arquivos que ele e o GameModeSync criaram com a mesma chave. Quem já usava a pasta antiga `GameModeSync` não precisa fazer nada: ela muda de lugar sozinha quando todos os aparelhos estiverem no GameModeSync 0.16 ou mais novo.
+A página de cada jogo mostra se os saves estão na nuvem. Jogos com Steam Cloud usam a da própria Steam e, se você quiser, têm mais uma cópia no Drive. Os outros, e os emuladores, podem ser guardados no seu Google Drive, na pasta `GameModeHub/Saves`, no mesmo formato do [GameModeSync](https://github.com/enzoleite78-svg/GameModeSync). Esta ligação só enxerga os arquivos que o launcher e o GameModeSync criaram com a mesma chave. Quem já usava a pasta antiga `GameModeSync` não precisa fazer nada: ela muda de lugar sozinha quando todos os aparelhos estiverem no GameModeSync 0.16 ou mais novo.
 
 **Launcher na conta** (opcional, nas Configurações, na parte da nuvem) guarda preferências, favoritos, progresso, coleções, notas, horas e conquistas de cada perfil em `GameModeHub/Configs/Launcher`, para continuar em outro PC. Chaves, senhas, caminhos, jogos e emuladores nunca são enviados.
 
@@ -73,6 +118,38 @@ node --test tests/performance.cjs
 [Comece por aqui](CLAUDE.md) · [Arquitetura](docs/arquitetura.md) · [Compilar, testar e publicar](docs/compilar-testar-publicar.md) · [Histórico](docs/historico.md) · [Especificação](docs/especificacao.md) · [Roadmap](docs/roadmap.md)
 
 ## CHANGELOG
+
+### 1.9.0
+
+- **Seus jogos do Google Drive no Retrô.** Entre com a sua conta, escolha as pastas em que você guardou as suas ROMs, e elas aparecem como "Para instalar". O launcher baixa, descompacta e põe no disco que você escolher, com o tempo que falta. O launcher não oferece nem procura ROMs em outro lugar.
+- **Baixar o emulador que falta.** Ao abrir um jogo sem emulador, o launcher oferece baixar um dos 16 que conhece, direto do projeto oficial e só com o seu sim. Emulador de Switch, BIOS e sistema de console não são baixados.
+- **Controle pronto nos emuladores.** Dolphin, Cemu, RPCS3, PCSX2, DuckStation e Azahar são configurados para o controle que está na sua mão. Se você já tinha configurado o seu, o launcher pergunta antes, e dá para desfazer. Os botões podem ser trocados por console e por tipo de controle.
+- **Modo Console.** Entre no Windows direto no launcher, sem a área de trabalho, uma vez ou sempre que ligar o PC. Dá para voltar à área de trabalho quando quiser e ter um ícone para reiniciar nesse modo. Vem desligado.
+
+**Durante o jogo**
+- Medidor no canto da tela, com processador, placa de vídeo, memória, temperatura da placa e outros. O FPS precisa de uma permissão do Windows, pedida uma vez e só se você quiser.
+- O menu do botão Home cobre a tela inteira. Fechar um jogo mostra o que será fechado e espera o emulador terminar de gravar o save antes de forçar.
+- Dolphin, RPCS3 e Flycast abrem em tela cheia.
+- No Vita3K, o jogo já instalado abre direto, sem instalar de novo.
+
+**Saves**
+- Jogos com nuvem da Steam também podem ter uma cópia no seu Google Drive. A Steam continua cuidando do save, e a cópia só volta se você pedir.
+- Quando algo parece estranho, como um save antigo de volta ou outra conta da Steam, o launcher pergunta qual fica e não envia nada até você escolher. "Decidir depois" não perde nada.
+- Tela única com as pastas de saves de todos os emuladores, com "Arrumar tudo". Uma pasta ligada à nuvem nunca é trocada sozinha: o launcher para e avisa.
+
+**Biblioteca e visual**
+- Fundo da Biblioteca: cores, 10 papéis de parede animados, uma foto ou um vídeo seu, com ou sem som.
+- Jogos da mesma franquia são agrupados sozinhos. Dá para desfazer e para desligar.
+- No Retrô, o primeiro filtro é "Últimos jogados", e o controle passa por todos os filtros sem pular nenhum.
+- Mais capas encontradas, mesmo com nomes escritos de outro jeito, e nova tentativa quando a internet falha.
+- Conquistas do RetroAchievements: quando a conta não funciona, o launcher diz o motivo e como arrumar.
+
+**Corrigido**
+- Tema claro mais fácil de ler em Controles, Conquistas, página do jogo e outras telas.
+- Na página dos jogos do Retrô, botões e abas que quase não apareciam, como "Entrar no Google", agora dão para ler.
+- No tema escuro, os textos não somem mais sobre imagens claras, como na página do jogo, no Início e na Vitrine.
+- O teclado da tela só abre quando você aperta A ou clica no campo, e as teclas de baixo cabem na largura.
+- O aviso "A Steam precisa da sua atenção" fica na frente das outras janelas e some quando o jogo abre.
 
 ### 1.8.1
 
@@ -169,7 +246,7 @@ node --test tests/performance.cjs
 
 ## English summary
 
-GameModeLauncher is a controller-friendly Windows launcher for Steam, optional local Epic and GOG libraries, and retro games with your own emulators. It is installed through GameModeHub and offers safe mode and local diagnostic export. ROMs, BIOS files and emulators are supplied by the user.
+GameModeLauncher is a controller-friendly Windows launcher for Steam, optional local Epic and GOG libraries, and retro games with your own emulators. It is installed through GameModeHub and offers safe mode and local diagnostic export. It can install games you stored in your own Google Drive and download emulators from their official projects after you confirm. It never offers or searches for ROMs or BIOS files; those are supplied by the user.
 
 ## Créditos e licença
 
@@ -177,7 +254,9 @@ GameModeLauncher is a controller-friendly Windows launcher for Steam, optional l
 - [8bitdo-ultimate2-linux](https://github.com/MiguelSanzBr/8bitdo-ultimate2-linux) (MIT) — referência do protocolo dos botões extras do 8BitDo Ultimate 2.
 - [Internet Archive](https://archive.org) — revistas, guias e manuais de acesso público, baixados só quando a pessoa pede.
 - [Ludusavi Manifest](https://github.com/mtkennerly/ludusavi-manifest) (MIT, de mtkennerly) — lista de onde cada jogo de PC guarda os saves, baixada só ao conectar um jogo à nuvem.
-- [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails) e [LaunchBox Games Database](https://gamesdb.launchbox-app.com/) — imagens dos jogos retrô, baixadas só em tempo de execução.
+- [libretro-thumbnails](https://github.com/libretro-thumbnails/libretro-thumbnails), [LaunchBox Games Database](https://gamesdb.launchbox-app.com/) e [GameTDB](https://www.gametdb.com/) (GameCube e Wii) — imagens dos jogos retrô, baixadas só em tempo de execução. O LaunchBox também fornece fundos para jogos de PC.
+- [SteamGridDB](https://www.steamgriddb.com) e [ScreenScraper](https://www.screenscraper.fr) — imagens e dados, só com a conta ou chave da própria pessoa.
+- [Wikidata](https://www.wikidata.org) e [Wikipédia](https://pt.wikipedia.org) (CC BY-SA) — ano, estúdio, gênero e descrição dos jogos retrô.
 - [Emufii](https://github.com/jojodogm-ctrl/emufii) — inspiração visual para o modo Retrô.
 
 GameModeLauncher é licenciado em [GPL-3.0-or-later](LICENSE). As capturas acima usam bibliotecas fictícias e artes de demonstração.
