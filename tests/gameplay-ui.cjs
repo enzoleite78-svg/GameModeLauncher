@@ -52,6 +52,16 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   // O aviso da Steam surge durante a espera: o B que o fecha não vira a função do botão.
   require('electron').BrowserWindow.getAllWindows()[0].webContents.send('steam:attention', 'Teste'); await until("!!document.querySelector('.steam-attention')", 'Aviso da Steam'); await wait(200);
   await pad(1); await wait(300); assert.equal(await js("!!document.querySelector('.steam-attention')"), false); assert.ok(await js("!!document.querySelector('.extra-listen')"), 'continua esperando o botão');
+  // Sem o foco, o controle está com o jogo: o aperto feito lá não vale, nem se o botão continuar apertado na volta, e o tempo não corre.
+  const left = () => js("document.querySelector('.extra-listen b')?.textContent"), listening = () => js("!!document.querySelector('.extra-listen')");
+  await js('document.hasFocus = () => false; 0'); await wait(100); const time = await left();
+  await hold(0); await wait(200); await hold(-1); await wait(1200); assert.equal(await left(), time, 'o tempo para');
+  await hold(0); await wait(100); await js('delete document.hasFocus; 0'); await wait(100); await hold(-1); await wait(100); assert.ok(await listening(), 'o aperto do jogo não vira a função do botão');
+  // No modo mouse o controle move o cursor: o aperto também não vale, mas o tempo corre e a espera desiste sem mudar nada.
+  const mouseMode = on => require('electron').BrowserWindow.getAllWindows()[0].webContents.send('pause:block', on);
+  const own = () => text('[data-nav-key=extra-g7pro-L5]'), before = await own(); assert.match(before, /L5/); await mouseMode(true); await wait(100); await hold(0); await wait(200); await hold(-1); await wait(100); assert.ok(await listening(), 'o aperto do mouse não vale');
+  await wait(8200); assert.equal(await listening(), false, 'desistiu'); assert.ok(await has('extra-press'), 'a janela do botão continua'); assert.equal(await own(), before, 'nada mudou');
+  await mouseMode(false); await click('extra-press'); await until(listening, 'Esperando de novo'); await wait(200);
   await hold(1); await wait(200); await hold(-1); await until(async () => /Pequeno de cima, esquerda \(L5\)\s*B/.test(await text('.extra-buttons')), 'B escolhido'); assert.equal(await has('extra-press'), false);
   await until(async () => await key() === 'extra-g7pro-L5', 'Foco volta'); assert.equal(fs.readFileSync(padFile)[178 + 338 + 1], 31, 'sem jogo aberto não grava');
 }, dir => {

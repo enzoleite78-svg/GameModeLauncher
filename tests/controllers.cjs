@@ -108,3 +108,49 @@ test('Guide segurado avisa o launcher e Guide + Y não vira Y na Gamepad API',()
   press(3,true);tick();
   assert.deepEqual(actions,['y']);
 });
+
+// "Aperte o botão": o React é de mentira, só para rodar a espera quadro a quadro.
+function waiting(hash=''){
+  const code=buildSync({stdin:{contents:"export {useNextButton} from './components/padCapture';export {onFrontAction} from './lib/input';",resolveDir:'src/renderer',loader:'ts'},
+    bundle:true,platform:'node',external:['react'],write:false}).outputFiles[0].text;
+  const w={now:0,focus:true,done:[],left:8},gamepad={index:0,connected:true,id:'Xbox',axes:[0,0,0,0],buttons:[]};
+  let frame;
+  const react={useState:v=>[v,n=>{w.left=n;}],useRef:v=>({current:v}),useEffect:fn=>{fn();}};
+  const globals={location:{hash},window:{addEventListener(){},api:{onInputBlock:cb=>{w.block=cb;}}},document:{documentElement:{dataset:{}},hasFocus:()=>w.focus},
+    navigator:{getGamepads:()=>[gamepad]},performance:{now:()=>w.now},requestAnimationFrame:fn=>{frame=fn;return 1;},cancelAnimationFrame(){}};
+  const mod={};
+  new Function('module','require',...Object.keys(globals),code)(mod,name=>name==='react'?react:require(name),...Object.values(globals));
+  w.front=mod.exports.onFrontAction;
+  mod.exports.useNextButton(t=>w.done.push(t));
+  /** Segura o botão (-1 é nenhum) por um tempo, em quadros de 100 ms. */
+  w.hold=(b,ms=200)=>{gamepad.buttons=Array.from({length:17},(_,i)=>({pressed:i===b,value:i===b?1:0}));for(let t=0;t<ms&&!w.done.length;t+=100){w.now+=100;frame();}};
+  return w;
+}
+test('a espera pelo botão pega o próximo aperto ao soltar e desiste sozinha em 8 s',()=>{
+  const a=waiting();
+  a.hold(0);assert.deepEqual(a.done,[],'o que já estava apertado não vale');
+  a.hold(-1);a.hold(1);assert.deepEqual(a.done,[]);a.hold(-1);assert.deepEqual(a.done,['B']);
+  const b=waiting();b.hold(-1,7900);assert.deepEqual(b.done,[]);b.hold(-1,200);assert.deepEqual(b.done,[null]);
+});
+test('a espera pelo botão ignora o aperto feito no jogo ou no aviso, e o tempo para',()=>{
+  for(const [name,leave,back] of [['sem foco',w=>{w.focus=false;},w=>{w.focus=true;}],['aviso',w=>{w.off=w.front(()=>{});},w=>w.off()]]){
+    const w=waiting();
+    w.hold(-1,1000);w.hold(0);leave(w);w.hold(-1);
+    assert.deepEqual(w.done,[],name+': apertado antes de sair');
+    const left=w.left;w.hold(1);w.hold(-1,20000);w.hold(1);
+    assert.deepEqual(w.done,[],name);assert.equal(w.left,left,name+': o tempo para');
+    back(w);w.hold(1);w.hold(-1);assert.deepEqual(w.done,[],name+': ainda apertado na volta');
+    w.hold(2);w.hold(-1);assert.deepEqual(w.done,['X'],name);
+  }
+});
+test('no modo mouse a espera pelo botão não lê o controle e desiste em 8 s; saindo dele a tempo, volta a valer',()=>{
+  const a=waiting();a.hold(-1);a.block(true);a.hold(1);a.hold(-1,7000);assert.deepEqual(a.done,[]);
+  a.hold(1,1000);assert.deepEqual(a.done,[null],'desiste sem escolher');
+  const b=waiting();b.hold(-1);b.hold(0);b.block(true);b.hold(-1);b.hold(1);b.block(false);b.hold(1);b.hold(-1);assert.deepEqual(b.done,[],'ainda apertado na volta');
+  b.hold(2);b.hold(-1);assert.deepEqual(b.done,['X']);
+  const c=waiting();c.block(true);c.focus=false;c.hold(-1,20000);assert.deepEqual(c.done,[],'sem o foco o tempo para também no modo mouse');
+});
+test('no menu do botão Home a espera pelo botão vale mesmo sem o foco',()=>{
+  const w=waiting('#overlay');w.focus=false;w.block(true);
+  w.hold(-1);w.hold(1);w.hold(-1);assert.deepEqual(w.done,['B']);
+});

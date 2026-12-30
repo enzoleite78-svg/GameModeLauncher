@@ -50,6 +50,10 @@ export function onFrontAction(h: (a: Action) => void) {
   };
 }
 export const frontOpen = () => front.length > 0;
+/** A pessoa está nesta janela. O menu do botão Home conta mesmo sem o foco: os botões chegam lá pelo processo principal. */
+export const windowHere = () => overlay() || document.hasFocus();
+/** O controle é desta janela: sem o foco ele está com o jogo, e no modo mouse e teclado ele move o cursor. */
+export const padHere = () => overlay() || !inputBlocked && document.hasFocus();
 
 let wake: (() => boolean) | null = null;
 const activity = new Set<() => void>();

@@ -2098,6 +2098,11 @@ html[data-shelf] .retro-game-page .panel .cloud-status:not(.folder-dialog *) { b
 html[data-shelf] .retro-game-page .panel .cloud-status.ok:not(.folder-dialog *) { background: #1d5a3a99; color: #a5f0c6; }
 html[data-shelf] .retro-game-page .panel .cloud-status.alert:not(.folder-dialog *) { background: #6a430f99; color: #ffd394; }
 html[data-shelf]:root .topbar .status-online { color: #4fd18b; }
+/* No claro, o fundo dos botões sai escuro e some na página escura: aqui voltam os tons dos vizinhos. */
+html[data-shelf][data-theme=light] .retro-game-page .rg-heading .btn-ghost { background: #ffffff14; border-color: #ffffff29; }
+html[data-shelf][data-theme=light] .retro-game-page .retro-art-grid article { background: #ffffff09; }
+html[data-shelf][data-theme=light] .retro-game-page :is(.retro-art-grid, .retro-media-tabs) button:not([aria-pressed=true], .folder-dialog *) { background: #ffffff14; }
+html[data-shelf][data-theme=light] .retro-game-page :is(.rg-heading .btn-ghost, .retro-art-grid button:not(.folder-dialog *), .retro-media-tabs button:not([aria-pressed=true])):focus { background: #ffffff2e; }
 .retro-game-page .panel .rs-actions .cloud-primary { background: var(--accent); }
 /* Pastas e diagnóstico quebram nomes longos sem alargar a tela. */
 .retro-runtime-row { display: grid; gap: .35rem; padding: .65rem 0; overflow-wrap: anywhere; }
