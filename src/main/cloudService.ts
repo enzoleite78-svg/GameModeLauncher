@@ -3,8 +3,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { setInterval, setTimeout } from 'node:timers';
-import { look, overlap, within, type CloudFile } from './cloudFiles';
-import { emulatorPlaces, expectedPlaces } from './cloudPlaces';
+import { look, overlap, swapIn, within, type CloudFile } from './cloudFiles';
+import { emulatorPlaces, expectedPlaces, hasGames, installed, knownEmulator, type EmulatorPlace, type FoundPlaces } from './cloudPlaces';
 import { CloudOffline, DriveStore, FolderStore, GoogleLogin, googleKey, LoginExpired, type CloudStore, type GoogleKey } from './cloudStore';
 import { AccountSync, type AccountSyncOptions } from './accountData';
 import { CloudSync, sameName, type Care, type Link, type Result } from './cloudSync';
@@ -17,6 +17,8 @@ import type { CloudResult, CloudSwap, CloudAdopted, CloudAccount, CloudBadge, Cl
 /** Um jogo como a nuvem precisa dele. */
 export interface CloudTarget { id: string; name: string; steam?: number; /** Pasta do jogo. */ dir?: string; /** Programa do jogo. */ exe?: string; emulator?: Emulator; note?: string }
 export interface CloudServiceOptions {
+  /** Espera entre as duas leituras da configuração do emulador. Menor nos testes. */
+  settle?: number;
   dir: string;
   /** Pasta de dados do GameModeSync deste PC. Só leitura. */
   syncApp: string;
@@ -60,6 +62,20 @@ export interface CloudServiceOptions {
 /** `plain`: pasta inteira e perfil principal, sem ajustes que só o GameModeSync entende. */
 interface SyncGame { id: string; folder: string; name: string; steam: number; when: number; plain: boolean; /** Como estava na última vez que ele sincronizou. */ base: { number: number; files: CloudFile[] } | null }
 interface Account { key?: GoogleKey; token?: string; name?: string }
+const same = (a: string, b: string) => !path.relative(a.toLowerCase(), b.toLowerCase());
+/** O mesmo lugar escrito de outro jeito: atalho no caminho, nome curto do Windows, unidade mapeada. */
+const real = async (p: string): Promise<string> => {
+  const full = path.resolve(p), up = path.dirname(full);
+  // O que ainda não existe (ou sumiu) é resolvido pela parte que existe.
+  return fs.realpath(full).catch(async () => up === full ? full : path.join(await real(up), path.basename(full)));
+};
+/** `dir` é `up` ou fica dentro dela. */
+const under = (up: string, dir: string) => { const rel = path.relative(up.toLowerCase(), dir.toLowerCase()); return !/^\.\.(?:[\\/]|$)/.test(rel) && !path.isAbsolute(rel); };
+/** Lugar que o emulador informa para estes saves. */
+const informed = (found: FoundPlaces, slug: string) => (found.places.find(p => p.slug === slug) ?? found.pending?.find(p => p.slug === slug))?.folder ?? (found.beside?.includes(slug) ? 'beside' : undefined);
+const ELSEWHERE = 'O emulador passou a usar outra pasta. A nuvem parou aqui para não misturar saves: ligue de novo com a pasta certa.';
+const UNSURE = 'Ainda estou conferindo qual pasta este emulador usa. Tente de novo daqui a pouco.';
+const MIXED = 'A pasta ligada também tem o emulador ou os jogos, que não podem ir para a nuvem. Ligue de novo só com a pasta dos saves.';
 const ALERT = new Set<CloudStatus>(['conflict', 'strange', 'empty', 'error', 'gone']);
 /** Pasta da nuvem com o nome do emulador e do mesmo tipo (saves ou save states). Na dúvida, nenhuma: a pessoa escolhe. */
 export function matchPlace(emu: Pick<Emulator, 'name' | 'preset'>, slug: string, label: string, games: CloudGame[]): string | null {
@@ -146,11 +162,14 @@ export class CloudService {
       catch { return {}; }
     })();
   }
-  private async save(change: Partial<Account>) {
+  private saving: Promise<unknown> = Promise.resolve();
+  /** Uma gravação por vez: elas dividem o mesmo arquivo temporário. */
+  private save(change: Partial<Account>) { const run = this.saving.then(() => this.write(change)); this.saving = run.catch(() => {}); return run; }
+  private async write(change: Partial<Account>) {
     const next = { ...await this.read(), ...change }, temp = this.file + '.tmp';
     await fs.mkdir(this.o.dir, { recursive: true });
     await fs.writeFile(temp, await this.o.protect(JSON.stringify(next)));
-    await fs.rename(temp, this.file);
+    await swapIn(temp, this.file);
     this.account = Promise.resolve(next);
   }
   async state(): Promise<CloudAccount> {
@@ -279,7 +298,7 @@ export class CloudService {
     await fs.mkdir(this.o.dir, { recursive: true });
     await fs.writeFile(path.join(this.o.dir, 'assumido.json'), JSON.stringify({ at: Date.now() }));
     this.foreign = undefined;
-    const same = (a: string, b: string) => !path.relative(a.toLowerCase(), b.toLowerCase()), done = new Set<SyncGame>(), keys = new Set(Object.keys(await this.sync.links()));
+    const done = new Set<SyncGame>(), keys = new Set(Object.keys(await this.sync.links()));
     let linked = 0, review = 0;
     for (const t of this.o.targets()) {
       if (t.steam && this.steamIds.has(t.steam) || t.note) continue;
@@ -311,31 +330,57 @@ export class CloudService {
     if (saved && Date.now() - saved.at < 30_000) return saved.found;
     const found = (async () => {
       const [auto, own] = [await emulatorPlaces(emu, this.o.machine), await this.manual()];
-      const places = expectedPlaces(emu).flatMap(p => { const folder = own[`emu:${emu.id}:${p.slug}`]; return folder && !auto.places.some(a => a.slug === p.slug) ? [{ ...p, folder }] : []; });
-      return places.length ? { places: [...auto.places, ...places] } : auto;
+      const places = expectedPlaces(knownEmulator(emu)).flatMap((p): EmulatorPlace[] => {
+        const key = `emu:${emu.id}:${p.slug}`, folder = own[key], now = auto.places.find(a => a.slug === p.slug)?.folder, said = own['sabendo:' + key]?.toLowerCase();
+        // A que o emulador informa vale mais, a não ser que a pessoa tenha insistido sabendo dela. Se ele mudar depois, a insistência acaba.
+        return folder && (auto.guess || (said ? said === (informed(auto, p.slug)?.toLowerCase() ?? said) : !now)) ? [{ ...p, folder, mine: true }] : [];
+      });
+      return places.length ? { ...auto, note: undefined, places: [...auto.places.filter(a => !places.some(p => p.slug === a.slug)), ...places] } : auto;
     })();
     this.placed.set(emu.id, { at: Date.now(), found });
     return found;
   }
-  /** Pastas que a pessoa mostrou porque o launcher não achou. */
+  /** Pastas que a pessoa mostrou. `sabendo:` guarda o que o emulador informava quando ela insistiu em outra. */
   private async manual(): Promise<Record<string, string>> {
     try {
       const raw = JSON.parse(await fs.readFile(path.join(this.o.dir, 'pastas-escolhidas.json'), 'utf8')) as Record<string, unknown>;
-      return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => /^emu:.+:\w+$/.test(e[0]) && typeof e[1] === 'string' && path.isAbsolute(e[1])));
+      return Object.fromEntries(Object.entries(raw).filter((e): e is [string, string] => /^(?:sabendo:)?emu:.+:\w+$/.test(e[0]) && typeof e[1] === 'string' && (path.isAbsolute(e[1]) || e[1] === 'beside')));
     } catch { return {}; }
   }
-  async place(id: unknown, slug: unknown, folder: string) {
+  /** `knowing`: a pessoa viu que o emulador usa outra e insistiu nesta. */
+  async place(id: unknown, slug: unknown, folder: string, knowing = false) {
     const emu = this.o.emulators().find(e => e.id === id);
-    if (!emu || !expectedPlaces(emu).some(p => p.slug === slug)) throw new Error('Pasta inválida.');
+    if (!emu || !expectedPlaces(knownEmulator(emu)).some(p => p.slug === slug)) throw new Error('Pasta inválida.');
     const key = `emu:${emu.id}:${slug}`, problem = await this.sync.problem(folder, key);
     // Uma pasta do GameModeSync também serve: ela só aparece como já cuidada.
     if (problem && !(await this.syncGames()).some(g => overlap(g.folder, folder))) throw new Error(problem);
     const file = path.join(this.o.dir, 'pastas-escolhidas.json'), temp = file + '.tmp';
     await fs.mkdir(this.o.dir, { recursive: true });
-    await fs.writeFile(temp, JSON.stringify({ ...await this.manual(), [key]: path.resolve(folder) }));
-    await fs.rename(temp, file);
+    await fs.writeFile(temp, JSON.stringify({ ...await this.manual(), [key]: path.resolve(folder), ['sabendo:' + key]: knowing ? informed(await emulatorPlaces(emu, this.o.machine), String(slug)) : undefined }));
+    await swapIn(temp, file);
     this.placed.delete(emu.id);
     this.touch();
+  }
+
+  /** A pessoa voltou para a pasta que o emulador informa. */
+  async unplace(id: string, slug: string) {
+    const all = await this.manual(), key = `emu:${id}:${slug}`, file = path.join(this.o.dir, 'pastas-escolhidas.json'), temp = file + '.tmp';
+    if (!all[key]) return;
+    delete all[key]; delete all['sabendo:' + key];
+    await fs.writeFile(temp, JSON.stringify(all));
+    await swapIn(temp, file);
+    this.placed.delete(id);
+    this.touch();
+  }
+
+  /** Quem cuida de cada pasta deste emulador. Só o que está neste PC, sem internet. */
+  async emulatorLinks(id: string): Promise<{ slug: string; folder?: string; label: string; by: CloudSlot['owner']; abandoned?: boolean; /** Pasta que a nuvem olha. */ at?: string; /** Por que a nuvem parou nela. */ stopped?: string; /** A pessoa insistiu nesta. */ mine?: boolean }[]> {
+    const emu = this.o.emulators().find(e => e.id === id);
+    if (!emu) return [];
+    this.placed.delete(emu.id);
+    const t: CloudTarget = { id: 'emu:' + emu.id, name: emu.name, emulator: emu }, { slots } = await this.slots(t), { places } = await this.emulator(emu), links = await this.sync.links(), prefix = `emu:${emu.id}:`;
+    const out = await Promise.all(slots.map(async s => { const now = await this.slot(t, s); return { slug: s.key.slice(prefix.length), label: s.label, folder: s.folder, by: now.owner, abandoned: now.abandoned, mine: places.some(p => p.mine && prefix + p.slug === s.key), at: links[s.key]?.folder, stopped: now.owner === 'launcher' ? (await this.care(s.key)).block : undefined }; }));
+    return out;
   }
 
   /** Teste de integridade: confere os saves deste PC e a cópia da nuvem. Nunca envia, baixa por cima nem apaga nada. */
@@ -401,6 +446,9 @@ export class CloudService {
     if (!t.emulator) return { slots: [{ key: t.id, label: 'Saves' }] };
     const { places, note } = await this.emulator(t.emulator), prefix = `emu:${t.emulator.id}:`;
     const slots = places.map(p => ({ key: prefix + p.slug, label: p.label, folder: p.folder }));
+    // Uma pasta ligada nunca some da tela, mesmo quando o emulador não a informa mais (ou nunca informou com esse nome).
+    for (const [key, l] of Object.entries(await this.sync.links())) if (key.startsWith(prefix) && !slots.some(s => s.key === key))
+      slots.push({ key, label: expectedPlaces(knownEmulator(t.emulator)).find(p => p.slug === key.slice(prefix.length))?.label ?? 'Saves', folder: l.folder });
     return { slots, note };
   }
   private async slot(t: CloudTarget, s: { key: string; label: string; folder?: string }): Promise<CloudSlot> {
@@ -446,9 +494,57 @@ export class CloudService {
     const root = this.o.steam.root(), rel = root ? path.relative(path.join(root, 'userdata').toLowerCase(), link.folder.toLowerCase()) : '';
     return /^(\d+)(?:[\\/]|$)/.exec(rel)?.[1];
   }
+  /**
+   * O emulador guarda (ou vai guardar) estes saves em outro lugar? Uma pasta ligada nunca é trocada sozinha por outra: a nuvem para nela
+   * e só a pessoa liga de novo. Sem o programa no lugar (disco desligado) não há como saber, e a ligação continua como está.
+   */
+  private async elsewhere(key: string, folder: string, exact = false): Promise<string | false> {
+    const [, id, slug] = /^emu:(.+):(\w+)$/.exec(key) ?? [], emu = id && this.o.emulators().find(e => e.id === id);
+    if (!emu || !await installed(emu)) return false;
+    const found = await this.emulator(emu), now = [...found.places, ...found.pending ?? []].filter(p => p.slug === slug);
+    if (!now.length) return !!found.beside?.includes(slug) && 'beside';
+    // Uma pasta que contém a do emulador também leva os saves novos: continua valendo.
+    const here = await real(folder);
+    for (const p of now) { const there = await real(p.folder); if (exact ? same(here, there) : under(here, there)) return false; }
+    return now.map(p => p.folder).join('|');
+  }
+  /** O programa ou os jogos moram dentro desta pasta. */
+  private async mixed(key: string, folder: string) {
+    const [, id] = /^emu:(.+):\w+$/.exec(key) ?? [], emu = id && this.o.emulators().find(e => e.id === id);
+    return !!emu && (under(await real(folder), await real(path.dirname(emu.exe))) || await hasGames(emu, folder));
+  }
+  private strayed = new Map<string, string>();
+  /** Por que a nuvem para nesta pasta. O emulador pode estar gravando a configuração agora: só vale se uma segunda leitura disser o mesmo. */
+  private async stray(key: string, folder: string): Promise<string | undefined> {
+    const id = /^emu:(.+):\w+$/.exec(key)?.[1];
+    let to = await this.elsewhere(key, folder);
+    if (to && id && this.strayed.get(key) !== to) {
+      const first = to;
+      await new Promise(r => setTimeout(r, this.o.settle ?? 1500));
+      this.placed.delete(id);
+      to = await this.elsewhere(key, folder);
+      // Duas leituras diferentes: ainda não dá para saber. Nada anda agora, e a próxima volta confere de novo.
+      if (to && to !== first) return UNSURE;
+      if (to) this.strayed.set(key, to);
+    }
+    if (to) return ELSEWHERE;
+    this.strayed.delete(key);
+    // Só interessa quando a pasta ligada é maior que a do emulador.
+    return await this.elsewhere(key, folder, true) && await this.mixed(key, folder) ? MIXED : undefined;
+  }
+  private told = new Set<string>();
+  /** Avisa uma vez a cada parada. true = a nuvem está parada nesta pasta. */
+  private async halted(key: string) {
+    if (!key.startsWith('emu:')) return false;
+    const { block } = await this.care(key);
+    if (!block) { this.told.delete(key); return false; }
+    if (block !== UNSURE && !this.told.has(key)) { this.told.add(key); this.o.notify({ text: `Nuvem · ${(await this.sync.links())[key]?.name}: ${block}`, tone: 'warn' }); this.touch(); }
+    return true;
+  }
   /** O que vale para este save agora: a conta da Steam pode ter mudado. */
   private async care(key: string): Promise<Care & { off?: boolean }> {
     const link = (await this.sync.links())[key], t = key.startsWith('emu:') ? null : this.o.target(key);
+    if (link && !t) { const block = await this.stray(key, link.folder); if (block) return { block }; }
     if (!link || !t?.steam) return {};
     const account = this.o.steamAccount(), owner = this.owner(link);
     if (owner && account && owner !== account) return { block: OTHER_FOLDER };
@@ -473,7 +569,7 @@ export class CloudService {
     const t = this.o.target(key), account = this.o.steamAccount();
     if (!t?.steam) return false;
     const at = await this.o.steam.stamps(t.steam, account);
-    if (at.list <= at.state || at.list < Math.max(this.closed.get(key) ?? 0, await this.changedAt(folder)) - CLOSE) return false;
+    if (at.list <= at.state || at.list < Math.max(this.closedAt(key), await this.changedAt(folder)) - CLOSE) return false;
     const found: string[] = [], c = await this.o.steam.integrity(t.steam, account, this.steamDirs(t), undefined, found);
     // Uma lista que só fala de outra pasta não diz nada sobre esta.
     return !!c?.total && c.same === c.total && found.some(f => { const rel = path.relative(folder, f); return !!rel && !path.isAbsolute(rel) && !/^\.\.(?:[\\/]|$)/.test(rel); });
@@ -484,12 +580,14 @@ export class CloudService {
     if (state === 'off' || !t?.steam || !link) return state;
     if (state === 'conflict') return await this.solved(key, link.folder) ? 'synced' : state;
     const account = this.o.steamAccount(), at = await this.o.steam.stamps(t.steam, account);
-    const since = Math.max(this.closed.get(key) ?? 0, await this.changedAt(link.folder)) - CLOSE;
+    const since = Math.max(this.closedAt(key), await this.changedAt(link.folder)) - CLOSE;
     if (!at.state || at.state >= since) return state;
     if (at.list >= since) { const c = await this.o.steam.integrity(t.steam, account, this.steamDirs(t)); if (c?.total && c.same === c.total) return 'synced'; }
     return 'stale';
   }
 
+  /** Quando o jogo fechou. No futuro (o relógio foi acertado para trás) não conta, como em `changedAt`. */
+  private closedAt(key: string) { const at = this.closed.get(key) ?? 0; return at <= Date.now() + 2000 ? at : 0; }
   /** Última mudança do save. Data no futuro (relógio errado, cópia de outro PC) não conta: ela prenderia o envio até lá. */
   private async changedAt(folder: string) {
     const { files, newest } = await look(folder, false), now = Date.now() + 2000;
@@ -561,9 +659,9 @@ export class CloudService {
 
   // ---------- ligar um jogo ----------
   private async option(id: string, key: string, folder: string, from: CloudOption['from'], sure = false): Promise<CloudOption> {
-    const problem = await holdsXbox(folder) ? XBOX : await this.sync.problem(folder, key), here = problem ? null : await look(folder, false), token = randomUUID();
+    const problem = await holdsXbox(folder) ? XBOX : await this.elsewhere(key, folder, true) ? 'O emulador usa outra pasta, e é nela que os saves novos entram.' : await this.mixed(key, folder) ? 'Essa pasta tem os jogos ou o emulador junto. Escolha uma pasta só dos saves.' : await this.sync.problem(folder, key), here = problem ? null : await look(folder, false), token = randomUUID(), packs = here?.files.filter(f => /\.(?:zip|7z)$/i.test(f.caminho)).length;
     this.tokens.set(token, { id, key, folder, at: Date.now() });
-    return { token, path: folder, from, files: here?.files.length ?? 0, bytes: here?.bytes ?? 0, newest: here?.newest ?? 0, problem: problem ?? here?.error, ...(sure && (from === 'emulator' || !!here?.files.length && !here.blank) && { sure }) };
+    return { token, path: folder, from, files: here?.files.length ?? 0, bytes: here?.bytes ?? 0, newest: here?.newest ?? 0, problem: problem ?? here?.error, ...(packs && { packs }), ...(sure && (from === 'emulator' || !!here?.files.length && !here.blank) && { sure }) };
   }
   private async pick(id: unknown, key: unknown) {
     const t = this.find(id), slot = (await this.slots(t)).slots.find(s => s.key === key);
@@ -607,8 +705,8 @@ export class CloudService {
     for (const emu of this.o.emulators()) {
       if (wanted && !wanted.has(emu.id)) continue;
       this.placed.delete(emu.id); // a pasta pode ter nascido agora
-      const t: CloudTarget = { id: 'emu:' + emu.id, name: emu.name, emulator: emu }, { slots, note } = await this.slots(t);
-      for (const p of expectedPlaces(emu)) if (!slots.some(s => s.key === `emu:${emu.id}:${p.slug}`)) out.missing.push({ id: emu.id, emulator: emu.name, ...p });
+      const t: CloudTarget = { id: 'emu:' + emu.id, name: emu.name, emulator: emu }, { slots, note } = await this.slots(t), { merged, places } = await this.emulator(emu);
+      for (const p of expectedPlaces(knownEmulator(emu))) if (!merged?.includes(p.slug) && !places.some(x => x.slug === p.slug)) out.missing.push({ id: emu.id, emulator: emu.name, ...p });
       if (!slots.length) { if (note) out.notes.push({ emulator: emu.name, text: note }); continue; }
       for (const s of slots) {
         const now = await this.slot(t, s);
@@ -625,7 +723,7 @@ export class CloudService {
     for (const f of found) {
       const o = await this.option('emu:' + f.emu.id, f.key, f.folder, 'emulator'), match = matchPlace(f.emu, f.slug, f.label, out.games.filter(g => !used.has(g.id)));
       if (match) used.add(match);
-      out.places.push({ token: o.token, key: f.key, emulator: f.emu.name, label: f.label, path: o.path, files: o.files, bytes: o.bytes, newest: o.newest, problem: o.problem, match });
+      out.places.push({ token: o.token, key: f.key, emulator: f.emu.name, label: f.label, path: o.path, files: o.files, bytes: o.bytes, newest: o.newest, problem: o.problem, match, ...(o.packs && { packs: o.packs }) });
     }
     return out;
   }
@@ -758,14 +856,10 @@ export class CloudService {
     return dir;
   }
 
-  /** Segue a pasta que o emulador usa hoje. false = o GameModeSync cuida dela. */
+  /** false = o GameModeSync cuida dela, ou não está mais ligada. */
   private async align(key: string) {
-    const link = (await this.sync.links())[key], [, id, slug] = /^emu:(.+):(\w+)$/.exec(key) ?? [];
-    if (!link) return false;
-    const emu = id && this.o.emulators().find(e => e.id === id), now = emu && (await this.emulator(emu)).places.find(p => p.slug === slug)?.folder;
-    if (now && path.relative(now.toLowerCase(), link.folder.toLowerCase())) await this.sync.relocate(key, now);
-    const folder = (await this.sync.links())[key].folder;
-    return !(await this.syncGames()).some(g => overlap(g.folder, folder));
+    const link = (await this.sync.links())[key];
+    return !!link && !(await this.syncGames()).some(g => overlap(g.folder, link.folder));
   }
 
   // ---------- momentos de sincronizar ----------
@@ -783,7 +877,7 @@ export class CloudService {
     for (const key of keys) if (await this.align(key) && await this.sync.mend(key)) { await this.sync.check(key, AbortSignal.timeout(8_000)); ask(key); }
     if (!this.o.auto() || !await this.connected()) return;
     for (const key of keys) {
-      if (!await this.align(key)) continue;
+      if (!await this.align(key) || await this.halted(key)) continue;
       const mirror = await this.mirrored(key), care = mirror ? await this.care(key) : {};
       // No modo cópia quem traz o save é a Steam, ao abrir: antes disso não há o que comparar. Se a pessoa desligou a nuvem dela, ninguém traz: avisa.
       if (mirror && !care.off) continue;
@@ -823,7 +917,7 @@ export class CloudService {
     if (!emulator && this.o.target(id)?.steam && (await this.sync.links())[id]) await this.sync.glance(id).catch(() => {});
     if (!this.o.auto() || !await this.connected()) return;
     for (const key of await this.mine(id, emulator)) {
-      if (!await this.align(key)) continue;
+      if (!await this.align(key) || await this.halted(key)) continue;
       const care = await this.care(key), steam = await this.mirrored(key) && !care.block && !care.hold ? await this.steamDone(key) : 'ok';
       if (steam !== 'ok') {
         // Confere mesmo assim: a tela não pode continuar dizendo que está em dia.
@@ -846,7 +940,7 @@ export class CloudService {
     await this.sync.untag(AbortSignal.timeout(15_000)).catch(() => {});
     for (const key of Object.keys(await this.sync.links())) {
       if (!manual && !this.o.idle()) return;
-      if (!await this.align(key).catch(() => false)) continue;
+      if (!await this.align(key).catch(() => false) || await this.halted(key).catch(() => true)) continue;
       // Com a Steam no meio do caminho, a cópia espera a próxima volta.
       const care = await this.care(key);
       if (await this.mirrored(key) && !care.block && !care.hold && ['conflict', 'pending', 'stale'].includes(await this.steamNow(key))) {

@@ -8,7 +8,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import { within } from './cloudFiles';
+import { swapIn, within } from './cloudFiles';
 
 export interface Read { data: Buffer; tag: string }
 /** Outro aparelho gravou no meio. */
@@ -44,7 +44,7 @@ export class FolderStore implements CloudStore {
     await fs.mkdir(path.dirname(target), { recursive: true });
     const temp = target + '.' + randomUUID().slice(0, 8) + '.gms-tmp';
     await fs.writeFile(temp, data);
-    await fs.rename(temp, target);
+    await swapIn(temp, target);
   }
   async upload(file: string, local: string) {
     const target = this.at(file);

@@ -7,6 +7,7 @@
   --muted: #8d97a8;
   --accent: #5ce4ff;
   --accent-2: #1fb8ff;
+  --accent-ink: #051f28; /* texto sobre a cor de destaque */
   --glow: var(--accent);
   --glass: rgba(255, 255, 255, 0.06);
   --glass-strong: rgba(255, 255, 255, 0.1);
@@ -234,7 +235,7 @@ img {
 }
 .mode-retro .mode-indicator {
   transform: translateX(100%);
-  background: linear-gradient(135deg, #ffd1e4, #e0457b 60%, #8b5cff);
+  background: linear-gradient(135deg, #e8588a, #d93d74 55%, #8b5cff);
   box-shadow: 0 0 22px rgba(224, 69, 123, 0.35);
 }
 .mode-retro .mode-switch button.active {
@@ -271,6 +272,8 @@ img {
 .mode-switch button:focus {
   background: transparent;
 }
+.topnav .mode-switch button.active:focus, .mode-switch button.active:focus { color: #04121a; }
+.mode-retro .mode-switch button.active:focus { color: #fff; }
 
 .status {
   justify-self: end;
@@ -662,6 +665,7 @@ img {
   backdrop-filter: blur(18px);
   --glow: var(--accent);
 }
+.card-all .pill { color: var(--text); }
 .card-all strong {
   font-size: 1.35rem;
 }
@@ -770,9 +774,6 @@ img {
   height: 100%;
   color: var(--text);
   user-select: text;
-}
-.search input::placeholder {
-  color: #6b7586;
 }
 .segmented button:focus,
 .select:focus,
@@ -975,7 +976,7 @@ img {
 .achievement-sets { display: flex; flex-wrap: wrap; gap: .45rem; margin-bottom: .8rem; padding: .2rem; }
 .achievement-sets button { padding: .4rem .85rem; border-radius: 1.2rem; background: var(--glass-strong); font-weight: 600; font-size: .95rem; }
 .achievement-sets button small { opacity: .7; margin-left: .25rem; }
-.achievement-sets button[aria-pressed=true] { background: var(--accent); color: #07121c; }
+.achievement-sets button[aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .achievement-sets button:focus { box-shadow: 0 0 0 .15rem #fff; }
 .achievements ol { max-height: 22rem; overflow: auto; padding: 0.25rem; margin: 0; }
 .achievements li {
@@ -1018,7 +1019,7 @@ img {
     background 160ms;
 }
 .chip-btn.active {
-  background: var(--glow);
+  background: color-mix(in srgb, var(--glow) 62%, #fff); /* a cor vem da capa: clareada, a letra escura sempre se lê */
   color: #071018;
   font-weight: 700;
 }
@@ -1077,7 +1078,7 @@ img {
   color: #6fd34a;
 }
 .glyph-xbox.glyph-back {
-  color: #ff5f5f;
+  color: #ff6b6b;
 }
 .glyph-xbox.glyph-x {
   color: #4aa3ff;
@@ -1150,11 +1151,13 @@ img {
   gap: 2rem;
   animation: launch-pop 520ms var(--spring);
 }
-.steam-attention { background: rgba(8, 10, 14, .88); }
-.steam-attention h2 { margin: 0; font-size: 1.8rem; }
-.steam-attention p { max-width: 40rem; text-align: center; }
-.steam-attention-actions { display: flex; gap: 1rem; }
-.steam-attention-actions button { padding: .8rem 1.6rem; border-radius: .7rem; font-size: 1.05rem; }
+/* Aviso da Steam: os dois são botões de verdade, e o foco no principal tem anel de cor contrária. */
+.folder-dialog.steam-attention p { margin: 0; color: var(--text); font-size: 1.35rem; line-height: 1.45; white-space: normal; }
+.folder-dialog.steam-attention button { min-width: 13rem; }
+.folder-dialog.steam-attention button { border: 1px solid transparent; }
+.folder-dialog.steam-attention button:not(.folder-primary) { background: var(--glass-strong); border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+.folder-dialog.steam-attention button:focus { box-shadow: 0 0 0 .25rem var(--accent); }
+.folder-dialog.steam-attention .folder-primary:focus { box-shadow: 0 0 0 .25rem var(--strong); }
 .launch-logo {
   max-width: 34rem;
   max-height: 14rem;
@@ -1220,9 +1223,9 @@ img {
    Modo Retrô — identidade clara e colorida (prévia)
    ========================================================= */
 /* As cores do modo claro das regras fixas saem de scripts/light-theme.mjs. Aqui ficam as variáveis e os ajustes à mão. */
-:root { --glow-default: hsl(190 95% 60%); --scrim: 7 9 13; --card: #ffffff12; --card-solid: #171c27; --strong: #f3f5fa; --strong-ink: #10131b; --shade: #0000; --pill: #0b0e16b0; --pill-ink: #dfe5f0; }
+:root { --glow-default: hsl(190 95% 60%); --scrim: 7 9 13; --card: #ffffff12; --card-solid: #171c27; --strong: #f3f5fa; --strong-ink: #10131b; --shade: #0000; --pill: #0b0e16e6; --pill-ink: #dfe5f0; }
 html[data-theme=light] {
-  --bg: #eee9e6; --text: #1d1b29; --muted: #6b6578; --accent: #14998f; --accent-2: #3ecfbf;
+  --bg: #eee9e6; --text: #1d1b29; --muted: #5c5669; --accent: #0a6660; --accent-2: #14998f; --accent-ink: #fff;
   --glass: rgba(255, 255, 255, .78); --glass-strong: rgba(29, 27, 41, .07); --glass-border: rgba(29, 27, 41, .08);
   --glow-default: #14998f; --scrim: 238 233 230; --card: #fff; --card-solid: #fff; --strong: #1d1b29; --strong-ink: #fff; --shade: #3c285a40; --pill: #ffffffeb; --pill-ink: #1d1b29;
   color-scheme: light;
@@ -1231,8 +1234,30 @@ html[data-theme=light] {
 html[data-theme=light] .avatar-dot { border-color: #fff; }
 html[data-theme=light] .topnav { box-shadow: 0 10px 30px -12px rgba(60, 40, 90, .25); }
 html[data-theme=light] .topnav .tab.active::after { background: linear-gradient(90deg, #e0457b, #8b5cff); }
-html[data-theme=light] .status-online, html[data-theme=light] .status-playing { color: #0d7a72; }
+html[data-theme=light] .status-online, html[data-theme=light] .status-playing { color: #075a54; }
 html[data-theme=light] .glyph-keyboard { color: #3a3548; }
+/* As cores dos botões, escurecidas para o papel. */
+html[data-theme=light] .glyph-xbox.glyph-accept { color: #2a6b12; }
+html[data-theme=light] .glyph-xbox.glyph-back { color: #b3261e; }
+html[data-theme=light] .glyph-xbox.glyph-x { color: #1558a8; }
+html[data-theme=light] .glyph-xbox.glyph-y { color: #7a5600; }
+html[data-theme=light] .glyph-playstation.glyph-accept { color: #2c55b0; }
+html[data-theme=light] .glyph-playstation.glyph-back { color: #b3263a; }
+html[data-theme=light] .glyph-playstation.glyph-x { color: #9a2f7d; }
+html[data-theme=light] .glyph-playstation.glyph-y { color: #0b665d; }
+input::placeholder { color: var(--muted); }
+/* Sobre a arte do jogo, cartões coloridos e janelas, a letra de apoio é mais clara no escuro. */
+html[data-theme=dark] :is(.game-page, .retro-setup, .folder-dialog, .controller-screen) { --muted: #b9c2d0; }
+/* Tudo o que fica sobre a arte tem fundo próprio, firme o bastante para uma arte toda branca. A arte aparece em volta. */
+:where(html[data-theme=dark]) .game-page :is(.panel, .stat).glass { background: #07090ddb; }
+:where(html[data-theme=dark]) :is(.hero, .gp-top) :is(.btn-ghost:not(:focus), .chip, .store-badge) { background: #181c25e6; }
+:where(html[data-theme=dark]) .gp-top .btn-ghost:focus { background: #2b313df0; }
+html[data-theme=dark] .hero-stat { padding: .45rem 1rem; border-radius: 1rem; border-left: 0; background: #07090ddb; }
+html[data-theme=dark] .gp-meta > :is(span:not(.store-badge), .gp-path) { padding: .15rem .7rem; border-radius: .7rem; background: #07090ddb; }
+:where(html[data-theme=dark]) .app:has(.backdrop) .topnav { background: #0b0e16e6; }
+/* No claro é o contrário: letra de apoio mais escura e papel mais firme, para ler mesmo com uma arte escura atrás. */
+html[data-theme=light] .game-page { --muted: #35303f; }
+:where(html[data-theme=light]:not([data-glass=low])) .game-page .panel.glass { background: #ffffffe6; }
 
 .retro {
   padding: 10rem var(--pad-x) 7rem;
@@ -1393,7 +1418,7 @@ html[data-theme=light] .glyph-keyboard { color: #3a3548; }
 .setup-steps [aria-current], .setup-line span { color: var(--accent); }
 .setup-steps [aria-current] b, .setup .primary {
   background: var(--accent);
-  color: #06202a;
+  color: var(--accent-ink);
 }
 .setup [data-nav] {
   padding: 1rem 1.65rem;
@@ -1433,7 +1458,7 @@ html[data-theme=light] .glyph-keyboard { color: #3a3548; }
 .avatar-icons > div { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .6rem; padding: .4rem; max-height: 62vh; overflow: auto; }
 .avatar-icons > div button { height: auto; display: grid; justify-items: center; gap: .5rem; padding: .7rem .2rem; min-width: 0; font-size: .95rem; border-radius: 1rem; }
 .avatar-icons .avatar { width: 4.6rem; height: 4.6rem; margin: 0; background: none; }
-.avatar-icons [aria-pressed=true], .avatar-options [aria-pressed=true] { background: var(--accent); color: #07121c; }
+.avatar-icons [aria-pressed=true], .avatar-options [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .avatar-creator { display: grid; grid-template-columns: 17rem 1fr; gap: 0 2rem; }
 .avatar-creator h2 { grid-column: 1 / -1; }
 .avatar-creator aside { display: grid; align-content: start; gap: .7rem; }
@@ -1459,6 +1484,12 @@ html[data-theme=light] .glyph-keyboard { color: #3a3548; }
 .preferences { display: grid; gap: 0.85rem; margin-bottom: 1.6rem; }
 .setup-line { justify-content: space-between; }
 .setup-line span { font-size: 1.15rem; }
+/* O interruptor se vê em qualquer tela. As regras de cada lugar, mais abaixo e nos outros arquivos, continuam valendo. */
+:where(.setup-line[role=switch]) :where(i) { flex: none; width: 3.3rem; padding: .24rem; border-radius: 2rem; background: #657284; }
+:where(.setup-line[role=switch]) :where(i)::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform 160ms var(--ease); }
+:where(.setup-line[role=switch][aria-checked=true]) :where(i) { background: var(--accent); }
+:where(.setup-line[role=switch][aria-checked=true]) :where(i)::before { transform: translateX(1.47rem); background: var(--accent-ink); }
+.setup-line .switch-word { margin-left: auto; }
 .preferences i, .store-settings .setup-line i {
   width: 3.3rem;
   border-radius: 2rem;
@@ -1549,10 +1580,10 @@ html[data-theme=light] .glyph-keyboard { color: #3a3548; }
 .folder-dialog footer, .folder-form > div > div { display: flex; gap: .85rem; align-items: center; margin-top: 1rem; }
 .folder-dialog footer { justify-content: flex-end; margin-top: 2rem; }
 .folder-dialog .danger, .folder-dialog [role=alert] { color: #ff9f9f; margin-right: auto; }
-.folder-dialog .folder-primary, .folder-head .folder-primary { background: var(--accent); color: #051f28; }
+.folder-dialog .folder-primary, .folder-head .folder-primary { background: var(--accent); color: var(--accent-ink); }
 .folder-form { display: grid; grid-template-columns: minmax(0, 1fr) 15rem; gap: 2.4rem; align-items: center; }
 .folder-form label { display: block; margin-top: 1.2rem; color: #bfccda; font-weight: 600; }
-.folder-form .palette button { flex: 1; height: 2.6rem; padding: 0; }
+.folder-form .palette button { flex: 1; height: 2.6rem; padding: 0; color: #fff; text-shadow: 0 0 .3rem #000; }
 .folder-form b { min-width: 3.6rem; text-align: center; }
 .folder-keys { display: grid; grid-template-columns: repeat(10, 1fr); gap: .7rem; }
 .folder-keys button { padding: 0; }
@@ -1660,7 +1691,7 @@ html[data-theme=light] .glyph-keyboard { color: #3a3548; }
   overflow: hidden;
 }
 .art-preview img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.art-preview span { position: absolute; left: .8rem; bottom: .8rem; padding: .4rem .75rem; border-radius: .7rem; background: #000b; }
+.art-preview span { position: absolute; left: .8rem; bottom: .8rem; padding: .4rem .75rem; border-radius: .7rem; background: #000b; color: #fff; }
 .art-options { align-self: center; }
 .art-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .9rem; max-height: 29rem; overflow-y: auto; padding: .5rem; }
 .art-grid button { height: auto; aspect-ratio: 2 / 3; background: #090f19; overflow: hidden; padding: 0; }
@@ -1846,6 +1877,7 @@ html[data-contrast] {
   --glass-strong: rgba(255, 255, 255, .2);
   --glass-border: rgba(255, 255, 255, .55);
 }
+html[data-contrast][data-theme=light] { --muted: #35303f; --glass-strong: rgba(29, 27, 41, .14); --glass-border: rgba(29, 27, 41, .55); }
 html[data-contrast] [data-nav]:focus { outline: .2rem solid #fff !important; outline-offset: .15rem; }
 html[data-contrast] .backdrop, html[data-contrast] .hero-bg { opacity: .35; }
 html[data-motion='reduced'] *, html[data-motion='reduced'] *::before, html[data-motion='reduced'] *::after {
@@ -1966,7 +1998,7 @@ p.rs-cheevos-warn { color: #fbbf24; font-weight: 600; }
 .rs-emu-head span { color: var(--muted); }
 .rs-emu code { display: block; margin: .6rem 0 .2rem; padding: .6rem .8rem; border-radius: .6rem; background: var(--glass-strong); font-size: .9rem; overflow-wrap: anywhere; }
 .rs-picks { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; max-height: 50vh; overflow: auto; padding: .3rem; }
-.rs-picks button[aria-checked=true], .membership button[aria-checked=true] { background: var(--accent); color: #051f28; }
+.rs-picks button[aria-checked=true], .membership button[aria-checked=true] { background: var(--accent); color: var(--accent-ink); }
 .membership button small { margin-left: auto; opacity: .7; font-size: .9rem; }
 .folder-form-line { display: flex; }
 @media (max-width: 970px) { .rs-body { grid-template-columns: 1fr; } .rs-list { max-height: 30vh; } }
@@ -1978,11 +2010,14 @@ p.rs-cheevos-warn { color: #fbbf24; font-weight: 600; }
 #museum[hidden] { display: none; }
 #museum canvas { width: 100%; height: 100%; display: block; }
 html[data-shelf] body, html[data-shelf] #root, html[data-shelf] .app.mode-retro { background: transparent; }
-html[data-shelf] .app.mode-retro { color: #e8ecf5; --text: #e8ecf5; --muted: #aab3c5; }
+html[data-shelf] .app.mode-retro { color: #e8ecf5; --text: #e8ecf5; --muted: #aab3c5; --accent: #5ce4ff; --accent-2: #1fb8ff; --accent-ink: #051f28; }
+/* As janelas abertas sobre o Museu seguem o tema: no claro são brancas e precisam das cores do claro. */
+html[data-shelf][data-theme=light] .app.mode-retro .folder-dialog { --text: #1d1b29; --muted: #5c5669; --accent: #0a6660; --accent-2: #14998f; --accent-ink: #fff; }
 html[data-shelf] .mode-retro .topbar { background: linear-gradient(180deg, #05060ae0, #05060a00); }
 html[data-shelf] .mode-retro .hints { color: #c9cfe0; background: linear-gradient(0deg, #05060a 0%, #05060ad0 45%, #05060a00 100%); }
 html[data-shelf] .mode-retro .glyph-keyboard { color: #e8ecf5; }
 html[data-shelf] .mode-retro .topnav { background: #0b0e16cc; box-shadow: none; }
+html[data-shelf] .mode-retro .topbar .settings-link { background: #1b1f2be6; color: #e8ecf5; }
 html[data-shelf] .mode-retro .toast { background: #0b0e16ee; color: #e8ecf5; }
 .retro-shelf { animation: none; }
 .shelf-focus { position: absolute; inset: 7.5rem 0 5rem; outline: none; }
@@ -2022,14 +2057,14 @@ html[data-shelf] .mode-retro .toast { background: #0b0e16ee; color: #e8ecf5; }
 .retro-game-page { position: absolute; inset: 0; z-index: 8; overflow: auto; background: #100c17; color: var(--text); }
 .app:has(.retro-game-page) > .hints { display: none; }
 /* A página rola: o rodapé fica preso à janela, com fundo próprio para não se misturar ao conteúdo. */
-.retro-game-page > .hints { position: fixed; background: linear-gradient(0deg, #100c17 55%, transparent); }
-html[data-theme=light]:not([data-shelf]) .retro-game-page > .hints { background: linear-gradient(0deg, var(--bg) 55%, transparent); }
+.retro-game-page > .hints { position: fixed; background: linear-gradient(0deg, #100c17 82%, transparent); }
+html[data-theme=light]:not([data-shelf]) .retro-game-page > .hints { background: linear-gradient(0deg, var(--bg) 82%, transparent); }
 html[data-rail] .retro-game-page > .hints { left: var(--rail); }
 .app:has(.retro-game-page) .topbar, html[data-shelf] .app.mode-retro:has(.retro-game-page) .topbar { background: linear-gradient(180deg, #100c17 78%, transparent); }
 html[data-theme=light]:not([data-shelf]) .app:has(.retro-game-page) .topbar { background: linear-gradient(180deg, var(--bg) 78%, transparent); }
 .retro-game-page .panel .rs-actions button { border-radius: .6rem; background: #ffffff14; }
 .retro-game-page .rg-fields strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.retro-game-page .panel .rs-actions .folder-primary, .retro-game-page .panel .folder-primary { background: var(--accent); color: #051f28; }
+.retro-game-page .panel .rs-actions .folder-primary, .retro-game-page .panel .folder-primary { background: var(--accent); color: var(--accent-ink); }
 .retro-game-page .panel h3 { margin: 1.4rem 0 .4rem; }
 .retro-game-page .panel .rs-actions { margin: .8rem 0; }
 .rg-body { width: min(100%, 96rem); margin: 0 auto; padding: 7rem clamp(1.4rem, 4vw, 5rem) 6rem; }
@@ -2050,16 +2085,25 @@ html[data-shelf] .retro-game-page .panel, .retro-game-page .panel {
 .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
 /* Aberta pelo Museu, que é sempre escuro, a página também fica escura no modo claro. */
 html[data-shelf] .retro-game-page { background: #100c17; }
-:where(html[data-shelf]) :is(.rg-tabs, .rg-options, .rg-fields) button, :where(html[data-shelf]) .retro-game-page :is(.sheet-actions, .rs-actions) button:not(:first-child, .folder-primary),
-:where(html[data-shelf]) .retro-game-page .rs-actions button:not(.folder-primary) { background: #ffffff14; }
+:where(html[data-shelf]) :is(.rg-tabs, .rg-options, .rg-fields) button, :where(html[data-shelf]) .retro-game-page :is(.sheet-actions, .rs-actions) button:not(:first-child, .folder-primary, .cloud-primary, .folder-dialog *),
+:where(html[data-shelf]) .retro-game-page .rs-actions button:not(.folder-primary, .cloud-primary, .folder-dialog *) { background: #ffffff14; }
 :where(html[data-shelf]) .rg-tabs button[aria-current] { background: #66428a; }
-html[data-shelf] .retro-game-page :is(.panel p, .retro-sheet dt, .retro-sheet code, .rg-fields span) { color: #bab0c9; }
-html[data-shelf] .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
+html[data-shelf] .retro-game-page :is(.panel p, .retro-sheet dt, .retro-sheet code, .retro-sheet .sheet-path, .achievements small, .rg-fields span):not(.folder-dialog *, .unlocked small) { color: #bab0c9; }
+html[data-shelf]:root .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue) 70% 78%); }
+html[data-shelf] .retro-game-page .achievements li:focus { background: #25465a; }
+html[data-shelf] .retro-game-page .cloud-chip { color: #8fe3b4; }
+html[data-shelf] .retro-game-page .cloud-chip.steam { color: #a9cdf0; }
+html[data-shelf] .retro-game-page .cloud-chip.alert { color: #ffc46b; }
+html[data-shelf] .retro-game-page .panel .cloud-status:not(.folder-dialog *) { background: #ffffff14; color: #cbd6e2; }
+html[data-shelf] .retro-game-page .panel .cloud-status.ok:not(.folder-dialog *) { background: #1d5a3a99; color: #a5f0c6; }
+html[data-shelf] .retro-game-page .panel .cloud-status.alert:not(.folder-dialog *) { background: #6a430f99; color: #ffd394; }
+html[data-shelf]:root .topbar .status-online { color: #4fd18b; }
+.retro-game-page .panel .rs-actions .cloud-primary { background: var(--accent); }
 /* Pastas e diagnóstico quebram nomes longos sem alargar a tela. */
 .retro-runtime-row { display: grid; gap: .35rem; padding: .65rem 0; overflow-wrap: anywhere; }
 .retro-runtime-row p { margin: 0; }
 .retro-runtime-row .rs-folder-hint { color: var(--accent); }
-.retro-runtime-row .folder-primary { background: var(--accent); color: #051f28; }
+.retro-runtime-row .folder-primary { background: var(--accent); color: var(--accent-ink); }
 .retro-runtime-row + .retro-runtime-row { border-top: 1px solid #8885; }
 /* A lista de shaders usa o mesmo contraste do diálogo escuro mesmo nas Configurações claras. */
 .folder-dialog .shader-options button { color: #eef2f8; height: auto; overflow-wrap: anywhere; }
@@ -2114,12 +2158,12 @@ html[data-shelf] .retro-game-page .retro-sheet .sheet-sub { color: hsl(var(--hue
 .app:has(dialog[open]) .retro-notice, .app:has(.retro-game-page) .retro-notice { display: none; }
 .retro-recent { position: absolute; top: 6rem; left: 2rem; z-index: 3; }
 .retro-media-tabs { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
-.retro-media-tabs [aria-pressed=true] { background: #66428a; color: white; }
+.retro-media-tabs [aria-pressed=true], html[data-theme=light] .retro-media-tabs [aria-pressed=true] { background: #66428a; color: #fff; }
 /* Discord: teclado virtual embaixo, site encolhido em cima. */
 .discord-keyboard { order: 3; flex: none; display: flex; justify-content: center; }
 .discord-keyboard .wide-keys { width: min(76rem, 100%); }
 .empty .btn-ghost { margin-left: 1rem; }
-.segmented button small { opacity: .7; font-size: .85em; }
+.segmented button small { opacity: .95; font-size: .85em; }
 
 /* ---- Aparência: escolha por miniatura (v1.4) ---- */
 .look-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8rem; }
@@ -2174,7 +2218,8 @@ html[data-rail] .retro-game-page { left: var(--rail); }
 /* ---- Ajustes à mão do modo claro ---- */
 html[data-theme=light] .backdrop-shade { background: linear-gradient(0deg, var(--bg) 0%, rgb(var(--scrim) / .94) 34%, rgb(var(--scrim) / 0) 72%); }
 html[data-theme=light] .topbar { background: linear-gradient(180deg, rgb(var(--scrim) / .92) 68%, rgb(var(--scrim) / 0)); }
-html[data-theme=light] .btn-play { background: linear-gradient(135deg, #3ecfbf, #14998f); color: #fff; }
+html[data-theme=light] .btn-play { background: linear-gradient(135deg, #0f857c, #0a6660); color: #fff; }
+html[data-theme=light] .app:not(.mode-retro) .mode-indicator { background: linear-gradient(135deg, #a6efe6, #3ecfbf); }
 html[data-theme=light] .card, html[data-theme=light] .folder-dialog { --shadow-ink: #3c285a; }
 html[data-theme=light] .folder-dialog { background: #fff; }
 html[data-theme=light] .folder-dialog::backdrop { background: #2a243580; }
@@ -2182,6 +2227,7 @@ html[data-theme=light] :is(.glass, .panel):not(:focus, .search:focus-within) { b
 /* Sobre a arte, no claro, texto e botões ganham papel atrás. */
 html[data-theme=light] :is(.hero, .gp-top) :is(.btn-ghost, .chip, .store-badge) { background: #fffffff0; color: #1d1b29; border-color: #1d1b2914; backdrop-filter: none; }
 html[data-theme=light] .hero-stat { padding: .45rem 1rem; border-radius: 1rem; background: #fffffff0; }
+html[data-theme=light] .gp-meta > .art-link { background: #fffffff0; }
 html[data-theme=light] .gp-meta > :is(span:not(.store-badge), .gp-path) { padding: .3rem .8rem; border-radius: .7rem; background: #fffffff0; color: #1d1b29; }
 html[data-theme=light] .trailer-controls button { color: #eef2f7; }
 html[data-theme=light] .portraits button[aria-pressed=true] { background: #14998f1a; }

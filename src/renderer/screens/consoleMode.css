@@ -52,7 +52,7 @@ html.console-ask :is(body,#root){height:100%;overflow:hidden}
 .console-question .ask-error{color:#ff9f9f}
 .console-question footer{display:flex;justify-content:flex-end;gap:1rem}
 .console-question button{min-height:3.6rem;padding:0 1.6rem;border-radius:.9rem;font-size:1.25rem;font-weight:650;background:var(--glass-strong);color:inherit}
-.console-question .folder-primary{background:var(--accent);color:#051f28}
+.console-question .folder-primary{background:var(--accent);color:var(--accent-ink)}
 .console-question button:focus{outline:.22rem solid var(--text);outline-offset:.2rem}
 html[data-theme=light] .console-question{background:#fff;border-color:#1d1b2933}
 html[data-theme=light] .console-question button:not(.folder-primary){background:#1d1b2914}

@@ -5,9 +5,11 @@ import { systemById } from '../../shared/retro';
 import { size } from '../components/CloudSaves';
 import { ConsolePicker, DriveCover, DriveStages } from '../components/DriveGame';
 import { DriveSetup } from '../components/DriveSetup';
+import { StoreDownloads } from '../components/EmulatorStore';
 import { Modal, nav } from '../components/Modal';
 import { Hints } from '../components/ui';
 import { count, doing, driveJobs, duration, isPacked, onDriveJobs, percent, SHORT, stepOf, useDrive, useDriveAct, useDriveJobs, useFocusKeeper, useTick, watchingDownloads } from '../lib/driveRoms';
+import { storeDoing, storeJobs, storeLive, storeMeasured, useStoreJobs } from '../lib/emulatorStore';
 import { onAction } from '../lib/input';
 import { focusByKey } from '../lib/nav';
 import { sfx } from '../lib/sound';
@@ -22,7 +24,7 @@ export function DriveHub({ toast, close, play }: { toast: Toast; close: () => vo
   const noted = useMemo(() => view?.roms.filter(r => ['incomplete', 'blocked', 'away'].includes(r.status)) ?? [], [view?.roms]);
   const [tab, setTab] = useState<Tab>();
   // Abre no que mais interessa agora. Depois disso, só a pessoa troca.
-  const now: Tab = tab ?? (driveJobs().some(j => j.phase !== 'done') ? 'downloads' : !view || view.account.state !== 'connected' || !view.folders.length ? 'setup' : asked.length ? 'console' : 'downloads');
+  const now: Tab = tab ?? (driveJobs().some(j => j.phase !== 'done') || storeJobs().length ? 'downloads' : !view || view.account.state !== 'connected' || !view.folders.length ? 'setup' : asked.length ? 'console' : 'downloads');
   useEffect(() => { if (view && !tab) setTab(now); }, [view]);
   const names: Record<Tab, string> = { downloads: 'Downloads', console: 'Qual é o console?', notes: 'Com aviso', setup: 'Conta e pastas' };
   const number: Partial<Record<Tab, number>> = { console: asked.length, notes: noted.length };
@@ -51,7 +53,7 @@ export function DriveHub({ toast, close, play }: { toast: Toast; close: () => vo
 // ---- downloads ----
 const LIVE = ['checking', 'downloading', 'waiting', 'playing', 'extracting', 'finishing'], STUCK = ['error', 'question'];
 function Downloads({ toast, play, setup }: { toast: Toast; play: (game: string) => void; setup: () => void }) {
-  const jobs = useDriveJobs(), { view } = useDrive(), [drop, setDrop] = useState<DriveJob>();
+  const jobs = useDriveJobs(), emulators = useStoreJobs(), { view } = useDrive(), [drop, setDrop] = useState<DriveJob>();
   const { busy, act } = useDriveAct(toast);
   const news = view?.roms.filter(r => r.status === 'new').length ?? 0;
   const parts: [string, DriveJob[]][] = [['Agora', jobs.filter(j => LIVE.includes(j.phase))], ['Precisa de você', jobs.filter(j => STUCK.includes(j.phase))],
@@ -61,7 +63,8 @@ function Downloads({ toast, play, setup }: { toast: Toast; play: (game: string) 
   useEffect(() => { if (drop && !dropping) setDrop(undefined); }, [drop, dropping]);
   return <div className="drive-downloads">
     {view?.notice && <p className="drive-lead cloud-problem" role="alert">{view.notice}</p>}
-    {!jobs.length && <div className="drive-empty"><p><b>Nenhum download agora.</b></p>
+    <StoreDownloads toast={toast} play={play} />
+    {!jobs.length && !emulators.length && <div className="drive-empty"><p><b>Nenhum download agora.</b></p>
       <p>{view?.account.state !== 'connected' ? 'Ligue o seu Google Drive para ver os jogos que estão nele.' : news ? `${count(news, 'jogo espera', 'jogos esperam')} por você na estante, com a marca “Para instalar”.` : 'Escolha as pastas dos seus jogos para eles aparecerem na estante.'}</p>
       {!(view?.account.state === 'connected' && news) && <button {...nav('drive-go-setup')} className="btn-ghost" onClick={setup}>Conta e pastas</button>}</div>}
     {parts.map(([name, list]) => !!list.length && <section key={name} className="drive-part" aria-label={name}><h2>{name}</h2>
@@ -166,9 +169,11 @@ export function DriveButton({ k, open }: { k: string; open: () => void }) {
   const jobs = useDriveJobs().filter(j => j.phase !== 'done'), { view } = useDrive();
   const live = jobs.find(j => LIVE.includes(j.phase)), stuck = jobs.some(j => STUCK.includes(j.phase));
   const asks = view?.roms.some(r => r.status === 'question'), late = view?.account.state === 'expired';
-  const text = live ? doing(live) : stuck ? 'Download parou' : jobs.length ? 'Downloads em pausa' : 'Google Drive';
-  return <button {...nav(k)} data-nav-group="rp-tools" className={'drive-button' + (live ? ' is-live' : '')} onClick={open}>
-    {text}{live && jobs.length > 1 && <small>+{jobs.length - 1}</small>}{!live && (stuck || late || asks) && <i className="drive-dot" role="img" aria-label="Precisa de você" />}
+  const store = useStoreJobs(), emu = store.find(storeLive);
+  const text = live ? doing(live) : emu ? `${emu.name}: ${storeDoing(emu)}` : store.some(j => j.phase === 'error') || stuck ? 'Download parou' : jobs.length ? 'Downloads em pausa' : 'Google Drive';
+  return <button {...nav(k)} data-nav-group="rp-tools" className={'drive-button' + (live || emu ? ' is-live' : '')} onClick={open}>
+    {text}{live && jobs.length > 1 && <small>+{jobs.length - 1}</small>}{!live && !emu && (stuck || late || asks || store.length > 0) && <i className="drive-dot" role="img" aria-label="Precisa de você" />}
+    {!live && emu && storeMeasured(emu) && <span className="drive-line" aria-hidden="true"><i key={emu.id + emu.phase} style={{ transform: `scaleX(${emu.total ? emu.received / emu.total : 0})` }} /></span>}
     {live && <span className="drive-line" aria-hidden="true"><i key={live.id + live.phase} style={{ transform: `scaleX(${live.total ? live.received / live.total : 0})` }} /></span>}</button>;
 }
 /** No Museu, que não tem a barra de botões: só informa. */

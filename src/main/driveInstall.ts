@@ -90,7 +90,7 @@ export async function diskState({ root, vol }: Place): Promise<DiskState> {
 }
 const present = async (at: Place) => { if (await diskState(at) !== 'on') throw new DriveProblem('disk-gone'); };
 /** Cria cada pasta que falta e recusa atalhos: uma junção no caminho levaria o jogo para outro lugar. */
-async function makeDir(disk: Place, parts: string[]) {
+export async function makeDir(disk: Place, parts: string[]) {
   await present(disk);
   let at = disk.root;
   for (const part of parts) {

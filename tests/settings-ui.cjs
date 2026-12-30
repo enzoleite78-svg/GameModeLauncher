@@ -6,6 +6,17 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, pad, click, wait, cap
   const until = async code => { for (let i = 0; i < 40 && !await js(code); i++) await wait(100); assert.ok(await js(code), code); };
   await js("window.__debug.go('settings-perfil')"); await wait(300);
   assert.equal(await key(), 'cat-perfil');
+  // Atalho com destino vence o foco lembrado: na categoria, numa opção dela e com as Configurações já abertas.
+  const lands = async (id, title) => { await wait(300); assert.equal(await key(), 'cat-' + id); assert.equal(await js("document.querySelector('.settings-pane h2').textContent"), title); assert.equal(await js("document.querySelector('.settings-rail [aria-current=page]').dataset.navKey"), 'cat-' + id); };
+  const focus = k => js(`document.querySelector('[data-nav-key="${k}"]').focus()`), leave = async () => { await js("window.__debug.go('home')"); await wait(200); };
+  await focus('cat-backup'); await lands('backup', 'Backup e aplicativos'); await leave(); await js("window.__debug.go('settings-contas')"); await lands('contas', 'Contas e chaves');
+  await focus('rescan'); await leave(); await js("window.__debug.go('settings-nuvem')"); await lands('nuvem', 'Nuvem e Google Drive');
+  await js("window.__debug.go('settings-social')"); await lands('social', 'Conquistas e Discord');
+  // Botão de outra tela: em Detalhes, vai direto para onde fica o endereço.
+  await js("window.__debug.go('details')"); await until("!!document.querySelector('[data-nav-key=details-settings]')"); await click('details-settings'); await lands('backup', 'Backup e aplicativos'); await js("window.__debug.go('settings-social')"); await wait(300);
+  // Sem destino, volta para onde a pessoa estava.
+  await leave(); await click('tab-settings'); await lands('social', 'Conquistas e Discord');
+  await js("window.__debug.go('settings-perfil')"); await wait(300);
   // Direcional troca a categoria, A entra e B volta um nível por vez.
   await pad(13); await wait(150);
   assert.equal(await key(), 'cat-contas');

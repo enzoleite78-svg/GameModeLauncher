@@ -3,7 +3,7 @@
 // Tudo é medido num palco de 1920 × 1080 (`--u`); as faixas e o fundo ocupam a tela inteira em qualquer formato.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { ExtraPad, ExtrasState, PadTarget, ScreenAsk, ScreenItem, ScreenReply } from '../../shared/gameplay';
-import type { PauseCommand, PauseInfo, PauseReply, PauseSkin } from '../../shared/pause';
+import { pauseSkin, type PauseCommand, type PauseInfo, type PauseReply, type PauseSkin } from '../../shared/pause';
 import { consoleArt, extraSpots } from '../lib/consoleArt';
 import { skinArt, skinOf } from '../lib/pauseSkins';
 import { onAction, startWithPad, type Action } from '../lib/input';
@@ -12,6 +12,7 @@ import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
 import { Modal, nav } from './Modal';
 import { showSecondScreen } from './SecondScreen';
+import type { PadQuestion } from '../lib/retroPlay';
 import { glyphText, useDevice } from './ui';
 import { targetText, useNextButton } from './padCapture';
 import './consoleScreens.css';
@@ -102,6 +103,34 @@ export function ChooseScreens({ ask, close }: { ask: ScreenAsk; close: () => voi
   </Modal>;
 }
 
+// ---------- Quem cuida do controle? ----------
+/** No molde da escolha de telas: a pessoa já tinha configurado o controle neste emulador. B abre o jogo como está e pergunta outra hora. */
+export function ChoosePads({ ask, answer, later }: { ask: PadQuestion; answer: (a: 'use' | 'keep') => Promise<void>; later: () => void }) {
+  const [chosen, setChosen] = useState<'use' | 'keep'>();
+  const busy = useRef(false);
+  const choose = async (a: 'use' | 'keep') => {
+    if (busy.current) return;
+    busy.current = true;
+    sfx.accept(); setChosen(a);
+    await new Promise(r => setTimeout(r, 380));
+    await answer(a);
+  };
+  const cancel = () => { if (!busy.current) { busy.current = true; later(); } };
+  const kind = pauseSkin(ask.system);
+  return <Modal className="cs-dialog cs-pads" initial="pads-ask-use" close={cancel}>
+    <Stage kind={kind} background="" title="Quem cuida do controle?" sub={`O ${ask.emulator} já tem um controle configurado. Quer que o launcher cuide disso?`} commands={[
+      { symbol: '◀ ▶', text: 'Mudar', run: () => next('.cs-dialog .cs-card') },
+      { action: 'accept', text: 'Escolher', run: () => (document.activeElement as HTMLElement | null)?.click() },
+      { action: 'back', text: 'Abrir assim e perguntar depois', run: cancel }]}>
+      <div className="cs-cards">
+        <Card id="pads-ask-use" art={consoleArt.procontroller()} name="Usar o do launcher" sub={'Pronto para: ' + ask.pads[0].name} chosen={chosen === 'use'} run={() => void choose('use')} />
+        <Card id="pads-ask-keep" art={skinArt(kind, 'resume')} name="Deixar como está" sub="Fica como você configurou" chosen={chosen === 'keep'} run={() => void choose('keep')} />
+      </div>
+      <p className="cs-pill">O que você fez fica guardado. Para mudar depois: Configurações → Controles → Emuladores</p>
+    </Stage>
+  </Modal>;
+}
+
 // ---------- Menu HOME ----------
 export type HomeGame = PauseInfo & { home: NonNullable<PauseInfo['home']> };
 export function HomeMenu({ game, prompt, message, command, keys }: {
@@ -127,7 +156,7 @@ export function HomeMenu({ game, prompt, message, command, keys }: {
     <i data-low={p.battery! <= 20 ? '' : undefined} data-mid={p.battery! <= 40 ? '' : undefined}><u style={{ width: p.battery + '%' }} /></i></span>)}</div>;
   if (extras) return <Extras kind={kind} background={background} corner={corner} state={state} setState={setState} error={error} load={load} back={back} keys={keys} />;
   return <main className="cs-home"><div inert={!!prompt}>
-    <Stage kind={kind} named background={background} title="Menu HOME" sub={message || game.title + (paused ? '  ·  pausado' : '')} corner={corner} commands={[
+    <Stage kind={kind} named background={background} title="Menu HOME" sub={message || game.title + (paused ? '  ·  pausado' : paused === false ? '  ·  continua rodando' : '')} corner={corner} commands={[
       { symbol: '◀ ▶', text: 'Mudar', run: () => next('.cs-home .cs-card') },
       { action: 'accept', text: 'Escolher', run: () => (document.activeElement as HTMLElement | null)?.click() },
       { action: 'back', text: 'Voltar ao jogo', run: () => void command('resume') }]}>

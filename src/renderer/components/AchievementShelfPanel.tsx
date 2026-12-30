@@ -1,16 +1,26 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { AchievementShelf, ShelfEntry, ShelfGame, ShelfSource } from '../../shared/achievementShelf';
+import type { AchievementShelf, ShelfEntry, ShelfGame, ShelfRefresh, ShelfSource } from '../../shared/achievementShelf';
+import { raAccountProblem, raProblems } from '../../shared/retroAchievements';
 import { focusByKey, registerGridMove } from '../lib/nav';
+import { catalogReadOnly } from '../lib/store';
 import { Modal, nav } from './Modal';
+import { AccountEditor } from './RetroAchievements';
 import './achievementShelf.css';
 
 const sources = { steam: 'Steam', ra: 'RetroAchievements', rpcs3: 'PS3 (RPCS3)' };
 const tabs = { all: 'Tudo', ...sources };
 const setup = {
   steam: 'Informe sua chave da Steam Web API nas Configurações.',
-  ra: 'No Retrô, abra Consoles, Emuladores e Jogos → Fontes de artes e dados e configure o RetroAchievements.',
+  ra: 'Falta informar sua conta aqui no launcher. Entrar na conta pelo emulador não basta.',
   rpcs3: 'Cadastre o RPCS3 em Consoles, Emuladores e Jogos → Emuladores.',
+};
+/** Por que a aba está vazia, quando não há erro. */
+const none = {
+  all: 'Nenhuma conquista por aqui ainda.',
+  steam: 'Abra a página de um jogo da Steam para trazer as conquistas dele.',
+  ra: 'Nenhuma conquista salva neste PC ainda.',
+  rpcs3: 'Nenhum troféu encontrado no RPCS3.',
 };
 const grades = { bronze: 'Bronze', silver: 'Prata', gold: 'Ouro', platinum: 'Platina' };
 const orders = ['Mais recentes', 'Mais perto de 100%', 'Nome'];
@@ -123,16 +133,24 @@ function Entries({ game, back }: { game: ShelfGame; back: () => void }) {
 export function AchievementShelfPanel({ close }: { close: () => void }) {
   const [data, setData] = useState<AchievementShelf>();
   const [error, setError] = useState(false);
-  const [fetching, setFetching] = useState<'on' | 'error' | ''>('');
+  const [fetching, setFetching] = useState<'on' | 'safe' | '' | ShelfRefresh>('');
+  const [round, setRound] = useState(0);
+  const [account, setAccount] = useState(false);
   const [tab, setTab] = useState<keyof typeof tabs>('all');
   const [order, setOrder] = useState(0);
   const [complete, setComplete] = useState(false);
   const [selected, setSelected] = useState<ShelfGame>();
+  // Conta salva ou trocada: tudo é lido e buscado de novo.
+  useEffect(() => window.api.onRaChanged(() => setRound(n => n + 1)), []);
   useEffect(() => {
     let live = true;
+    setFetching(''); setError(false);
     void (async () => {
       const load = async () => { const result = await window.api.achievementShelf(); if (live) setData(result); return result; };
-      try { if ((await load()).sources.ra !== 'ok' || window.api.safeMode) return; } catch { if (live) setError(true); return; }
+      try {
+        if ((await load()).sources.ra !== 'ok') return;
+        if (window.api.safeMode) { if (live) setFetching('safe'); return; }
+      } catch { if (live) setError(true); return; }
       // O que está salvo aparece na hora; as conquistas da conta chegam em partes.
       setFetching('on');
       try {
@@ -140,14 +158,13 @@ export function AchievementShelfPanel({ close }: { close: () => void }) {
           const step = await window.api.achievementRefresh();
           if (!live) return;
           if (step.changed) await load();
-          if (step.status === 'error') { setFetching('error'); return; }
           more = step.more;
+          if (!more && live) setFetching(step.status === 'ok' && !step.missed ? '' : step);
         }
-        if (live) setFetching('');
-      } catch { if (live) setFetching('error'); }
+      } catch { if (live) setFetching({ status: 'error', changed: false, more: false }); }
     })();
     return () => { live = false; };
-  }, []);
+  }, [round]);
   const games = useMemo(() => {
     const list = data?.games.filter(g => (tab === 'all' || tab === g.source) && (!complete || g.complete)) ?? [];
     // Sem data no cache, a ordem alfabética desempata.
@@ -155,14 +172,33 @@ export function AchievementShelfPanel({ close }: { close: () => void }) {
       order === 1 ? b.unlocked / b.total - a.unlocked / a.total : 0) || a.title.localeCompare(b.title, 'pt-BR'));
   }, [data, tab, order, complete]);
   const t = data?.totals;
-  const missing = (Object.keys(sources) as ShelfSource[]).filter(s => data && data.sources[s] !== 'ok' && (tab === 'all' || s === tab));
+  // A contagem acompanha a aba. Fonte que não pôde ser lida mostra um traço, não zero.
+  const shown = data?.games.filter(g => tab === 'all' || tab === g.source) ?? [];
+  const from = (s: ShelfSource) => !!data?.games.some(g => g.source === s);
+  const step = typeof fetching === 'object' ? fetching : undefined;
+  const raKnown = from('ra') || data?.sources.ra === 'ok' && (fetching === '' || step?.status === 'empty');
+  const known = shown.length > 0 || (tab === 'ra' ? raKnown : tab === 'all' || data?.sources[tab] === 'ok');
+  const raStatus = data?.sources.ra, badAccount = raStatus === 'key' || raStatus === 'locked';
+  const raText = badAccount ? raProblems[raStatus] : raStatus === 'no-key' ? setup.ra : raStatus !== 'ok' ? '' :
+    fetching === 'on' ? 'Buscando as conquistas da sua conta…' :
+    fetching === 'safe' ? 'O modo de segurança não consulta o site.' : !step ? '' :
+    step.status === 'empty' ? 'Sua conta foi encontrada, mas ainda não tem conquistas. Jogue com a mesma conta ligada no emulador.' :
+    step.status === 'playing' ? 'A busca fica parada durante um jogo. Feche-o e abra esta página de novo.' :
+    step.status === 'no-key' ? setup.ra :
+    (step.missed ? step.missed + (step.missed === 1 ? ' jogo não veio agora. ' : ' jogos não vieram agora. ') : '') +
+      (step.reason ? raProblems[step.reason] : 'Não foi possível consultar o site agora.') + (from('ra') ? ' Mostrando o que já estava salvo.' : '');
+  const needAccount = raStatus === 'no-key' || badAccount || raAccountProblem(step?.reason);
+  const raHere = tab === 'all' || tab === 'ra';
+  // O botão da conta some quando ela é aceita; a aba está sempre lá.
+  const leave = () => { setAccount(false); requestAnimationFrame(() => focusByKey('award-' + tab, false)); };
+  const missing = (Object.keys(sources) as ShelfSource[]).filter(s => s !== 'ra' && data && data.sources[s] !== 'ok' && (tab === 'all' || s === tab));
   return <Modal initial="award-all" close={close}>
     <div className="award-page">
-      <header><h2 id={selected ? undefined : 'folder-title'}>Conquistas</h2><button {...nav('award-close')} onClick={close}>Voltar</button></header>
+      <header><h2 id={selected || account ? undefined : 'folder-title'}>Conquistas</h2><button {...nav('award-close')} onClick={close}>Voltar</button></header>
       {t && <div className="award-totals">
-        <span><b>{t.unlocked}/{t.achievements}</b> Conquistas</span>
-        <span><b>{data?.games.filter(g => g.total > 0 && g.unlocked === g.total).length}</b> Jogos com 100%</span>
-        <span><b>{t.platinums}</b> Platinas do PS3</span><span><b>{t.raPoints}</b> Pontos RA</span>
+        <span><b>{known ? shown.reduce((n, g) => n + g.unlocked, 0) + '/' + shown.reduce((n, g) => n + g.total, 0) : '—'}</b> Conquistas em {shown.length} {shown.length === 1 ? 'jogo' : 'jogos'}</span>
+        <span><b>{!known ? '—' : shown.filter(g => g.total > 0 && g.unlocked === g.total).length}</b> Jogos com 100%</span>
+        <span><b>{from('rpcs3') || data?.sources.rpcs3 === 'ok' ? t.platinums : '—'}</b> Platinas do PS3</span><span><b>{raKnown ? t.raPoints : '—'}</b> Pontos RA</span>
       </div>}
       <div className="award-tabs">
         {(Object.keys(tabs) as (keyof typeof tabs)[]).map(key => <button key={key} {...nav('award-' + key)}
@@ -171,11 +207,17 @@ export function AchievementShelfPanel({ close }: { close: () => void }) {
         <button {...nav('award-complete')} aria-pressed={complete} onClick={() => setComplete(!complete)}>Só completos</button>
       </div>
       {missing.map(s => <p key={s} className="award-notice"><strong>{sources[s]}</strong> · {setup[s]}</p>)}
-      {fetching && (tab === 'all' || tab === 'ra') && <p className="award-notice" role="status"><strong>RetroAchievements</strong> · {fetching === 'on' ? 'Buscando as conquistas da sua conta…' : 'Não foi possível consultar o site agora. Mostrando o que já estava salvo.'}</p>}
+      {raHere && raText && <p className="award-notice" role="status"><strong>RetroAchievements</strong> · {raText}</p>}
+      {raHere && (needAccount || step?.status === 'error' || !!step?.missed) && <div className="award-tabs">
+        {needAccount && <button {...nav('award-ra-account')} disabled={catalogReadOnly} onClick={() => setAccount(true)}>{raStatus === 'no-key' ? 'Informar minha conta' : 'Arrumar minha conta'}</button>}
+        {step && <button {...nav('award-ra-retry')} onClick={() => { focusByKey('award-' + tab, false); setRound(n => n + 1); }}>Tentar de novo</button>}
+      </div>}
+      {tab === 'steam' && data?.sources.steam === 'ok' && !!games.length && <p className="award-notice">A Steam conta só os jogos cuja página você já abriu no launcher.</p>}
       {games.length ? <Cards key={tab + order + complete} games={games} open={setSelected} /> :
         <p>{error ? 'Não foi possível carregar as conquistas.' : !data ? 'Carregando…' :
-          complete ? 'Nenhum jogo completo nesta seleção.' : fetching === 'on' ? '' : 'Nenhuma conquista por aqui ainda.'}</p>}
+          complete ? 'Nenhum jogo completo nesta seleção.' : tab !== 'all' && missing.length || raHere && raText ? '' : none[tab]}</p>}
     </div>
+    {account && <AccountEditor close={leave} save={() => {}} />}
     {selected && <Entries game={selected} back={() => setSelected(undefined)} />}
   </Modal>;
 }

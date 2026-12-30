@@ -34,7 +34,7 @@ export class Overlay {
   window?: BrowserWindow;
   hasController = () => false;
   /** v1.3: congela o jogo enquanto o menu está aberto e o devolve à frente (index.ts). */
-  freezer?: { freeze(game: RunningGame): void; thaw(): void; park(): void; front(game: RunningGame): boolean };
+  freezer?: { freeze(game: RunningGame): void; thaw(): void; /** Nenhum destes ficou parado (sem lista: nada ficou). */ released?(targets?: Target[]): boolean; park(): void; front(game: RunningGame): boolean };
   /** Processos de um jogo da Epic, da GOG ou adicionado à mão (index.ts). */
   targets?: (game: RunningGame) => Promise<Target[]>;
   /** O menu abriu ou fechou: o medidor sai da frente na hora. */
@@ -83,22 +83,30 @@ export class Overlay {
     win.setAlwaysOnTop(true, 'screen-saver');
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', e => e.preventDefault());
-    win.webContents.on('render-process-gone', () => { if (this.window === win) this.dismiss(); });
+    // Menu que não abre ou trava não pode deixar o jogo parado.
+    const fail = () => { if (this.window === win) this.dismiss(); };
+    const opening = this.demo ? undefined : setTimeout(fail, 10_000);
+    let stalled: NodeJS.Timeout | undefined;
+    win.on('unresponsive', () => { stalled ??= setTimeout(fail, 10_000); });
+    win.on('responsive', () => { clearTimeout(stalled); stalled = undefined; });
+    win.once('closed', () => { clearTimeout(opening); clearTimeout(stalled); });
+    win.webContents.on('render-process-gone', fail);
     win.once('close', e => { e.preventDefault(); this.dismiss(); });
     win.once('ready-to-show', () => {
+      clearTimeout(opening);
       if (this.window !== win || this.demo) return;
       win.showInactive();
       fill();
       if (!this.mode) win.focus();
       // O menu precisa estar visível e com o foco antes de o jogo parar de responder às mensagens.
       const game = this.game;
-      if (game && !this.mode) setTimeout(() => { if (this.window === win && !this.mode && this.sameGame()) this.freezer?.freeze(game); }, 120);
+      if (game && !this.mode) setTimeout(() => { if (this.window === win && !this.busy && !this.mode && this.sameGame()) this.freezer?.freeze(game); }, 120);
     });
     // O jogo fechou sozinho com o menu aberto: o menu sai junto.
     clearInterval(this.watch);
     if (this.game && !this.demo) this.watch = setInterval(() => { if (this.window !== win) return; if (!this.busy && !this.held && !this.mode && !this.current()) this.leave(); }, 700);
     this.watch?.unref?.();
-    void win.loadURL(this.url).catch(() => { if (this.window === win) this.dismiss(); });
+    void win.loadURL(this.url).catch(fail);
   }
 
   // O atalho físico também pode ser usado enquanto o menu já está aberto.
@@ -179,7 +187,7 @@ export class Overlay {
     return { prompt: { token, title, detail, accept, wait } };
   }
 
-  /** Uma pergunta só. Depois do sim, o launcher força sozinho o que não fechar. */
+  /** Uma pergunta só. Depois do sim, o launcher força sozinho o que não fechar. Só o jogo que não descongela pede outro sim. */
   private async prepareClose(win: BrowserWindow, game: RunningGame): Promise<PauseReply> {
     const confirm = (files: string[], execute: Pending['execute']) => this.ask('Fechar ' + game.title + '?',
       'O que você não salvou dentro do jogo será perdido. Vai fechar: ' + names(files), 'Fechar jogo', execute,
@@ -201,7 +209,6 @@ export class Overlay {
   /** A partida acaba quando o emulador sai, mas um programa que ele abriu pode continuar: a conferência vai até o fim da lista confirmada. */
   private async closeFamily(win: BrowserWindow, game: RunningGame, family: Target[]): Promise<PauseReply> {
     const same = () => { const now = this.current(); return this.window === win && (!now || typeof now.target === 'object' && now.start === game.start); };
-    this.held = true;
     return this.closeGame(win, family, same, async (left, force) =>
       same() && (await Promise.all(left.filter(alive).map(t => closeRetro(t.pid, force)))).every(Boolean), async () => {
       // Abriu depois da pergunta: não foi confirmado, então não fecha sem perguntar.
@@ -221,11 +228,27 @@ export class Overlay {
     return { error: 'Outro jogo abriu. O anterior pode continuar aberto.' };
   }
 
+  /** Descongela e confere, até 3 vezes. */
+  private async released(win: BrowserWindow, targets?: Target[]) {
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise(resolve => setTimeout(resolve, 80));
+      if (this.window !== win) return false;
+      this.freezer?.thaw();
+      if (this.freezer?.released?.(targets) !== false) return true;
+    }
+    return false;
+  }
+
   // Primeiro o pedido normal: é nele que o jogo e o emulador gravam o save. Só os processos confirmados são forçados.
   private async closeGame(win: BrowserWindow, targets: Target[], same: () => boolean,
-    end: (left: Target[], force: boolean) => Promise<boolean>, rest?: () => Promise<PauseReply | undefined>): Promise<PauseReply> {
+    end: (left: Target[], force: boolean) => Promise<boolean>, rest?: () => Promise<PauseReply | undefined>, approved = false): Promise<PauseReply> {
     if (!same()) return unavailable;
-    this.freezer?.thaw();
+    this.held = !!rest;
+    const running = await this.released(win, targets);
+    if (!same()) return unavailable;
+    // Parado, ele não atende ao pedido normal nem grava o save: forçar assim só com outro sim.
+    if (!running && !approved) return this.ask('Fechar mesmo assim?', 'O jogo está parado e não voltou a rodar. Se fechar agora, o que não foi salvo será perdido.',
+      'Fechar mesmo assim', () => this.closeGame(win, targets, same, end, rest, true), 'Fechando…');
     const shown = hasWindow(targets);
     const gone = async (tries: number, saving: number) => {
       for (let i = 0; same() && targets.some(alive); i++) {
@@ -238,9 +261,9 @@ export class Overlay {
       return true;
     };
     // Um processo de apoio pode recusar o pedido; quem decide é o jogo ter saído ou não.
-    await end(targets, false);
+    if (running) await end(targets, false);
     // 5 s com a janela aberta. Emulador que já fechou a janela pode estar gravando o save: até 15 s.
-    if (!await gone(50, 150)) {
+    if (!running || !await gone(50, 150)) {
       await end(targets.filter(alive), true);
       if (!await gone(30, 30)) return { error: 'Não foi possível fechar o jogo.' };
     }
@@ -257,6 +280,8 @@ export class Overlay {
     this.busy = true;
     try {
       const pending = this.pending;
+      // Um sim repetido ou antigo não desfaz a pergunta que está na tela.
+      if (action === 'confirm' && token !== pending?.token) return unavailable;
       this.pending = undefined;
       this.held = false;
       if (action === 'resume') { this.dismiss(); return {}; }
@@ -280,7 +305,7 @@ export class Overlay {
         if (this.quick) return { panel:true };
         if (!this.game) return {};
         const { title, cover, start, source, home } = this.game;
-        return { game: { title, cover, start, source, ...home && { home: { ...home, pad: this.hasController() } } } };
+        return { game: { title, cover, start, source, ...home && { home: { ...home, paused: this.current()?.home?.paused, pad: this.hasController() } } } };
       }
       if (action === 'cancel') return {};
       if (action === 'close' && this.game && this.sameGame()) return await this.prepareClose(win, this.game);
@@ -296,14 +321,19 @@ export class Overlay {
         return {};
       }
       if (action === 'lower' || action === 'raise' || action === 'mute') return volume(action) ? {} : unavailable;
-      if (action === 'confirm' && pending && token === pending.token) return await pending.execute();
+      if (action === 'confirm' && pending) return await pending.execute();
       if (action === 'shutdown' || action === 'suspend') {
         const label = action === 'shutdown' ? 'Desligar' : 'Suspender';
-        return this.ask(label + ' o PC?', 'Salve seu progresso antes de continuar.', label, async () => {
+        const go = async () => {
           const ok = action === 'shutdown' ? await this.powerOff() : suspend();
           if (!ok) return unavailable;
           if (this.window === win) this.dismiss();
           return {};
+        };
+        return this.ask(label + ' o PC?', 'Salve seu progresso antes de continuar.', label, async () => {
+          const running = await this.released(win);
+          if (this.window !== win) return unavailable;
+          return running ? go() : this.ask(label + ' mesmo assim?', 'O jogo está parado e não voltou a rodar. O que não foi salvo nele pode ser perdido.', label + ' mesmo assim', go);
         });
       }
       return unavailable;

@@ -57,19 +57,25 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, press, pad, wa
   const deck = new CloudSync({ file: at('deck/saves.json'), dir: at('deck'), deviceName: 'Steam Deck', store: () => new FolderStore(at('NuvemDeTeste')), running: async () => null, foreign: async () => false, forbidden: () => [] });
   put('saves-deck/a.srm', 'save do Deck'); await deck.connect('x', 'Snes9x', at('saves-deck'), null);
   put('outro/x', '1'); await deck.connect('y', 'Castelo Azul', at('outro'), null);
-  await js("window.__debug.go('retro-emus')"); await until(has('rs-cloud-open'), 'aviso na aba');
-  await click('rs-cloud-open'); await until(has('cloud-login'), 'pede a conta'); await wait(300); await capture('emus-sem-conta');
+  await js("window.__debug.go('retro-setup')"); await until(has('rs-sys-snes'), 'consoles'); await click('rs-sys-snes'); await until(has('rs-system-cloud'), 'saves do console');
+  await click('rs-system-cloud'); await until(has('cloud-login'), 'pede a conta'); await wait(300); await capture('emus-sem-conta');
   await click('cloud-login'); await until(has('ec-have'), 'pergunta'); await until("document.activeElement.dataset.navKey === 'ec-have'", 'foco na pergunta');
   assert.match(await js(dialog), /Parece que sim: “Snes9x”/); await wait(300); await capture('emus-pergunta');
   await click('ec-have'); await until(has('ec-ok'), 'lista'); const k = 'emu:emu-000snes9:saves';
   assert.match(await js(dialog), /Usar “Snes9x” da nuvem/); assert.match(await js(dialog), /Ligar 1 pasta/); await wait(300); await capture('emus-lista');
   await click('ec-place-' + k); await until(has('ec-new'), 'opções'); await wait(300); await capture('emus-escolha');
   assert.match(await js(dialog), /Parece ser esta/); await pad(1); await wait(200); assert.equal(await key(), 'ec-place-' + k, 'B volta para a mesma pasta');
+  // Um botão tira da lista e põe de volta com a mesma pasta da nuvem.
+  await click('ec-on-' + k); assert.match(await js(dialog), /Fica fora da nuvem/); assert.equal(await key(), 'ec-on-' + k, 'o foco fica no item'); assert.ok(await js("document.querySelector('[data-nav-key=ec-ok]').disabled"));
+  await click('ec-on-' + k); assert.match(await js(dialog), /Usar “Snes9x” da nuvem/); await click('ec-close');
+  // Arrumar tudo, com a conta ligada: a mesma lista já vem preenchida.
+  const top = "([...document.querySelectorAll('.folder-dialog')].at(-1)?.innerText ?? '')";
+  await js("window.__debug.go('retro-emus')"); await until(has('rs-folders-open'), 'aviso na aba'); await click('rs-folders-open'); await until("document.activeElement.dataset.navKey === 'ef-fix'", 'Arrumar tudo em foco');
+  await click('ef-fix'); await until("document.activeElement.dataset.navKey === 'ec-ok'", 'lista de confirmação'); assert.match(await js(top), /Usar “Snes9x” da nuvem/); await wait(300); await capture('emus-arrumar');
   await click('ec-ok'); await until(has('cloud-choose-cloud'), 'saves diferentes perguntam'); assert.equal(fs.readFileSync(at('Emu/Saves/a.srm'), 'utf8'), 'save daqui');
-  await click('cloud-choose-cloud'); await until(`${dialog}.includes('Na nuvem')`, 'resultado'); await wait(300); await capture('emus-pronto');
+  await click('cloud-choose-cloud'); await until(`${top}.includes('Na nuvem')`, 'resultado'); await wait(300); await capture('emus-pronto');
   assert.equal(fs.readFileSync(at('Emu/Saves/a.srm'), 'utf8'), 'save do Deck');
-  await click('ec-close'); await until('!' + has('rs-cloud-open'), 'nada mais a ligar');
-  assert.match(await js("document.querySelector('.retro-setup').innerText"), /Todas as pastas encontradas já estão na nuvem/);
+  await click('ec-close'); await until("/na nuvem/.test(document.querySelector('[data-nav-key=ef-emu-emu-000snes9]').getAttribute('aria-label')) && document.activeElement.dataset.navKey === 'ef-fix'", 'ligada, com o foco de volta'); await press('Escape'); await until("document.activeElement.dataset.navKey === 'rs-folders-open'", 'foco no aviso');
   // Jogo do PC com duas pastas possíveis e um de mesmo nome na nuvem: nada vem marcado em nenhum dos passos.
   const pressed = "document.querySelectorAll('.folder-dialog [aria-pressed=true]').length", off = k => js(`document.querySelector('[data-nav-key=${k}]').disabled`);
   await js("window.__debug.go('library')"); await until(has('lib-' + ID), 'jogo'); await click('lib-' + ID); await until(has('cloud-connect-' + ID), 'botão da nuvem'); await click('cloud-connect-' + ID);

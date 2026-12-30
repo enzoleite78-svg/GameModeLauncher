@@ -7,7 +7,7 @@ import { RA_CARTS, isRaDisc, validRaHash, RetroAchievementHashes } from './retro
 import { imageInfo, readLimited } from './retroArt';
 import type { RaCredentials } from './steamKey';
 import type { ShelfRefresh } from '../shared/achievementShelf';
-import type { RaResult } from '../shared/retroAchievements';
+import { validRaKey, type RaProblem, type RaResult } from '../shared/retroAchievements';
 import type { Achievement } from '../shared/types';
 import type { ImageCache } from './imageCache';
 import type { RetroGame } from '../shared/retro';
@@ -49,6 +49,25 @@ interface Options {
   now?: () => number;
 }
 
+/** Falha com a causa que a tela explica. Nunca leva a resposta nem a chave. */
+export class RaError extends Error {
+  constructor(readonly reason: RaProblem) { super('RetroAchievements: ' + reason); }
+}
+const reasonOf = (error: unknown): RaProblem => error instanceof RaError ? error.reason : 'answer';
+const NO_NETWORK = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'ENETDOWN', 'EHOSTUNREACH', 'EADDRNOTAVAIL']);
+/** O pedido nem chegou a ter resposta: sem internet, ou o site não atendeu. */
+function networkReason(error: unknown): RaProblem {
+  const codes = (e: unknown): unknown[] => e instanceof Error ? [(e as NodeJS.ErrnoException).code, ...e instanceof AggregateError ? e.errors.flatMap(codes) : [], ...codes(e.cause)] : [];
+  return codes(error).some(code => NO_NETWORK.has(String(code))) ? 'offline' : 'down';
+}
+function statusReason(response: Response, endpoint: string): RaProblem {
+  if (response.status === 401 || response.status === 403 && /json/i.test(response.headers.get('content-type') ?? '')) return 'key';
+  if (response.status === 422 || response.status === 404 && endpoint === 'API_GetUserProfile') return 'user';
+  if (response.status === 429) return 'limit';
+  // 403 em página comum é a proteção do site, não a chave.
+  return response.status >= 500 || response.status === 403 ? 'down' : 'answer';
+}
+
 function object(value: unknown): Json {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Json : {};
 }
@@ -78,6 +97,8 @@ function cleanText(value: unknown, key: string, limit: number) {
 }
 
 function readProgress(raw: unknown, id: number, system: number, key: string): Progress {
+  // O site responde uma lista vazia quando não acha o usuário.
+  if (Array.isArray(raw) && !raw.length) throw new RaError('user');
   const row = object(raw);
   if (row.ID !== id || row.ConsoleID !== system || !row.Achievements || typeof row.Achievements !== 'object')
     throw new Error('Resposta de progresso inválida.');
@@ -182,11 +203,24 @@ export class RetroAchievements {
   }
 
   // Os endpoints e os hosts são fixos. Redirecionamentos são recusados antes de reenviar a URL com a chave.
-  private async api(endpoint: 'API_GetUserCompletionProgress' | 'API_GetGameList' | 'API_GetGameInfoAndUserProgress', query: Record<string, string>, key: string, limit: number) {
+  private async api(endpoint: 'API_GetUserProfile' | 'API_GetUserCompletionProgress' | 'API_GetGameList' | 'API_GetGameInfoAndUserProgress', query: Record<string, string>, key: string, limit: number) {
     const url = new URL('https://retroachievements.org/API/' + endpoint + '.php');
     url.search = new URLSearchParams({ ...query, y: key }).toString();
-    const response = await (this.options.transport ?? fetch)(url, { redirect: 'error', signal: AbortSignal.timeout(12_000) });
-    return JSON.parse((await download(response, limit)).toString()) as unknown;
+    let response: Response, body: string;
+    // O Accept faz o site responder o erro em JSON em vez de redirecionar para uma página.
+    try { response = await (this.options.transport ?? fetch)(url, { redirect: 'error', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) }); }
+    catch (error) { throw new RaError(networkReason(error)); }
+    if (!response.ok) { await response.body?.cancel().catch(() => {}); throw new RaError(statusReason(response, endpoint)); }
+    try { body = (await download(response, limit)).toString(); }
+    catch (error) { throw new RaError(error instanceof Error && /limite|vazia/.test(error.message) ? 'answer' : networkReason(error)); }
+    try { return JSON.parse(body) as unknown; } catch { throw new RaError('answer'); }
+  }
+
+  /** Conta salva. Uma chave de tamanho errado nem é enviada: pode ser a senha digitada no lugar dela. */
+  private async account(): Promise<RaCredentials | null> {
+    const credentials = await this.options.credentials().catch(() => { throw new RaError('locked'); });
+    if (credentials && !validRaKey(credentials.key)) throw new RaError('key');
+    return credentials;
   }
 
   private async list(system: number, key: string, revision: number) {
@@ -224,13 +258,15 @@ export class RetroAchievements {
       });
       return { ...data, stale: false };
     } catch (error) {
-      if (cached && !account) return { ...cached, stale: true };
+      if (cached && !account) return { ...cached, stale: true, reason: reasonOf(error) };
       throw error;
     }
   }
 
-  /** Já pedidos desde a última lista: nenhum jogo é consultado duas vezes seguidas, dê certo ou não. */
+  /** Já pedidos desde a última lista. Os que falharam só voltam na próxima abertura ou em "Tentar de novo". */
   private tried = new Set<string>();
+  /** Os que falharam nesta busca, com a causa. */
+  private failed = new Map<string, RaProblem>();
   /** Lista dos jogos em que a conta tem conquistas, em qualquer emulador ou PC. */
   private async played(credentials: RaCredentials, revision: number): Promise<{ at: number; games: Played[] }> {
     const file = 'account-' + accountId(credentials.username) + '.json', saved = await this.load<{ games: Played[] }>(file, PROGRESS_LIMIT);
@@ -248,10 +284,20 @@ export class RetroAchievements {
         if (raw.Results.length < 500) break;
       }
       const data = { games: [...games.values()] };
-      this.tried.clear();
+      // Usuário que não existe também vem como lista vazia: o perfil tira a dúvida.
+      if (!data.games.length) await this.api('API_GetUserProfile', { u: credentials.username }, credentials.key, PROGRESS_LIMIT);
+      this.tried.clear(); this.failed.clear();
       if (revision === this.revision) await this.save(file, data).catch(() => {});
       return { at, ...data };
     });
+  }
+
+  /** Fim da busca: solta os que falharam para a próxima e conta quantos foram. */
+  private missed() {
+    const reasons = [...this.failed.values()];
+    for (const name of this.failed.keys()) this.tried.delete(name);
+    this.failed.clear();
+    return reasons.length ? { missed: reasons.length, reason: reasons.at(-1) } : {};
   }
 
   /** Traz as conquistas da conta para a estante, alguns jogos por vez e só os que mudaram. */
@@ -259,11 +305,12 @@ export class RetroAchievements {
     const revision = this.revision;
     let changed = false;
     try {
-      const credentials = await this.options.credentials();
+      const credentials = await this.account();
       if (!credentials) return { status: 'no-key', changed, more: false };
       // Durante uma partida a rede fica para o jogo.
-      if (this.options.playing?.()) return { status: 'ok', changed, more: false };
+      if (this.options.playing?.()) return { status: 'playing', changed, more: false };
       const { at, games } = await this.played(credentials, revision), wait: Played[] = [];
+      if (!games.length) return { status: 'empty', changed, more: false };
       for (const g of games) {
         const name = 'progress-' + g.system + '-' + g.id + '-' + accountId(credentials.username) + '.json';
         if (this.tried.has(name)) continue;
@@ -275,12 +322,20 @@ export class RetroAchievements {
       let errors = 0;
       for (const g of wait.slice(0, ACCOUNT_STEP)) {
         if (revision !== this.revision) return { status: 'ok', changed: true, more: false };
-        this.tried.add('progress-' + g.system + '-' + g.id + '-' + accountId(credentials.username) + '.json');
+        const name = 'progress-' + g.system + '-' + g.id + '-' + accountId(credentials.username) + '.json';
+        this.tried.add(name);
         try { await this.progress(g.system, g.id, credentials, revision, true, undefined, { image: g.image }); changed = true; errors = 0; }
-        catch { if (++errors >= 3) return { status: 'error', changed, more: false }; }
+        catch (error) {
+          const reason = reasonOf(error);
+          // Pausa pedida pelo site ou chave recusada: insistir nos outros jogos só piora. Este volta na próxima vez.
+          if (reason === 'limit' || reason === 'key') { this.tried.delete(name); this.missed(); return { status: 'error', changed, more: false, reason }; }
+          this.failed.set(name, reason);
+          if (++errors >= 3) { this.missed(); return { status: 'error', changed, more: false, reason }; }
+        }
       }
-      return { status: 'ok', changed, more: wait.length > ACCOUNT_STEP };
-    } catch { return { status: 'error', changed, more: false }; }
+      if (wait.length > ACCOUNT_STEP) return { status: 'ok', changed, more: true };
+      return { status: 'ok', changed, more: false, ...this.missed() };
+    } catch (error) { return { status: 'error', changed, more: false, reason: reasonOf(error) }; }
   }
 
   // Consolida somente progresso salvo para a conta atual, sem resolver hashes nem consultar a API.
@@ -303,11 +358,11 @@ export class RetroAchievements {
     return revision===this.revision?totals:{unlocked:0,total:0,games:0};
   }
 
-  /** v1.2: progresso salvo da conta atual para a estante de conquistas. Sem rede. */
+  /** v1.2: progresso salvo da conta atual para a estante de conquistas. Sem rede. Conta que não serve gera `RaError`. */
   async cachedShelf() {
     const out: { system: number; id: number; title?: string; game?: string; image?: string; items: Achievement[] }[] = [];
     const revision = this.revision;
-    const credentials = await this.options.credentials().catch(() => null);
+    const credentials = await this.account();
     if (!credentials) return null;
     const pattern = new RegExp('^progress-([1-9]\\d*)-([1-9]\\d*)-' + accountId(credentials.username) + '\\.json$');
     for (const name of await fs.readdir(this.options.root).catch(() => [] as string[])) {
@@ -334,7 +389,7 @@ export class RetroAchievements {
       if (isRaDisc(game)) return { status: 'disc' };
       const console = RA_CARTS[game.system];
       if (game.kind !== 'rom' || !console) return { status: 'unsupported' };
-      const credentials = await this.options.credentials();
+      const credentials = await this.account();
       if (!credentials) return { status: 'no-key' };
       if (!console.extensions.includes(path.extname(game.path).toLowerCase())) return { status: 'no-match' };
       const md5 = await this.hashes.get(game);
@@ -356,7 +411,7 @@ export class RetroAchievements {
         }
       }
       return { status: 'ok', ...data };
-    } catch { return { status: 'error' }; }
+    } catch (error) { return { status: 'error', ...(error instanceof RaError ? { reason: error.reason } : {}) }; }
   }
 
   /** Libera o ícone de uma conquista recebida pelo pop-up (v1.1). */

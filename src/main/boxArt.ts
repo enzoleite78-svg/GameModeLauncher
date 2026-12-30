@@ -2,7 +2,8 @@
 //
 //  - Capas: miniaturas do libretro, pelo espelho oficial no GitHub (uma lista de nomes por console).
 //  - GameCube e Wii: capa, disco, verso e lombada do GameTDB, pelo código gravado no próprio jogo (v1.8).
-//  - O resto: base aberta do LaunchBox, baixada uma vez quando a pessoa pede (cerca de 112 MB) e resumida por console.
+//  - O resto: base aberta do LaunchBox, resumida por console (cerca de 112 MB). Com a busca automática ligada, ela é
+//    baixada sozinha uma vez, fora das partidas; desligada, só quando a pessoa pede.
 //
 // As fontes, a tabela de plataformas e a normalização de títulos vêm do BoxShelf (main/covers.js e main/lbindex.js,
 // https://github.com/sassiestrhihno/boxshelf-source, GPL-3.0). As imagens só chegam em tempo de execução.
@@ -19,7 +20,7 @@ import type { CatalogStore } from './catalog';
 import type { RetroArtStore } from './retroArt';
 import { IMAGE_LIMIT, imageInfo, readLimited } from './retroArt';
 import { FOUND_KINDS, type BoxArtOption, type BoxArtOptions, type BoxArtStatus, type FoundKind } from '../shared/boxArt';
-import { displayTitle, type RetroGame } from '../shared/retro';
+import { displayTitle, trimTail, type RetroGame } from '../shared/retro';
 
 // console → [repositório do libretro-thumbnails, plataforma do LaunchBox]
 const SOURCES: Record<string, [string | null, string]> = {
@@ -53,6 +54,28 @@ const TDB_REGIONS: Record<string, string[]> = { E: ['US'], N: ['US'], J: ['JA'],
 const TDB_NAMES: Record<string, Region> = { US: 'us', JA: 'jp', KO: 'other' };
 /** Onde fica o código do disco em cada formato de GameCube e Wii. */
 const DISC_ID: Record<string, number> = { '.iso': 0, '.gcm': 0, '.rvz': 0x58, '.wia': 0x58, '.ciso': 0x8000, '.wbfs': 0x200 };
+/** Código do disco escrito no nome ("[ABCE01]") ou sendo o nome inteiro. */
+const namedCode = (name: string) => /[([]((?=[A-Z]*\d)[A-Z0-9]{3}[A-Z][A-Z0-9]{2})[)\]]/.exec(name)?.[1] ?? /^(?=[A-Z]*\d)[A-Z0-9]{3}[A-Z][A-Z0-9]{2}$/.exec(name)?.[0];
+/** Coleções de Game Boy costumam misturar os dois consoles: o título igual vale na lista do outro. */
+const SIBLING: Record<string, string> = { gb: 'gbc', gbc: 'gb' };
+/** Console que faz parte do título e às vezes falta no nome do arquivo: "New Super Mario Bros" (Wii). */
+const OWN_NAME: Record<string, string> = { wii: 'wii', nds: 'ds', n64: '64' };
+/** Número de lista na frente: "053 Jogo", "1378 - Jogo". Sem zero nem traço, só com duas palavras ou mais depois ("720 Degrees"). */
+const unlisted = (s: string) => /^(?:\d{3,4}\s+-\s+|0\d{2,3}\s+|\d{3}\s+(?=\S+\s+\S))(.+)$/.exec(s)?.[1];
+/** "NomeColado2" → "Nome Colado 2". */
+const unglue = (s: string) => s.replace(/(\p{Ll})(?=[\p{Lu}\d])/gu, '$1 ');
+/** Código de disco da Sony no nome: "SLUS_200.62.Jogo", "BLUS30109-[Jogo]", "Jogo - SCES-50000". */
+const SERIAL = '(?:S[CL][A-Z]{2}|PBPX|[UN][CLP][A-Z]{2}|B[CL][A-Z]{2}|PCS[A-Z])[-_ ]?\\d{3}\\.?\\d{2}';
+const SERIAL_FIRST = new RegExp('^' + SERIAL + '(?=[^\\w]|_)[\\s._-]*(.+)$'), SERIAL_LAST = new RegExp('^(.+?)[\\s._-]+' + SERIAL + '$');
+const unserial = (s: string) => { const rest = SERIAL_FIRST.exec(s)?.[1] ?? SERIAL_LAST.exec(s)?.[1]; return rest?.replace(/^\[([^\]]+)\].*$/, '$1'); };
+/** O que os pacotes acrescentam depois do título. "V3" e "God" podem ser do próprio título: versão só com ponto ou dois dígitos, siglas só em maiúsculas. */
+const EXTRAS = /[\s_.-]+(?:[vV]\d+(?:\.\d+)+[a-z]?|[vV]\d{2,}[a-z]?|[pP][tT][-_ ]?[bB][rR]|(?:[Tt]raduzid|[Dd]ublad|[Ll]egendad)[oa]|USA|EUR|JPN|NTSC(?:[-_ ][UJ])?|MULTI\d*|NSP|XCI|NSW|eShop|NoNpDrm|XBLA|X360|XBOX360|PS[1-3P]|PSV|ISO)$/;
+/** "Jogo.Tal.USA.PS3-GRUPO": pontos no lugar dos espaços e quem fez no fim. */
+const spaced = (s: string) => /\s/.test(s) || !/[^.\s]\.[^.\s]+\.[^.\s]/.test(s) ? s : s.replace(/-[A-Za-z0-9]+$/, '').replace(/\./g, ' ');
+const unpacked = (s: string) => { let out = spaced(s), before; do { before = out; out = out.replace(EXTRAS, '').trim(); } while (out !== before); return out && out !== s ? out : undefined; };
+/** O primeiro da série escrito com número: "Jogo 1". */
+const unfirst = (s: string) => /^(.*[^\d\s].*?)\s+1$/.exec(s)?.[1];
+const glue = (key: string) => key.replace(/ /g, '');
 const OFFLINE = 'O site do LaunchBox está fora do ar agora. O launcher tenta de novo mais tarde.';
 const BASE = 'https://gamesdb.launchbox-app.com/Metadata.zip';
 const TYPES: Record<string, FoundKind> = { 'Box - Front': 'front', 'Box - Back': 'back', 'Box - Spine': 'spine',
@@ -121,6 +144,8 @@ const rank = (own: Region, r: Region) => r === own && own !== 'other' ? -1 : ORD
 interface Entry { t: string; n: string[]; i: [FoundKind, string, string][] }
 /** Jogo do PC na base: código da Steam (0 = sem), título, nomes comparáveis, fundos e frente da caixa. */
 export interface PcEntry { s: number; t: string; n: string[]; i: string[]; c?: string }
+/** Falha de rede ou do servidor: passa, e vale tentar de novo mais tarde. */
+class Unreached extends Error {}
 interface Found { label: string; source: BoxArtOption['source']; url: string; /** Parte da capa inteira do GameTDB (verso | lombada | frente). */ cut?: 'back' | 'spine' }
 
 const XML: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -201,7 +226,12 @@ export interface BoxArtSources {
   shrink?: (bytes: Buffer, w: number, h: number) => Buffer;
   /** Recorta uma faixa vertical, de `from` a `to` (0 a 1). Ausente = sem verso e lombada do GameTDB. */
   crop?: (bytes: Buffer, from: number, to: number) => Buffer;
+  /** Esperas antes de tentar de novo o que a internet não deixou buscar, em ms (testes). */
+  waits?: number[];
 }
+const WAITS = [60e3, 5 * 60e3, 15 * 60e3, 3600e3], LIST_WAIT = 2 * 60e3;
+
+class Gone extends Error {}
 
 export class BoxArt {
   private state: BoxArtStatus = { phase: 'idle', done: 0, total: 0, saved: 0 };
@@ -214,8 +244,14 @@ export class BoxArt {
   private tokens = new Map<string, { id: string; kind: FoundKind; url: string; cut?: Found['cut']; bytes?: Promise<Buffer> }>();
   /** Próxima tentativa automática de baixar a base. */
   private baseAfter = 0;
-  /** Endereços que falharam nesta sessão: não insistir a cada leitura das pastas. */
+  /** Endereços sem imagem que sirva: não insistir nesta sessão. Falha de internet não entra aqui. */
   private missed = new Set<string>();
+  /** Lista de capas que não respondeu: até quando esperar. */
+  private listAfter = new Map<string, number>();
+  private again?: NodeJS.Timeout;
+  private tries = 0;
+  /** Capas de jogos que chegaram durante a baixa da base. */
+  private side?: Promise<void>;
 
   constructor(private root: string, private io: BoxArtSources) {}
 
@@ -257,7 +293,7 @@ export class BoxArt {
   start(mode: unknown) {
     if (mode !== 'all' && mode !== 'base') throw new Error('Busca inválida.');
     if (this.run) return;
-    this.missed.clear();
+    this.missed.clear(); this.listAfter.clear();
     this.work(async () => {
       const info = await this.baseInfo();
       let warning = '';
@@ -277,6 +313,8 @@ export class BoxArt {
     if (!this.io.auto()) return;
     for (const g of games) this.queued.set(g.id, g);
     if (!this.run) this.next();
+    // A base leva minutos para baixar: a capa do jogo novo não espera por ela.
+    else if (this.state.phase === 'base') this.side ??= this.fill([], true).finally(() => { this.side = undefined; });
   }
 
   private next() {
@@ -286,14 +324,29 @@ export class BoxArt {
     this.work(async () => {
       // As capas vêm primeiro, por serem leves. A base com o resto é baixada sozinha uma única vez, fora das partidas.
       await this.fill(games);
-      if (this.stop || !this.io.auto() || Date.now() < this.baseAfter || await this.baseInfo() || !games.some(g => !g.hidden && !g.missing && SOURCES[this.system(g)])) return '';
-      this.baseAfter = Date.now() + 3 * 3600e3;
-      while (this.io.playing() && !this.stop) await new Promise(r => setTimeout(r, 3000).unref());
-      if (this.stop) return '';
-      try { await this.buildBase(); } catch { return ''; }
-      await this.fill(this.io.catalog.retro.games);
-      return '';
+      const info = await this.baseInfo();
+      if (this.stop || info || !games.some(g => !g.hidden && !g.missing && SOURCES[this.system(g)])) return '';
+      return this.fetchBase();
     });
+  }
+  /** Baixa a base em silêncio, fora das partidas, e completa os jogos com ela. Se falhar, nova tentativa só depois de 3 horas. */
+  private async fetchBase() {
+    if (!this.io.auto() || Date.now() < this.baseAfter) return '';
+    this.baseAfter = Date.now() + 3 * 3600e3;
+    while (this.io.playing() && !this.stop) await new Promise(r => setTimeout(r, 3000).unref());
+    if (this.stop) return '';
+    try { await this.buildBase(); } catch { if (!this.stop) this.retry(3 * 3600e3 + 60e3); return ''; }
+    await this.side;
+    await this.fill(this.io.catalog.retro.games);
+    return '';
+  }
+  /** A internet falhou: a busca volta sozinha, com espera crescente, sem depender de abrir o launcher de novo. */
+  private retry(wait?: number) {
+    if (this.again && wait === undefined) return;
+    clearTimeout(this.again);
+    const waits = this.io.waits ?? WAITS;
+    this.again = setTimeout(() => { this.again = undefined; this.auto(this.io.catalog.retro.games); }, wait ?? waits[Math.min(this.tries++, waits.length - 1)]);
+    this.again.unref();
   }
 
   /** Montar a caixa de um jogo: completa cada parte que falta com a melhor opção encontrada. */
@@ -301,8 +354,8 @@ export class BoxArt {
     const game = this.game(id), base = !!await this.baseInfo();
     let saved = 0;
     await Promise.all(this.wanted(game, base).map(async kind => {
-      const [best] = await this.find(game, kind);
-      if (best && await this.io.art.foundArt(game.id, kind, await this.image(best.url, best.cut), 'auto')) saved++;
+      const best = await this.best(game, kind);
+      if (best && await this.io.art.foundArt(game.id, kind, best, 'auto')) saved++;
     }).map(p => p.catch(() => {})));
     return saved;
   }
@@ -311,13 +364,25 @@ export class BoxArt {
   async cover(game: RetroGame): Promise<Buffer | null> {
     const system = this.system(game);
     if (!SOURCES[system]) return null;
-    const [best] = await this.find(game, 'front');
-    if (best) return this.image(best.url);
-    if (SOURCES[system][0] && !await this.list(system)) throw new Error(OFFLINE);
+    const best = await this.best(game, 'front');
+    if (best) return best;
+    for (const id of [system, SIBLING[system]]) if (SOURCES[id]?.[0] && !await this.list(id)) throw new Error(OFFLINE);
+    // Sem a base, ainda não dá para dizer que a capa não existe.
+    if (!this.io.auto() || await this.baseInfo()) return null;
+    if (!this.run && Date.now() >= this.baseAfter) this.work(() => this.fetchBase());
+    throw new Error(OFFLINE);
+  }
+
+  /** A melhor imagem que existe mesmo: os endereços do GameTDB são montados, e o primeiro pode não ter nada. Outra falha para a busca. */
+  private async best(game: RetroGame, kind: FoundKind): Promise<Buffer | null> {
+    for (const f of (await this.find(game, kind)).slice(0, 6)) {
+      if (this.missed.has(f.url + kind)) continue;
+      try { return await this.image(f.url, f.cut); } catch (e) { if (!(e instanceof Gone)) throw e; this.missed.add(f.url + kind); }
+    }
     return null;
   }
 
-  cancel() { this.stop = true; this.queued.clear(); }
+  cancel() { this.stop = true; this.queued.clear(); clearTimeout(this.again); this.again = undefined; }
   idle() { return this.run ?? Promise.resolve(); }
 
   private work(task: () => Promise<string>) {
@@ -337,30 +402,60 @@ export class BoxArt {
     return FOUND_KINDS.filter(k => !art?.[k] && !hidden.includes(k) && !(k === 'front' && game.cover) && (base || k === 'front' || k !== 'logo' && k !== 'hero' && ['gc', 'wii'].includes(this.system(game))));
   }
 
-  private async fill(games: RetroGame[]) {
-    const base = !!await this.baseInfo();
-    const list = games.filter(g => !g.hidden && !g.missing && SOURCES[this.system(g)] && this.wanted(g, base).length)
+  /** `aside`: ao lado da baixa da base, só com os jogos que acabaram de chegar e sem mexer no andamento mostrado. */
+  private async fill(games: RetroGame[], aside = false) {
+    const base = !!await this.baseInfo(), seen = new Set<string>();
+    const lacking = (list: RetroGame[]) => list.filter(g => !seen.has(g.id) && !g.hidden && !g.missing && SOURCES[this.system(g)] && this.wanted(g, base).length)
       // Um console por vez: a lista e a base dele são lidas uma única vez.
       .sort((a, b) => this.system(a).localeCompare(this.system(b)));
-    this.state = { ...this.state, phase: 'art', done: 0, total: list.length };
+    const list = lacking(games);
+    for (const g of games) seen.add(g.id);
+    if (!aside) this.state = { ...this.state, phase: 'art', done: 0, total: list.length };
     let at = 0;
+    /** Falhas seguidas de cada site: um fora do ar não pode parar os outros. */
+    const down = new Map<string, number>(), dead = (url: string) => (down.get(new URL(url).host) ?? 0) >= 3;
+    /** Um jogo que acabou de entrar na biblioteca passa na frente. */
+    const next = () => {
+      if (this.queued.size) {
+        const fresh = lacking([...this.queued.values()]);
+        for (const g of this.queued.values()) seen.add(g.id);
+        this.queued.clear();
+        list.splice(at, 0, ...fresh);
+        if (!aside) this.state.total = list.length;
+      }
+      return list[at++];
+    };
     const worker = async () => {
-      while (at < list.length && !this.stop) {
-        const game = list[at++];
+      // Sem internet, insistir jogo por jogo só gasta tempo: a rodada para e volta depois.
+      for (let game; !this.stop && [...down.values()].filter(n => n >= 3).length < 2 && (game = next());) {
         // Durante a partida a rede e o disco ficam para o jogo.
         while (this.io.playing() && !this.stop) await new Promise(r => setTimeout(r, 3000).unref());
         for (const kind of this.wanted(game, base)) {
           if (this.stop) break;
-          const [best] = await this.find(game, kind).catch(() => []);
-          if (!best || this.missed.has(best.url + kind)) continue;
-          try {
-            if (await this.io.art.foundArt(game.id, kind, await this.image(best.url, best.cut), 'auto')) { this.state.saved++; this.io.changed(); }
-          } catch { this.missed.add(best.url + kind); }
+          for (const best of (await this.find(game, kind).catch((): Found[] => [])).slice(0, 6)) {
+            if (this.missed.has(best.url + kind)) continue;
+            if (dead(best.url)) { failed = true; break; }
+            const host = new URL(best.url).host;
+            try {
+              const bytes = await this.image(best.url, best.cut);
+              down.delete(host);
+              if (await this.io.art.foundArt(game.id, kind, bytes, 'auto')) { this.state.saved++; this.io.changed(); }
+              break;
+            } catch (e) {
+              if (e instanceof Unreached) { down.set(host, (down.get(host) ?? 0) + 1); failed = true; break; }
+              this.missed.add(best.url + kind);
+              if (!(e instanceof Gone)) break;
+            }
+          }
         }
-        this.state.done++;
+        if (!aside) this.state.done++;
       }
     };
+    let failed = false;
     await Promise.all([worker(), worker(), worker()]);
+    failed ||= list.some(g => (this.listAfter.get(this.system(g)) ?? 0) > Date.now());
+    if (this.stop || !this.io.auto()) return;
+    if (failed) this.retry(); else if (!aside) this.tries = 0;
   }
 
   // ---- fontes ----
@@ -369,17 +464,28 @@ export class BoxArt {
   private system(game: RetroGame) { return game.origin ?? game.system; }
 
   private async names(game: RetroGame) {
-    const stem = romStem(game.path);
-    const all = [displayTitle(this.io.catalog.retro, game), game.title];
+    const stem = trimTail(romStem(game.path));
+    const all = [displayTitle(this.io.catalog.retro, game), game.title], system = this.system(game);
     // Ports têm nome de programa e jogos em pasta têm nomes como EBOOT: só o título vale.
     if (game.kind === 'rom' && !/^(eboot|game|default|disc|track)\b/i.test(stem)) all.unshift(stem);
-    if (this.system(game) === 'arcade') {
+    if (system === 'arcade') {
       const real = (await this.arcade())[stem.toLowerCase()];
       if (real) all.unshift(real);
     }
+    // "Nome ~ Outro nome": os dois são do mesmo jogo.
+    for (const name of [...all]) if (name.includes(' ~ ')) all.push(...bare(name).split(' ~ '));
+    /** O título sem o que só organiza os arquivos. Vale só quando sobra um título inteiro. */
+    const plain = (n: string) => {
+      const out: string[] = [], add = (s?: string) => { if (s && !out.includes(s)) out.push(s); };
+      const start = cleanName(unserial(n.trim()) ?? n, system);
+      if (start !== cleanName(n, system)) add(start);
+      add(unlisted(start)); add(unpacked(start));
+      for (const s of [start, ...out]) { add(unlisted(s)); add(unfirst(s)); }
+      return out;
+    };
     // O libretro grava "_" no lugar de "&" e afins: vale também o título sem esses sinais.
     const keys = (names: string[]) => [...new Set(names.flatMap(n => [norm(n), norm(safeName(n))]).filter(Boolean))];
-    return { stem, keys: keys(all.map(bare)), clean: keys(all.map(n => cleanName(n, this.system(game)))), own: region([stem, ...game.tags].join(' ')) };
+    return { stem, keys: keys(all.map(bare)), clean: keys(all.map(n => cleanName(n, system))), loose: keys(all.flatMap(plain)), split: keys(all.map(n => unglue(cleanName(n, system)))), own: region([stem, ...game.tags].join(' ')) };
   }
 
   /** Só para a pessoa escolher: títulos parecidos com o do jogo (ou com o que ela escreveu), do mais ao menos parecido. */
@@ -396,28 +502,45 @@ export class BoxArt {
   }
 
   private async find(game: RetroGame, kind: FoundKind, query?: string): Promise<Found[]> {
-    const system = this.system(game), { stem, keys: exact, clean, own } = await this.names(game);
-    const covers = kind === 'front' || !query ? await this.list(system) : null, entries = await this.baseInfo() ? await this.base(system) : [];
-    let keys = exact;
-    const known = (list: string[]) => list.some(k => covers?.has(k)) || entries.some(e => e.n.some(n => list.includes(n)));
-    if (!query && !known(exact)) {
+    const { stem, keys: exact, clean, loose, split, own } = await this.names(game), hasBase = !!await this.baseInfo();
+    let system = this.system(game), covers = kind === 'front' || !query ? await this.list(system) : null, entries = hasBase ? await this.base(system) : [], keys = exact;
+    /** O mesmo título, escrito de outro jeito: sem o número de lista, com o nome do console, ou tudo junto. */
+    const same = (main: boolean, strict = false) => {
+      const names = (e: Entry) => main ? e.n.slice(0, 1) : e.n, known = (list: string[]) => list.some(k => covers?.has(k)) || entries.some(e => names(e).some(n => list.includes(n)));
+      for (const list of strict ? [exact, clean] : [exact, clean, loose, split, OWN_NAME[system] ? [...clean, ...split].map(k => k + ' ' + OWN_NAME[system]) : []]) if (known(list)) return list;
+      if (strict) return null;
+      const glued = new Set([...clean, ...loose, ...split].map(glue).filter(k => k.length > 5 && /[a-z]/.test(k)));
+      const hits = glued.size ? [...new Set([...covers?.keys() ?? [], ...entries.flatMap(names)])].filter(k => glued.has(glue(k))) : [];
+      return hits.length ? hits : null;
+    };
+    let match = query ? null : same(true, true);
+    if (!query && !match) {
+      // Um apelido da base pode ser de outro jogo da série: antes dele vale o título principal na lista do outro Game Boy.
+      const mine = { system, covers, entries }, next = SIBLING[system];
+      const other = next && { system: next, covers: await this.list(next), entries: hasBase ? await this.base(next) : [] };
+      for (const [lists, main, strict] of [[other, true, true], [mine, true, false], [other, true, false], [mine, false, false], [other, false, false]] as const) {
+        if (!lists) continue;
+        ({ system, covers, entries } = lists);
+        if (match = same(main, strict)) break;
+      }
+      if (!match) ({ system, covers, entries } = mine);
+    }
+    if (match) keys = match;
+    else if (!query) {
       // Nome incompleto: vale só se um único jogo do console começar com ele ou, senão, tiver esse subtítulo.
       const partial = (part: (s: string) => string) => {
         const wanted = new Set([...exact, ...clean, ...part === tail ? clean.map(k => k.replace(/ 3d$/, '')) : []]);
         return [...new Set([...[...covers ?? []].flatMap(([k, [name]]) => wanted.has(part(name)) ? [k] : []),
           ...entries.flatMap(e => wanted.has(part(e.t)) ? [e.n[0]] : [])])];
       };
-      if (known(clean)) keys = clean;
-      else {
-        let names = partial(short);
-        if (!names.length) names = partial(tail);
-        if (!names.length) {
-          // Só as iniciais ("SM3DL"): com número no meio, para não confundir com uma palavra.
-          const short = new Set(clean.flatMap(k => k.split(' ')).filter(w => w.length > 3 && /\d/.test(w) && /[a-z].*[a-z]/.test(w)));
-          if (short.size) names = [...new Set([...covers?.keys() ?? [], ...entries.map(e => e.n[0])].filter(n => short.has(initials(n))))];
-        }
-        if (names.length === 1) keys = names;
+      let names = partial(short);
+      if (!names.length) names = partial(tail);
+      if (!names.length) {
+        // Só as iniciais ("SM3DL"): com número no meio, para não confundir com uma palavra.
+        const short = new Set(clean.flatMap(k => k.split(' ')).filter(w => w.length > 3 && /\d/.test(w) && /[a-z].*[a-z]/.test(w)));
+        if (short.size) names = [...new Set([...covers?.keys() ?? [], ...entries.map(e => e.n[0])].filter(n => short.has(initials(n))))];
       }
+      if (names.length === 1) keys = names;
     }
     const words = query ? norm(query).split(' ').filter(Boolean) : [];
     const fits = (names: string[]) => query ? names.some(n => words.every(w => (' ' + n).includes(' ' + w))) : names.some(n => keys.includes(n));
@@ -427,10 +550,12 @@ export class BoxArt {
       for (const name of new Set(hits)) out.push({ label: name, source: 'libretro', rank: name === stem || name === safeName(stem) ? -2 : rank(own, region(name)) + (/\((beta|proto|demo|hack|pirate)|\[/i.test(name) ? 10 : 0),
         url: this.thumb(SOURCES[system][0]!, name) });
     }
+    // Se um jogo da base tem este título, quem só o tem como apelido é outro da série e fica para o fim.
+    const titled = !query && entries.some(e => keys.includes(e.n[0]));
     for (const e of entries) if (fits(e.n)) for (const [k, where, file] of e.i) if (k === kind) {
       const r = region(where);
       // Mesma região: a miniatura do libretro vem antes, por seguir o nome do arquivo.
-      out.push({ label: e.t + (LABEL[r] ? ' · ' + LABEL[r] : ''), source: 'LaunchBox', rank: rank(own, r) + .5, url: 'https://images.launchbox-app.com/' + encodeURIComponent(file) });
+      out.push({ label: e.t + (LABEL[r] ? ' · ' + LABEL[r] : ''), source: 'LaunchBox', rank: rank(own, r) + .5 + (titled && !keys.includes(e.n[0]) ? 7 : 0), url: 'https://images.launchbox-app.com/' + encodeURIComponent(file) });
     }
     if (!query) out.push(...await this.tdb(game, kind));
     return out.sort((a, b) => a.rank - b.rank);
@@ -439,13 +564,13 @@ export class BoxArt {
   /** GameTDB: o endereço sai do código do disco, então o jogo nunca é confundido com outro. */
   private async tdb(game: RetroGame, kind: FoundKind): Promise<(Found & { rank: number })[]> {
     const at = DISC_ID[path.extname(game.path).toLowerCase()];
-    if (!['gc', 'wii'].includes(game.system) || game.kind !== 'rom' || at === undefined || kind === 'logo' || kind === 'hero') return [];
+    if (!['gc', 'wii'].includes(game.system) || game.kind !== 'rom' || kind === 'logo' || kind === 'hero') return [];
     const cut = kind === 'back' || kind === 'spine' ? kind : undefined;
     if (cut && !this.io.crop) return [];
     const id = Buffer.alloc(6);
-    try { const f = await fs.open(game.path, 'r'); try { await f.read(id, 0, 6, at); } finally { await f.close(); } } catch { return []; }
-    const code = id.toString('latin1');
-    if (!/^[A-Z0-9]{6}$/.test(code)) return [];
+    if (at !== undefined) try { const f = await fs.open(game.path, 'r'); try { await f.read(id, 0, 6, at); } finally { await f.close(); } } catch { /* Ainda está no Drive, ou o disco saiu: vale o código escrito no nome. */ }
+    const inside = id.toString('latin1'), code = /^[A-Z0-9]{6}$/.test(inside) ? inside : namedCode(path.parse(game.path).name) ?? namedCode(path.basename(path.dirname(game.path)));
+    if (!code) return [];
     return (TDB_REGIONS[code[3]] ?? ['US', 'EN']).map((r, i) => ({ label: `${game.title} · ${LABEL[TDB_NAMES[r] ?? 'eu'] || 'Coreia'}`, source: 'GameTDB' as const, cut,
       rank: (kind === 'front' ? 8 : 6) + i, url: `https://art.gametdb.com/wii/${cut ? 'coverfullHQ' : kind === 'media' ? 'disc' : 'coverHQ'}/${r}/${code}.png` }));
   }
@@ -454,15 +579,20 @@ export class BoxArt {
     `https://raw.githubusercontent.com/libretro-thumbnails/${repo}/master/Named_Boxarts/${encodeURIComponent(name + '.png')}`;
 
   private async get(url: string, limit: number, ms = 30_000) {
-    const res = await this.io.fetch(url, { headers: { 'User-Agent': 'GameModeLauncher' }, redirect: 'error', signal: AbortSignal.timeout(ms) });
-    if (!res.ok || !res.body) { await res.body?.cancel(); throw new Error('Resposta indisponível.'); }
+    const unreached = () => { throw new Unreached('Sem conexão.'); };
+    const res = await this.io.fetch(url, { headers: { 'User-Agent': 'GameModeLauncher' }, redirect: 'error', signal: AbortSignal.timeout(ms) }).catch(unreached);
+    if (!res.ok || !res.body) { await res.body?.cancel(); throw new (res.status === 404 ? Gone : res.status >= 500 || [403, 408, 429].includes(res.status) ? Unreached : Error)('Resposta indisponível.'); }
     const parts: Uint8Array[] = [];
     let size = 0;
-    for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
-      size += part.byteLength;
-      if (size > limit) throw new Error('Resposta acima do limite.');
-      parts.push(part);
-    }
+    let whole = false;
+    try {
+      for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+        size += part.byteLength;
+        if (whole = size > limit) break;
+        parts.push(part);
+      }
+    } catch { unreached(); }
+    if (whole) throw new Error('Resposta acima do limite.');
     return Buffer.concat(parts, size);
   }
 
@@ -487,11 +617,12 @@ export class BoxArt {
     return bytes;
   }
 
-  /** Nomes de capa do console: comparável → nomes reais. Cópia local por 30 dias. */
+  /** Nomes de capa do console: comparável → nomes reais. Cópia local por 30 dias. null = não respondeu, e a próxima consulta espera um pouco. */
   private list(system: string) {
     let known = this.lists.get(system);
     if (!known) {
-      known = this.readList(system).catch(() => { this.lists.delete(system); return null; });
+      if ((this.listAfter.get(system) ?? 0) > Date.now()) return Promise.resolve(null);
+      known = this.readList(system).catch(() => { this.lists.delete(system); this.listAfter.set(system, Date.now() + LIST_WAIT); return null; });
       this.lists.set(system, known);
     }
     return known;

@@ -3,26 +3,20 @@ import { useCallback, useEffect, useState } from 'react';
 import type { CloudPlan, CloudSlot } from '../../shared/cloud';
 import { catalogReadOnly } from '../lib/store';
 import { ipcMessage } from '../lib/retro';
-import { sfx } from '../lib/sound';
 import { focusByKey } from '../lib/nav';
 import { ChooseModal, SwapModal } from './CloudSaves';
+import { useFolderPick } from './EmulatorFolders';
 import { nav } from './Modal';
 
 export function SystemCloud({ ids, open, toast }: { ids: string[]; open: () => void; toast: (text: string, tone?: 'info' | 'ok' | 'warn') => void }) {
-  const [plan, setPlan] = useState<CloudPlan | null>(null), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const [plan, setPlan] = useState<CloudPlan | null>(null), [error, setError] = useState('');
   const [swap, setSwap] = useState<CloudPlan['done'][number] | null>(null), [conflict, setConflict] = useState<CloudSlot | null>(null);
   const back = () => { const k = swap?.key ?? conflict?.key; setSwap(null); setConflict(null); load(); requestAnimationFrame(() => focusByKey('rs-swap-' + k, false)); };
   const key = ids.join();
   const load = useCallback(() => { window.api.cloudPlan(key.split(',')).then(p => { setPlan(p); setError(''); }, err => setError(ipcMessage(err, 'Não foi possível ler a nuvem agora.'))); }, [key]);
   // Passar rápido pela lista de consoles não consulta a nuvem para cada um.
   useEffect(() => { const t = setTimeout(load, 350), off = window.api.onCloudChanged(load); return () => { clearTimeout(t); off(); }; }, [load]);
-  const choose = async (emulator: string, slug: string) => {
-    if (busy) return;
-    setBusy(true);
-    try { if (await window.api.cloudPlace(emulator, slug)) { sfx.accept(); load(); } }
-    catch (err) { sfx.error(); toast(ipcMessage(err, 'Não foi possível usar essa pasta.'), 'warn'); }
-    finally { setBusy(false); }
-  };
+  const { busy, choose, dialog } = useFolderPick(toast, load);
   const name = (e: string, label: string) => ids.length > 1 ? `${e} · ${label}` : label;
   const ready = plan?.places.filter(p => !p.problem) ?? [];
   return <section aria-label="Saves na nuvem">
@@ -34,10 +28,11 @@ export function SystemCloud({ ids, open, toast }: { ids: string[]; open: () => v
         <span className="rs-plain">{name(p.emulator, p.label)} <small>· {p.problem ?? 'Pasta encontrada, ainda fora da nuvem'}</small><small className="rs-path">{p.path}</small></span></div>)}
       {plan.missing.map(m => <div key={m.id + m.slug} className="rs-row rs-cloud"><i className="alert" aria-hidden="true">!</i>
         <span className="rs-plain">{name(m.emulator, m.label)} <small>· Não achei a pasta. Mostre onde ela fica.</small></span>
-        <button {...nav(`rs-place-${m.id}-${m.slug}`)} disabled={busy || catalogReadOnly} onClick={() => void choose(m.id, m.slug)}>Escolher pasta</button></div>)}
+        <button {...nav(`rs-place-${m.id}-${m.slug}`)} disabled={busy || catalogReadOnly} onClick={() => void choose(m.id, m.slug, `${m.emulator} · ${m.label}`, `rs-place-${m.id}-${m.slug}`)}>Escolher pasta</button></div>)}
       {plan.notes.map((n, i) => <p key={i} className="rs-note">{n.text}</p>)}
       {!!ready.length && <div className="rs-actions"><button {...nav('rs-system-cloud')} disabled={busy} onClick={open}>Escolher pasta na nuvem</button></div>}
     </>}
+    {dialog}
     {swap && <SwapModal slot={swap} owner={swap.by} toast={toast} close={back} choose={r => { setConflict({ ...swap, ...r, owner: 'launcher', busy: false, at: 0 }); setSwap(null); }} />}
     {conflict && <ChooseModal slot={conflict} toast={toast} close={back} />}
   </section>;

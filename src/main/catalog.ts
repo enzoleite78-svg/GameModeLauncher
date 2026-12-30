@@ -14,9 +14,10 @@ import { isDeepStrictEqual } from 'node:util';
 import type { Avatar, CatalogSnapshot, Game, SavedLibrary, UserData } from '../shared/types';
 import { validModApp, type ModApp } from '../shared/backup';
 import { isUserData } from '../shared/userData';
-import { emptyRetro, emptySystem, validRetro, validSystem, validSystemConfig, validEmulator, 
+import { emptyRetro, emptySystem, updateArgs, validRetro, validSystem, validSystemConfig, validEmulator, 
   gameKey, type Emulator, type RetroData, type RetroGame, type SystemConfig, type RetroMeta, type RetroArt, type RetroProfile, type RetroVersions, type ArtKind, type ArtRef } from '../shared/retro';
 import { defaultControllers, validControllers, type Controllers } from '../shared/controllers';
+import { emptyEmulatorPads, validEmulatorPads, type EmulatorPadsConfig } from '../shared/emulatorPads';
 import { normalizeSettings, packId, packSounds, validMusic, validSettingsPatch, type MusicTrack, type Settings, type SoundPack } from '../shared/settings';
 import { validRestoreArea, type RestoreArea } from '../shared/maintenance';
 import { resetArea } from './maintenance';
@@ -42,6 +43,8 @@ export interface Catalog {
   onboardingDone?: boolean;
   avatar?: Avatar;
   controllers?: Controllers;
+  /** v1.9: controle nos emuladores. Só as escolhas; o que é deste PC fica fora do catálogo. */
+  emulatorPads?: EmulatorPadsConfig;
   settings?: Partial<Settings>;
   prefsMigrated?: boolean;
   capturesDir?: string;
@@ -119,6 +122,7 @@ export function validateCatalog(raw:unknown):Catalog {
         !isUserData(data.userData) || typeof data.migrated !== 'boolean' ||
         (data.library !== null && !validLibrary(data.library))) throw new Error('Catálogo incompatível');
     if(data.accountMark!==undefined&&(typeof data.accountMark!=='string'||data.accountMark.length>64))throw new Error('Catálogo incompatível');
+    if(data.emulatorPads!==undefined&&!validEmulatorPads(data.emulatorPads))throw new Error('Catálogo incompatível');
     if(data.franchiseMemory!==undefined&&!validMemory(data.franchiseMemory))throw new Error('Catálogo incompatível');
     if(data.music!==undefined&&!validMusic(data.music))throw new Error('Catálogo incompatível');
     if(data.modApps!==undefined&&!validMods(data.modApps))throw new Error('Catálogo incompatível');
@@ -159,6 +163,8 @@ export class CatalogStore {
       this.readOnly = true;
       this.data = await read(this.file + '.bak').catch(() => null) ?? this.data;
     }
+    // Só na memória: vai para o arquivo junto da próxima mudança do Retrô.
+    if (this.data.retro) this.data = { ...this.data, retro: updateArgs(this.data.retro) };
   }
 
   // A projeção portátil é montada no processo principal a partir da lista de campos permitidos.
@@ -210,7 +216,7 @@ export class CatalogStore {
     return this.update(current=>{
       if(revision!==this.revision)throw new Error('Os dados atuais mudaram. Revise a importação novamente.');
       const local=current.retro??emptyRetro();
-      const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,
+      const retro=newData.retro ? {...newData.retro,systems:local.systems,emulators:local.emulators,argsVersion:local.argsVersion,
         // Manuais são vínculos locais, como as pastas: os importados só substituem o mesmo jogo.
         games:local.games,ignored:local.ignored,profiles:local.profiles,consoleSounds:local.consoleSounds,manuals:{...local.manuals,...manuals}} : current.retro;
       return validateCatalog({...newData,retro,music:current.music,capturesDir:current.capturesDir,modApps:current.modApps,hubSuggestions:current.hubSuggestions,hubTodo:current.hubTodo,motionCalibration:current.motionCalibration,
@@ -250,6 +256,16 @@ export class CatalogStore {
     if (!validControllers(value)) throw new Error('Perfil ou atalho inválido. Os atalhos precisam ser diferentes.');
     await this.update(current=>({...current,controllers:value}));
     return this.controllers;
+  }
+
+  get emulatorPads() { return this.data.emulatorPads ?? emptyEmulatorPads; }
+  /** Parte sempre da última versão: a conta pode ter gravado no meio. */
+  saveEmulatorPads(change: (current: EmulatorPadsConfig) => EmulatorPadsConfig) {
+    return this.update(current => {
+      const emulatorPads = change(current.emulatorPads ?? emptyEmulatorPads);
+      if (!validEmulatorPads(emulatorPads)) throw new Error('Configuração de controle inválida.');
+      return { ...current, emulatorPads };
+    });
   }
 
   get settings(): Settings {
@@ -341,7 +357,7 @@ export class CatalogStore {
     if (!validSystem(id) || !validSystemConfig(config)) throw new Error('Console inválido.');
     const clean: SystemConfig = { dirs: [...config.dirs], recursive: config.recursive, emulator: config.emulator, alt: config.alt,
       artDir: config.artDir, saves: config.saves, states: config.states, bios: config.bios,
-      textures: config.textures, shader: config.shader, ownFolders: config.ownFolders, saveAuto: config.saveAuto, saveKeep: config.saveKeep };
+      textures: config.textures, shader: config.shader, ownFolders: config.ownFolders, folderBy: config.folderBy, saveAuto: config.saveAuto, saveKeep: config.saveKeep };
     await this.retroUpdate(r => ({ ...r, systems: { ...r.systems, [id]: clean } }));
   }
 

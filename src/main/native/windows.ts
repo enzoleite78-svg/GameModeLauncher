@@ -243,9 +243,11 @@ const NOT_GAME = /^(?:chrome|msedge|firefox|brave|opera|vivaldi|steam|steamwebhe
 const SHELL = /^(?:cmd|powershell)\.exe$/i;
 const born = (t: Target) => Buffer.from(t.created, 'hex').readBigUInt64LE();
 /** Filhos e netos ainda abertos destes processos, que podem já ter saído. Só leitura: uma foto da lista do Windows. */
-export function openedBy(roots: Target[]): Target[] {
+export function openedBy(roots: Target[]): Target[] { return descendants(roots, false) ?? []; }
+/** `strict`: só a árvore provada, sem palpite pela pasta. Com qualquer dúvida, não devolve nada. */
+function descendants(roots: Target[], strict: boolean): Target[] | undefined {
   const list = roots.length && process.arch !== 'ia32' && close && firstProcess && nextProcess ? snapshot?.(2, 0) : 0;
-  if (!list || BigInt(list) === 0xffffffffffffffffn) return [];
+  if (!list || BigInt(list) === 0xffffffffffffffffn) return;
   // PROCESSENTRY32W em 64 bits: 568 bytes, número no 8 e o de quem abriu no 32.
   const entry = Buffer.alloc(568), children = new Map<number, number[]>(), open = new Set<number>();
   entry.writeUInt32LE(entry.length);
@@ -259,7 +261,7 @@ export function openedBy(roots: Target[]): Target[] {
   const found = [...roots], windows = path.dirname(system32).toLowerCase() + path.sep, home = path.dirname(roots[0].file).toLowerCase() + path.sep;
   // Quem abriu já saiu (um "cmd /c start", por exemplo): da mesma pasta e mais novo que o emulador, ainda é da família.
   // Emulador solto na raiz de um disco não tem pasta própria: ali `home` termina em duas barras e nada combina.
-  for (const [parent, ids] of children) if (!open.has(parent)) for (const id of ids) {
+  if (!strict) for (const [parent, ids] of children) if (!open.has(parent)) for (const id of ids) {
     const lost = found.some(t => t.pid === id) ? undefined : inspect(id);
     if (lost && lost.file.toLowerCase().startsWith(home) && born(lost) >= born(roots[0]) && !NOT_GAME.test(path.basename(lost.file))) found.push(lost);
   }
@@ -271,12 +273,16 @@ export function openedBy(roots: Target[]): Target[] {
     let window: boolean | undefined;
     for (const id of ids) {
       const child = found.some(t => t.pid === id) ? undefined : inspect(id);
+      if (strict && !child) return;
       // Mais velho que o pai: o número do pai é que foi reaproveitado.
       if (!child || born(child) < born(parent) || end !== undefined && born(child) >= end) continue;
       const file = child.file.toLowerCase(), name = path.basename(file);
       if (file.startsWith(windows) ? !SHELL.test(name) : NOT_GAME.test(name)) continue;
       // De outra pasta, aberto por quem tem janela: é um programa da pessoa, como o editor de texto. Sem janela, quem abriu é só um iniciador.
-      if (!file.startsWith(home) && !file.startsWith(windows) && (window ??= hasWindow([parent]))) continue;
+      if (!file.startsWith(home) && !file.startsWith(windows) && (window ??= hasWindow([parent]))) {
+        if (strict) return;
+        continue;
+      }
       found.push(child);
     }
   }
@@ -286,6 +292,11 @@ export function openedBy(roots: Target[]): Target[] {
 export function processFamily(pid: number): Target[] {
   const first = inspect(pid);
   return first ? [first, ...openedBy([first])] : [];
+}
+/** Para congelar: a família do processo que o launcher abriu, com o instante de criação conferido. */
+export function provenFamily(root: { pid: number; created: string }): Target[] {
+  const first = inspect(root.pid), rest = first?.created === root.created ? descendants([first], true) : undefined;
+  return first && rest ? [first, ...rest] : [];
 }
 /** SW_RESTORE e traz para a frente (botão "Mostrar Steam"). */
 export function restoreWindow(hwnd: number | bigint) { return !!show?.(hwnd, 9) && !!activate?.(hwnd); }

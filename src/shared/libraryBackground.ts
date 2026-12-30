@@ -1,4 +1,4 @@
-// Fundo da Biblioteca do modo PC: o padrão, uma cor, um papel de parede desenhado pelo launcher ou um vídeo da pessoa.
+// Fundo da Biblioteca do modo PC: o padrão, uma cor, um papel de parede desenhado pelo launcher ou um vídeo ou uma foto da pessoa.
 
 /** Cada cor tem a versão do tema escuro e a do claro, sempre com contraste para os textos. */
 export const backgroundColors = {
@@ -22,12 +22,12 @@ export const backgroundPapers = {
 
 export type ColorId = keyof typeof backgroundColors;
 export type PaperId = keyof typeof backgroundPapers;
-export type LibraryBackground = 'default' | 'video' | `cor-${ColorId}` | `papel-${PaperId}`;
+export type LibraryBackground = 'default' | 'video' | 'photo' | `cor-${ColorId}` | `papel-${PaperId}`;
 
 export const backgroundColor = (id: string) => id.startsWith('cor-') && Object.hasOwn(backgroundColors, id.slice(4)) ? id.slice(4) as ColorId : undefined;
 export const backgroundPaper = (id: string) => id.startsWith('papel-') && Object.hasOwn(backgroundPapers, id.slice(6)) ? id.slice(6) as PaperId : undefined;
 export const validBackground = (v: unknown): v is LibraryBackground =>
-  typeof v === 'string' && (v === 'default' || v === 'video' || !!backgroundColor(v) || !!backgroundPaper(v));
+  typeof v === 'string' && (v === 'default' || v === 'video' || v === 'photo' || !!backgroundColor(v) || !!backgroundPaper(v));
 
-/** O que a interface sabe do vídeo: um código sorteado e o nome. O caminho fica no processo principal. */
-export interface LibraryVideo { id: string; name: string; /** O arquivo não está mais no lugar. */ missing?: boolean }
+/** O que a interface sabe do vídeo ou da foto: um código sorteado e o nome. O caminho fica no processo principal. */
+export interface LibraryFile { id: string; name: string; /** O arquivo não está mais no lugar. */ missing?: boolean }

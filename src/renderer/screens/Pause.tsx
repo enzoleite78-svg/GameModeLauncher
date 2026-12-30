@@ -74,6 +74,8 @@ export function Pause() {
     finally { busy.current = false; }
   }
   useEffect(()=>window.api.onInputMode(reply=>{
+    const {paused}=reply;
+    if(paused!==undefined){setGame(g=>g?.home?{...g,home:{...g.home,paused}}:g);return;}
     if(reply.mode)setSpecial(reply);
     setMessage(reply.error??'');
   }),[]);

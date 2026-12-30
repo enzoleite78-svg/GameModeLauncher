@@ -34,6 +34,25 @@ test('retrô: sistemas e presets coerentes', () => {
   for (const id of Object.keys(R.RETROARCH_CORES)) assert.ok(R.validSystem(id), id);
 });
 
+test('1.9: todos os emuladores pedem tela cheia e os já cadastrados ganham uma única vez', async t => {
+  for (const p of R.EMULATOR_PRESETS) assert.ok(p.args.some(a => /^-(f|F)$|full-?screen/i.test(a)), p.id);
+  const dir = tmp(t), now = id => R.presetById(id).args, { argsVersion, ...old } = R.emptyRetro();
+  const add = (n, preset, args) => emu({ id: 'emu-0000000' + n, preset, args });
+  const saved = { ...old, emulators: [emu(), add(1, 'rpcs3', ['--no-gui', '{rom}']), add(2, 'flycast', ['{rom}']),
+    add(3, 'dolphin', ['-e', '{rom}']), add(4, null, ['{rom}']), add(5, 'mgba', ['{rom}'])] };
+  fs.writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({ version: 1, library: null, migrated: true,
+    userData: { favorites: [], progress: {} }, retro: saved }));
+  const open = async () => { const db = new CatalogStore(dir); await db.load(); return db; };
+  const db = await open();
+  assert.deepEqual(db.retro.emulators.map(e => e.args), [now('dolphin'), now('rpcs3'), now('flycast'), ['-e', '{rom}'], ['{rom}'], ['{rom}']]);
+  // Quem volta para janela de propósito, depois da troca, continua em janela.
+  await db.saveEmulator(emu());
+  const again = await open();
+  assert.deepEqual(again.retro.emulators[0].args, ['-b', '-e', '{rom}']);
+  assert.deepEqual(again.retro.emulators[1].args, now('rpcs3'));
+  assert.equal(R.validRetro({ ...R.emptyRetro(), argsVersion: 'x' }), false);
+});
+
 test('retrô: caminhos, argumentos e títulos', () => {
   for (const ok of ['C:\\Jogos\\a b.iso', 'e:/Roms/x.nes', '\\\\nas\\jogos\\x.iso']) assert.equal(R.absPath(ok), true, ok);
   for (const bad of ['jogos\\x.iso', 'C:\\a\\..\\b', 'C:\\a\nb', 'C:\\a|b', '', null, 'x'.repeat(2000)]) assert.equal(R.absPath(bad), false, String(bad));
@@ -55,6 +74,13 @@ test('retrô: caminhos, argumentos e títulos', () => {
   assert.deepEqual(R.parseTitle('Super Mario World (USA) (Rev 1) [!].sfc'), { title: 'Super Mario World', tags: ['USA', 'Rev 1', '!'] });
   assert.deepEqual(R.parseTitle('Metroid_Fusion.gba'), { title: 'Metroid Fusion', tags: [] });
   assert.equal(R.parseTitle('(Beta).nes').title, '(Beta)');
+});
+
+test('retrô: pontas que não são do título saem; títulos com ponto ficam', () => {
+  for (const [file, title] of [['Vale da Torre Azul.side.iso', 'Vale da Torre Azul'], ['CorridaMaluca.ini.iso', 'CorridaMaluca'], ['Novo VALE BROS.side.iso', 'Novo VALE BROS'], ['Vale [ABCE01].side.iso', 'Vale'],
+    ['Vale (USA).nkit.iso', 'Vale'], ['Vale.nkit.iso', 'Vale'], ['Vale.wbfs.zip', 'Vale'], ['Vale.iso.part1.rar', 'Vale'], ['Vale.GBA.zip', 'Vale'],
+    ['Dr. Vale.iso', 'Dr. Vale'], ['Vale Vol. 2.iso', 'Vale Vol. 2'], ['Vale Vol.2.zip', 'Vale Vol.2'], ['V.A.L.E.R..iso', 'V.A.L.E.R.'], ['Super Vale Bros..zip', 'Super Vale Bros.'], ['Vale v1.3.1.gba', 'Vale v1.3.1'],
+    ['Vale - B Side.iso', 'Vale - B Side'], ['Other.side.iso', 'Other.side'], ['The Dark.Side.iso', 'The Dark.Side'], ['.ini.iso', '.ini'], ['Mr. Bin.iso', 'Mr. Bin']]) assert.equal(R.parseTitle(file).title, title, file);
 });
 
 test('retrô: validação de emulador, jogo e dados completos', () => {

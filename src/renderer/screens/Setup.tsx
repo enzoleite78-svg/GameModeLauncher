@@ -18,7 +18,7 @@ type Account = Exclude<HubTodo, 'retro'>;
 const accountTitle: Record<Account, string> = { steam: 'Conecte a Steam', google: 'Conecte o Google Drive', ra: 'Conecte o RetroAchievements', grid: 'Capas do SteamGridDB' };
 const accountFocus: Record<Account, string[]> = { steam: ['steam-link'], google: ['cloud-login', 'cloud-key'], ra: ['ra-edit'], grid: ['grid-link'] };
 const ready = async (id: Account) => id === 'steam' ? !!await window.api.steamKeySuffix() : id === 'grid' ? !!await window.api.gridKeySuffix()
-  : id === 'ra' ? !!await window.api.raUsername() : (await window.api.cloudOverview()).account.state === 'connected';
+  : id === 'ra' ? await window.api.raUsername().then(a => !!a && !a.wrong) : (await window.api.cloudOverview()).account.state === 'connected';
 
 let handler: (() => void) | undefined;
 /** B: volta um passo. Devolve false se a tela não está aberta. */

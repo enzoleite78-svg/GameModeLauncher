@@ -3,6 +3,20 @@ require('./electron-ui.cjs')(__filename,async({js,click,key,pad,insertText,wait}
  // O roteiro usa os mesmos botões e a mesma composição dos campos do aplicativo.
  await js("window.__debug.go('keyboard')");await wait(150);
  assert.equal(await key(),'key-0');
+ // Nenhuma tecla quebra nem corta o texto, e o Espaço é a mais larga, na janela e por cima de outro programa.
+ const cdp=require('electron').BrowserWindow.getAllWindows()[0].webContents.debugger;
+ const fit=()=>js(`(()=>{const k=document.querySelector('.wide-keys'),edge=k.getBoundingClientRect().right,wide=e=>e.getBoundingClientRect().width,all=[...k.querySelectorAll('button')],space=k.querySelector('[data-nav-key=space]');
+  const bad=all.filter(e=>{const r=document.createRange();r.selectNodeContents(e);const t=r.getBoundingClientRect(),b=e.getBoundingClientRect();return r.getClientRects().length>1||t.left<b.left-1||t.right>b.right+1||t.top<b.top-1||t.bottom>b.bottom+1||b.right>edge+1;}).map(e=>e.textContent);
+  if([...space.parentElement.children].some(e=>e!==space&&wide(e)*1.2>wide(space)))bad.push('Espaço estreito');return bad;})()`);
+ for(const [width,height] of [[1280,720],[1920,1080],[1080,1920]])for(const textScale of [100,130]){
+  await cdp.sendCommand('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});await js('window.__debug.settings({textScale:'+textScale+'})');await wait(250);
+  assert.deepEqual(await fit(),[],'janela '+width+' '+textScale);
+  await js("{const d=document.querySelector('.keyboard-preview');d.className='external-input';d.querySelector('[data-nav-key=clear]').textContent='Enter';d.querySelector('[data-nav-key=done]').textContent='Pronto';}");await wait(100);
+  assert.deepEqual(await fit(),[],'por fora '+width+' '+textScale);
+  await js("{const d=document.querySelector('dialog.external-input');d.className='folder-dialog keyboard-preview';d.querySelector('[data-nav-key=clear]').textContent='Limpar';d.querySelector('[data-nav-key=done]').textContent='Enter · Pronto';}");
+ }
+ await cdp.sendCommand('Emulation.clearDeviceMetricsOverride');await js('window.__debug.settings({textScale:100})');await wait(200);
+ assert.equal(await key(),'key-0');
  await pad(0);await click('key-167');await click('key-4');
  assert.match(await js("document.querySelector('.wide-keys output').textContent"),/AÉ/);
  await pad(2);await pad(3);

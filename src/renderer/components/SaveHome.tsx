@@ -5,11 +5,14 @@ import { ipcMessage } from '../lib/retro';
 import { focusByKey } from '../lib/nav';
 import { sfx } from '../lib/sound';
 import { catalogReadOnly } from '../lib/store';
+import { outOfCloud, RelinkFolders, type FolderAt } from './EmulatorFolders';
 import { Modal, nav } from './Modal';
 
 type Toast = (text: string, tone?: 'info' | 'ok' | 'warn') => void;
 const size = (n: number) => n >= 1e9 ? (n / 1e9).toFixed(1).replace('.', ',') + ' GB' : n >= 1e6 ? Math.round(n / 1e6) + ' MB' : Math.max(n ? 1 : 0, Math.round(n / 1e3)) + ' KB';
 const count = (n: number) => n.toLocaleString('pt-BR') + (n === 1 ? ' arquivo' : ' arquivos');
+/** Depois de mudar os saves de lugar: o que falta ligar na nuvem. Sem resposta, a cópia já feita não muda. */
+const toLink = (ids: string[], off: boolean) => window.api.emulatorFolders().then(v => outOfCloud(v, ids, off), () => []);
 const openFolder = (id: string | null, toast: Toast) => window.api.saveHomeOpen(id).catch(err => toast(ipcMessage(err, 'Não foi possível abrir a pasta.'), 'warn'));
 
 export function SaveHomePanel({ home, toast, changed, all, busy }: { all: () => void; busy: boolean; home: SaveHomeState | null; toast: Toast; changed: (s: SaveHomeState) => void }) {
@@ -68,6 +71,7 @@ export function SaveHomeModal({ id, undo, close, toast }: { id: string; undo: bo
   const [error, setError] = useState('');
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState<SaveHomeProgress | null>(null);
+  const [link, setLink] = useState<FolderAt[]>([]);
   const load = () => {
     setReview(null);
     window.api.saveHomeReview(id, undo).then(setReview, err => setError(ipcMessage(err, 'Não foi possível revisar os saves.')));
@@ -84,7 +88,8 @@ export function SaveHomeModal({ id, undo, close, toast }: { id: string; undo: bo
       sfx.accept();
       toast(undo ? 'Os saves voltaram ao lugar de antes.' : r.copied ? `${count(r.copied)} copiado${r.copied === 1 ? '' : 's'} e conferido${r.copied === 1 ? '' : 's'}.` : 'Pasta de saves pronta.', 'ok');
       if (r.unlinked) toast('O Windows não deixou criar o atalho dos save states nessa pasta.', 'warn');
-      close();
+      const left = await toLink([id], !undo);
+      if (left.length) setLink(left); else close();
     } catch (err) {
       sfx.error();
       setError(ipcMessage(err, 'Não foi possível concluir.'));
@@ -95,6 +100,7 @@ export function SaveHomeModal({ id, undo, close, toast }: { id: string; undo: bo
   const cancel = () => { if (working) void window.api.saveHomeCancel(); else close(); };
   const part = progress?.total ? Math.min(1, progress.done / progress.total) : 0;
   const tight = !!review && review.copyBytes > review.free;
+  if (link.length) return <RelinkFolders items={link} moved toast={toast} close={close} />;
   return <Modal initial="rs-home-cancel" close={cancel}>
     <h2 id="folder-title">{undo ? 'Voltar os saves ao lugar de antes' : 'Guardar saves na minha pasta'}</h2>
     {error && <p className="rs-cheevos-warn" role="alert">{error}</p>}
@@ -136,6 +142,7 @@ export function SaveHomeAllModal({ home, names, close, changed, toast }: {
   const [current, setCurrent] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
   const [progress, setProgress] = useState<SaveHomeProgress | null>(null);
+  const [link, setLink] = useState<FolderAt[]>([]), [linking, setLinking] = useState(false);
   const stop = useRef(false);
   const patch = (id: string, value: Partial<Row>) => setRows(list => list.map(r => r.id === id ? { ...r, ...value } : r));
   useEffect(() => {
@@ -158,6 +165,7 @@ export function SaveHomeAllModal({ home, names, close, changed, toast }: {
   const run = async () => {
     stop.current = false;
     let ok = 0, failed = 0;
+    const moved: string[] = [];
     focusByKey('rs-all-cancel', false);
     for (const row of chosen) {
       if (stop.current) break;
@@ -170,17 +178,21 @@ export function SaveHomeAllModal({ home, names, close, changed, toast }: {
         else await window.api.saveHomeApply((await window.api.saveHomeReview(row.id, false)).token);
         patch(row.id, { done: true });
         ok++;
+        if (!row.link) moved.push(row.id);
       } catch (err) { failed++; patch(row.id, { on: false, error: ipcMessage(err, 'Não foi possível concluir.') }); }
     }
     setCurrent(null);
     setEnded(true);
     changed(await window.api.saveHome());
+    const left = moved.length ? await toLink(moved, true) : [];
+    setLink(left);
     (failed || stop.current ? sfx.error : sfx.accept)();
     toast(`${ok} ${ok === 1 ? 'emulador pronto' : 'emuladores prontos'}${failed ? `, ${failed} com aviso` : ''}.`, failed || stop.current ? 'warn' : 'ok');
-    requestAnimationFrame(() => focusByKey('rs-all-cancel', false));
+    requestAnimationFrame(() => focusByKey(left.length ? 'rs-all-link' : 'rs-all-cancel', false));
   };
   const cancel = () => { if (current) { stop.current = true; void window.api.saveHomeCancel(); } else close(); };
   const part = progress?.total ? Math.min(1, progress.done / progress.total) : 0;
+  if (linking) return <RelinkFolders items={link} moved toast={toast} close={close} />;
   return <Modal initial="rs-all-cancel" close={cancel}>
     <h2 id="folder-title">Guardar todos os saves na minha pasta</h2>
     <p className="rs-note">{ended ? 'Confira o resultado de cada emulador.' : 'Marque os emuladores. Os saves são copiados e conferidos, e os originais ficam onde estão.'}</p>
@@ -195,6 +207,7 @@ export function SaveHomeAllModal({ home, names, close, changed, toast }: {
       <i style={{ transform: `scaleX(${part})` }} /><span>{progress?.total ? `${size(progress.done)} de ${size(progress.total)}` : 'Preparando…'}</span></div>}
     <footer>
       <button {...nav('rs-all-cancel')} onClick={cancel}>{current ? 'Parar' : ended || !rows.length ? 'Fechar' : 'Cancelar'}</button>
+      {ended && !!link.length && <button {...nav('rs-all-link')} className="folder-primary" onClick={() => setLinking(true)}>Ligar a nuvem na pasta nova</button>}
       {!ended && !!rows.length && <button {...nav('rs-all-ok')} className="folder-primary" disabled={reading || !!current || !chosen.length || tight} onClick={run}>Copiar e usar esta pasta</button>}
     </footer>
   </Modal>;

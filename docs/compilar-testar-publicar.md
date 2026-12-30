@@ -27,6 +27,9 @@ npm run dist       # instalador em release/
 - Testes das ROMs do Google Drive: `tests/drive-roms.cjs`, `tests/drive-packs.cjs` (jogos em pasta e compactados) e `tests/drive-roms-ui.cjs`. `tests/google-tab-ui.cjs` mostra a aba "Nuvem e Google Drive" como na versão publicada, com uma chave de mentira. São apoio, não testes: `drive-kit.cjs` (um Drive de mentira num servidor deste PC), `drive-launcher.cjs` (um launcher sem interface) e `archive-kit.cjs` (compactados montados byte a byte). Nunca usam conta nem chave de verdade.
 - Testes do medidor e do FPS: `tests/performance-monitor.cjs` (sensores), `tests/hud.cjs`, `tests/fps.cjs` e `tests/meter-ui.cjs`. Leituras, eventos e permissão são inventados: nada pede administrador nem muda grupo do Windows.
 - Testes das franquias: `tests/franchises.cjs` e `tests/franchises-ui.cjs`, com dados da Steam inventados. `franchises-kit.cjs` é apoio, não teste. O de tela leva uns 5 minutos: não é travamento.
+- Testes dos emuladores: `tests/emulator-pads.cjs` e `emulator-pads-ui.cjs` (controles), `tests/emulator-download.cjs` e `emulator-store-ui.cjs` (baixar), `tests/emulator-folders.cjs` e `emulator-folders-ui.cjs` (pastas de saves) e `tests/vita3k.cjs`. Os sites, os programas e as pastas são de mentira: nenhum emulador de verdade é baixado, lido nem aberto.
+- `tests/retro-filters-ui.cjs` anda por todos os filtros do Retrô. `tests/contrast-ui.cjs` mede se dá para ler cada tela, no claro e no escuro, e também com a arte do jogo toda branca e toda preta; `CONTRAST_ONLY=controles,perfil` roda só essas telas.
+- `tests/steam-attention-ui.cjs` e `tests/steam-popup-help-ui.cjs`: o aviso "A Steam precisa da sua atenção", na frente das outras janelas e sumindo quando o jogo abre. Nenhuma Steam é aberta. O teclado da tela fica em `tests/keyboard-ui.cjs`.
 - Testes da aparência: `tests/library-background.cjs` e `tests/library-background-ui.cjs` (fundos e vídeo), `tests/retro-shelf.cjs` e `tests/retro-shelf-ui.cjs` (Últimos jogados e perfil pelo controle). Pausa e fechar o jogo ficam em `tests/pause.cjs`.
 - `src/main/captureLibrary.ts`, `capturePerformance.ts` e `tests/performance.cjs` — bibliotecas em perfil descartável, medições de abertura e navegação e ciclos de telas e janelas. `CAPTURE_PC_COUNT=50`, `2000` ou `10000` seleciona o volume de PC. `CAPTURE_RETRO_COUNT=5000` adiciona as entradas fictícias do Retrô. Para o ensaio completo, compile e rode `node --test tests/performance.cjs` com `PERF_VALIDATION=1`.
 
@@ -43,6 +46,7 @@ Variáveis só de teste, sempre com perfil temporário:
 | `DRIVE_ROMS_KEY` | Arquivo de chave fictício, no lugar da janela de escolher arquivo |
 | `GOOGLE_KEY_FIXTURE` | Arquivo com uma chave do Google de mentira, no lugar da que vem na versão publicada. Só vale com `SAVE_HOME_SANDBOX`, em que a verdadeira nunca é usada |
 | `FRANCHISES_FIXTURE` | Pasta com `steam` e `jogos.json` inventados, no lugar da biblioteca. Sem ela, o robô das franquias não roda nos testes |
+| `EMULATOR_FOLDERS_DEMO=1` | Pastas de saves dos emuladores de mentira |
 | `SAVES_SHUFFLE` | `início,quantidade,passos` do sorteio dos saves: `11,40,60` roda 40 sorteios de 60 passos, a partir do 11. Sem ela, só alguns escolhidos |
 | `SECOND_FIXTURE` | Segunda tela de mentira |
 | `RETRO_STABLE_MS` | Encurta a espera por arquivo ainda sendo copiado |
@@ -51,7 +55,7 @@ Variáveis só de teste, sempre com perfil temporário:
 Na prática:
 1. `npx tsc -p .`.
 2. Testes sem interface: todos os `tests/*.cjs`, menos os `*-ui.cjs`, os de apoio (`electron-ui`, `cloud-kit`, `drive-kit`, `drive-launcher`, `archive-kit`, `franchises-kit`, `secondary-monitor`) e os que precisam de preparo (`instance`, `performance`, `distribution`). Podem ser divididos em duas metades rodando juntas.
-3. `npm run build` e os testes de interface das telas mexidas, **um de cada vez**: `node tests/<nome>-ui.cjs`, com `UI_SECONDARY=1` para ficar no segundo monitor (sem um segundo monitor ligado, e sempre no `console-ask-ui`, rode sem a variável). Precisam da Steam instalada com pelo menos um jogo. Mudou foco, cor ou botão? Rode também `focus-ui`.
+3. `npm run build` e os testes de interface das telas mexidas, **um de cada vez**: `node tests/<nome>-ui.cjs`, com `UI_SECONDARY=1` para ficar no segundo monitor (sem um segundo monitor ligado, e sempre no `console-ask-ui`, rode sem a variável). Precisam da Steam instalada com pelo menos um jogo. Mudou foco, cor ou botão? Rode também `focus-ui`. Mudou cor? Rode o `contrast-ui`.
 
 Nenhum teste pode mexer nos saves, telas, HDR, som, energia, controles, Bluetooth ou programas reais do dono. Para testar junto com o GameModeSync, use o .exe dele com `GMS_DADOS` apontando para uma pasta temporária e `GMS_RUN_TESTE=1`, numa cópia com outro nome.
 
@@ -74,7 +78,7 @@ Bom saber:
 Conferido nas páginas do Google em 25/12/2026: [público e prazo do login](https://support.google.com/cloud/answer/15549945), [cliente e segredo](https://support.google.com/cloud/answer/15549257), [quando não precisa de verificação](https://support.google.com/cloud/answer/13464323), [permissões do Drive](https://developers.google.com/workspace/drive/api/guides/api-specific-auth) e [ativar a API](https://developers.google.com/workspace/guides/enable-apis). **Falta confirmar** numa conta real: os nomes dos botões em português, o arquivo baixado vir em JSON (as páginas só falam em baixar o segredo) e o modo Pessoal funcionando com esta permissão.
 
 ## Como preparar os jogos no Drive
-Guia para quem usa. Vai para o README quando a função for publicada.
+Guia para quem usa. O mesmo texto está no [README](../README.md#como-preparar-os-jogos-no-drive): mudou um, mude o outro.
 
 1. Faça **uma pasta por console**, com o nome dele: `PS3`, `Xbox 360`, `Wii U`, `PS1`.
 2. Jogo que é uma pasta (PS3, Xbox 360, Wii U): compacte a pasta inteira, **um compactado por jogo**, com o nome do jogo. No Windows: botão direito na pasta, compactar em **.zip**.

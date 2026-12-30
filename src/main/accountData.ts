@@ -16,17 +16,17 @@ import type { PlaySession } from '../shared/backlog';
 import { validSettingsPatch, type Settings } from '../shared/settings';
 import type { CloudAccountData } from '../shared/cloud';
 
-export type AccountData = Pick<Catalog, 'controllers' | 'avatar' | 'homeMotion' | 'homeSections' | 'organization' | 'franchiseMemory' | 'collections' | 'userData' | 'backlogs'> &
+export type AccountData = Pick<Catalog, 'controllers' | 'emulatorPads' | 'avatar' | 'homeMotion' | 'homeSections' | 'organization' | 'franchiseMemory' | 'collections' | 'userData' | 'backlogs'> &
   { settings: Partial<Settings>; play: RetroData['play'] };
 export interface SavedAchievements { source: ShelfSource; key: string; title: string; entries: ShelfEntry[] }
 
 /** Preferências que dependem deste PC, da tela ou dos programas instalados nele. */
 const LOCAL = new Set<string>(['autoUpdate', 'steamSilentStart', 'returnAfterGame', 'shutdownOnMenuExit', 'hidDirect', 'pauseFreeze', 'launchOnTop', 'cloudAuto', 'epicLibrary', 'gogLibrary',
   'autoHdr', 'twoScreens', 'extraButtons', 'syncStart', 'diskWarning', 'fluidity', 'textScale', 'retroBox', 'volume', 'musicVolume', 'mouseSpeed',
-  'libraryBackground', 'libraryDim', 'libraryVideoVolume', 'libraryVideoMuted'] satisfies (keyof Settings)[]);
+  'libraryBackground', 'libraryDim', 'libraryVideoVolume', 'libraryVideoMuted', 'libraryPhotoFit'] satisfies (keyof Settings)[]);
 type Tree = Record<string, unknown>;
 /** Tudo o que vai para a conta. Um campo que esta versão não conhece fica lá, intacto. */
-const FIELDS = new Set<string>(['settings', 'controllers', 'avatar', 'homeMotion', 'homeSections', 'organization', 'franchiseMemory', 'collections', 'userData', 'backlogs', 'play'] satisfies (keyof AccountData)[]);
+const FIELDS = new Set<string>(['settings', 'controllers', 'emulatorPads', 'avatar', 'homeMotion', 'homeSections', 'organization', 'franchiseMemory', 'collections', 'userData', 'backlogs', 'play'] satisfies (keyof AccountData)[]);
 const tidy = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const tree = (v: unknown): v is Tree => !!v && typeof v === 'object' && !Array.isArray(v);
 const entries = (v: unknown) => tree(v) ? Object.entries(v).filter(([k]) => k !== '__proto__') : [];
@@ -35,17 +35,17 @@ const entries = (v: unknown) => tree(v) ? Object.entries(v).filter(([k]) => k !=
 export function pick(c: Catalog, base?: AccountData): AccountData {
   const settings = Object.fromEntries(entries(c.settings).filter(([k]) => !LOCAL.has(k))) as Partial<Settings>;
   if (settings.soundPack?.startsWith('user-')) { delete settings.soundPack; if (base?.settings.soundPack) settings.soundPack = base.settings.soundPack; }
-  return tidy({ settings, controllers: c.controllers, avatar: c.avatar === 'custom' ? base?.avatar : c.avatar, homeMotion: c.homeMotion, homeSections: c.homeSections,
+  return tidy({ settings, controllers: c.controllers, emulatorPads: c.emulatorPads, avatar: c.avatar === 'custom' ? base?.avatar : c.avatar, homeMotion: c.homeMotion, homeSections: c.homeSections,
     organization: c.organization, franchiseMemory: c.franchiseMemory, collections: c.collections, userData: c.userData, backlogs: c.backlogs ?? {}, play: c.retro?.play ?? {} });
 }
 /** Põe os dados da conta no catálogo, sem tocar no que é deste PC. */
 export function place(c: Catalog, d: AccountData): Catalog {
   const settings = { ...Object.fromEntries(entries(c.settings).filter(([k]) => LOCAL.has(k))), ...d.settings } as Partial<Settings>;
   if (c.settings?.soundPack?.startsWith('user-')) settings.soundPack = c.settings.soundPack;
-  const { controllers, homeMotion, homeSections, organization, franchiseMemory, collections, userData, backlogs } = d;
+  const { controllers, emulatorPads, homeMotion, homeSections, organization, franchiseMemory, collections, userData, backlogs } = d;
   if (d.avatar !== undefined && !validAvatar(d.avatar) || homeMotion !== undefined && typeof homeMotion !== 'boolean' || homeSections !== undefined && !validSections(homeSections)) throw new Error('Dados inválidos.');
   return validateCatalog(tidy({ ...c, settings, avatar: c.avatar === 'custom' ? c.avatar : d.avatar ?? c.avatar,
-    controllers: controllers ?? c.controllers, homeMotion: homeMotion ?? c.homeMotion, homeSections: homeSections ?? c.homeSections, organization: organization ?? c.organization, franchiseMemory: franchiseMemory ?? c.franchiseMemory,
+    controllers: controllers ?? c.controllers, emulatorPads: emulatorPads ?? c.emulatorPads, homeMotion: homeMotion ?? c.homeMotion, homeSections: homeSections ?? c.homeSections, organization: organization ?? c.organization, franchiseMemory: franchiseMemory ?? c.franchiseMemory,
     collections: collections ?? c.collections, userData: userData ?? c.userData, backlogs, retro: { ...(c.retro ?? emptyRetro()), play: d.play } }));
 }
 
@@ -128,11 +128,18 @@ const sorted = (list: SavedAchievements[]) => list.sort((a, b) => a.source < b.s
 /** Os textos de `a` ficam; o que `b` desbloqueou entra. Só cresce, então dois PCs sempre chegam ao mesmo resultado. */
 export function joinEntries(a: ShelfEntry[], b: ShelfEntry[]) {
   if (a.length !== b.length) return a.length > b.length ? a : b;
-  return a.map((x, i) => {
-    const y = b[i];
-    if (y.unlocked && (!x.unlocked || y.hardcore && !x.hardcore)) return y;
-    return y.unlocked && x.unlocked && x.date === undefined && y.date !== undefined ? { ...x, date: y.date } : x;
-  });
+  const best = (x: ShelfEntry, y: ShelfEntry) => y.unlocked && (!x.unlocked || y.hardcore && !x.hardcore) ? y
+    : y.unlocked && x.unlocked && x.date === undefined && y.date !== undefined ? { ...x, date: y.date } : x;
+  // As ganhas vêm primeiro na lista, então a ordem muda de um PC para o outro: junta pelo nome (e pela descrição, se o nome se repete).
+  // Um lado com repetidas e faltas é o estrago da junção antiga, por posição: vale a lista inteira do outro.
+  for (const key of [(e: ShelfEntry) => e.name, (e: ShelfEntry) => e.name + '\n' + e.description]) for (const [whole, other] of [[a, b], [b, a]]) {
+    const names = new Set(whole.map(key)), found = new Map<string, ShelfEntry>();
+    if (names.size !== whole.length || !other.every(e => names.has(key(e)))) continue;
+    for (const y of other) { const old = found.get(key(y)); found.set(key(y), old ? best(old, y) : y); }
+    return whole.map(x => { const y = found.get(key(x)); return y ? best(x, y) : x; });
+  }
+  // Troféu oculto não tem nome, e o outro PC pode estar em outra língua: aí a ordem é sempre a mesma.
+  return a.map((x, i) => best(x, b[i]));
 }
 export function joinAchievements(a: SavedAchievements[], b: SavedAchievements[]) {
   const all = new Map(a.map(g => [g.source + ':' + g.key, g]));

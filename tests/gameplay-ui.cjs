@@ -49,6 +49,9 @@ require('./electron-ui.cjs')(__filename, async ({ js, click, key, pad, wait, cat
   // Aperta o B: ele é a resposta, e não "voltar".
   await click('extra-g7pro-L5'); await until(() => has('extra-press'), 'Janela do botão'); await click('extra-press'); await until("!!document.querySelector('.extra-listen')", 'Esperando'); await wait(200); await capture('botao-extra');
   const hold = b => js(`navigator.getGamepads = () => [{ index: 0, id: 'Xbox', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === ${b}, touched: false, value: i === ${b} ? 1 : 0 })) }]; 0`);
+  // O aviso da Steam surge durante a espera: o B que o fecha não vira a função do botão.
+  require('electron').BrowserWindow.getAllWindows()[0].webContents.send('steam:attention', 'Teste'); await until("!!document.querySelector('.steam-attention')", 'Aviso da Steam'); await wait(200);
+  await pad(1); await wait(300); assert.equal(await js("!!document.querySelector('.steam-attention')"), false); assert.ok(await js("!!document.querySelector('.extra-listen')"), 'continua esperando o botão');
   await hold(1); await wait(200); await hold(-1); await until(async () => /Pequeno de cima, esquerda \(L5\)\s*B/.test(await text('.extra-buttons')), 'B escolhido'); assert.equal(await has('extra-press'), false);
   await until(async () => await key() === 'extra-g7pro-L5', 'Foco volta'); assert.equal(fs.readFileSync(padFile)[178 + 338 + 1], 31, 'sem jogo aberto não grava');
 }, dir => {

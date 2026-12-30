@@ -2,7 +2,7 @@ import { useLayoutEffect,useRef,useState } from 'react';
 import { nav } from './Modal';
 import { activate,focusByKey,move } from '../lib/nav';
 import { useSettings } from '../lib/settings';
-import { onNativeAction,type Action } from '../lib/input';
+import { frontOpen,onNativeAction,type Action } from '../lib/input';
 import './keyboard.css';
 
 type Props={value:string;change:(s:string)=>void;cancel:()=>void;pad?:'hex'|'name'|'secret'|'note'|'args'|'url';masked?:boolean;native?:boolean;external?:(token:string)=>void;theme?:string};
@@ -40,6 +40,8 @@ export function Keyboard({value,change,cancel,pad='name',masked,native,external,
  useLayoutEffect(()=>{
    if(external||native)return;
    const down=(e:KeyboardEvent)=>{
+     // Com um aviso na frente, as letras não são para este campo.
+     if(frontOpen())return;
      if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==='v'){
        e.preventDefault();e.stopImmediatePropagation();
        void navigator.clipboard?.readText().then(t=>{const text=t.replace(/[\x00-\x1f]+/g,' ').trim();if(text)insert(text);}).catch(()=>{});return;

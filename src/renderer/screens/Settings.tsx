@@ -8,6 +8,7 @@ import { AvatarPicker } from '../components/AvatarPicker';
 import { LookSettings } from '../components/LookSettings';
 import { CloudSettings } from '../components/CloudSaves';
 import { DriveSetup } from '../components/DriveSetup';
+import { EmulatorFoldersEntry } from '../components/EmulatorFolders';
 import { BeforeGameSettings } from '../components/Gameplay';
 import { SecondScreenSettings, showSecondScreen } from '../components/SecondScreen';
 import { BackupControls, ModSettings } from '../components/BackupControls';
@@ -49,9 +50,11 @@ const ids = Object.keys(categories) as SettingsCategory[];
 
 // A categoria aberta sobrevive às telas internas (Controles, Sistema…), que voltam para o mesmo ponto.
 let last: SettingsCategory = 'perfil';
+/** Destino pedido por um atalho. Vale uma vez e vence o foco lembrado. */
+let asked: SettingsCategory | undefined;
 /** Escolhe a categoria antes de abrir as Configurações. */
 export function settingsCategory(id: SettingsCategory) {
-  last = id;
+  last = asked = id;
   window.dispatchEvent(new CustomEvent('settings-category', { detail: id }));
 }
 
@@ -128,15 +131,17 @@ export function SettingsScreen(p: SettingsProps) {
     pane.current?.scrollTo(0, 0);
   }
   useEffect(() => {
-    const pick = (e: Event) => { const id = (e as CustomEvent<SettingsCategory>).detail; setCategory(id); focusByKey('cat-' + id, false); };
+    const pick = (e: Event) => { const id = (e as CustomEvent<SettingsCategory>).detail; setInner(undefined); setCategory(id); if (focusByKey('cat-' + id, false)) asked = undefined; };
     window.addEventListener('settings-category', pick);
     return () => window.removeEventListener('settings-category', pick);
   }, []);
   useLayoutEffect(() => {
     if (inner) return;
-    const key = left.current ?? p.restore();
-    left.current = undefined;
+    const back = left.current ?? p.restore(), goal = asked, key = goal ? undefined : back;
+    left.current = asked = undefined;
+    // Devolver o foco lembrado passa por cima de outra categoria e a abre: com destino, ele é retomado em seguida.
     enterScreen('settings', 'cat-' + last);
+    if (goal) show(goal);
     if (key) focusByKey(key, false);
     else focusByKey('cat-' + last, false);
   }, [inner]);
@@ -189,6 +194,7 @@ export function SettingsScreen(p: SettingsProps) {
     nuvem: () => <>
       <p className="setting-note">São duas ligações com o Google, e dá para usar só uma. A dos saves guarda uma cópia deles no seu Drive. A dos jogos só lê a pasta que você escolher.</p>
       <h3 className="set-part">1. Saves</h3><CloudSettings toast={toast} />
+      <Group title="Emuladores"><EmulatorFoldersEntry>Pastas de saves dos emuladores</EmulatorFoldersEntry></Group>
       <h3 className="set-part">2. Jogos</h3><DriveSetup toast={toast} />
     </>,
     aparencia: () => <>

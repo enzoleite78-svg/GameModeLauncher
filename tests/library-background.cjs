@@ -12,7 +12,7 @@ function load(entry) {
   new Function('module', 'require', source)(mod, name => name === 'electron' ? { dialog: { showOpenDialog: async () => picked } } : require(name));
   return mod.exports;
 }
-const { LibraryVideos, videoRange, mp4Header } = load('src/main/libraryBackground.ts');
+const { LibraryVideos, LibraryPhotos, photoInfo, videoRange, mp4Header } = load('src/main/libraryBackground.ts');
 const { validSettingsPatch, normalizeSettings, defaultSettings } = load('src/shared/settings.ts');
 const validSetting = (key, value) => validSettingsPatch({ [key]: value });
 const { backgroundColors, backgroundPapers, validBackground } = load('src/shared/libraryBackground.ts');
@@ -85,18 +85,70 @@ test('a leitura por partes entrega só o trecho pedido, em pedaços limitados', 
   assert.equal(mp4Header(Buffer.from('RIFFxxxxWAVE')), false);
 });
 
-test('o padrão continua o de hoje e valor desconhecido é recusado', () => {
-  assert.equal(defaultSettings.libraryBackground, 'default');
-  for (const v of ['default', 'video', 'cor-vinho', 'papel-ondas']) assert.ok(validBackground(v) && validSetting('libraryBackground', v), v);
-  for (const v of ['cor-', 'cor-toString', 'papel-x', 'C:\\video.mp4', 1, null]) assert.ok(!validSetting('libraryBackground', v), String(v));
-  assert.equal(normalizeSettings({ libraryBackground: 'papel-antigo' }).libraryBackground, 'default');
-  assert.ok(!validSetting('libraryVideoVolume', 45) && !validSetting('libraryDim', 'none'));
+/** Só o começo de cada formato, com o tamanho dentro. */
+const heads = {
+  png: (w, h) => { const b = Buffer.alloc(60); Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex').copy(b); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); return b; },
+  // Um bloco de dados da câmera vem antes do tamanho, e nele cabe uma miniatura com outro tamanho.
+  jpeg: (w, h) => { const exif = Buffer.alloc(304, 0xff); exif.writeUInt16BE(0xffe1, 0); exif.writeUInt16BE(302, 2); const size = Buffer.from('ffc20011080000000003011100', 'hex'); size.writeUInt16BE(h, 5); size.writeUInt16BE(w, 7); return Buffer.concat([Buffer.from('ffd8', 'hex'), exif, size, Buffer.alloc(30)]); },
+  gif: (w, h) => { const b = Buffer.alloc(60); b.write('GIF89a'); b.writeUInt16LE(w, 6); b.writeUInt16LE(h, 8); return b; },
+  bmp: (w, h) => { const b = Buffer.alloc(60); b.write('BM'); b.writeUInt32LE(40, 14); b.writeInt32LE(w, 18); b.writeInt32LE(-h, 22); return b; },
+  webp: (w, h) => { const b = Buffer.alloc(60); b.write('RIFF'); b.write('WEBPVP8X', 8); b.writeUIntLE(w - 1, 24, 3); b.writeUIntLE(h - 1, 27, 3); return b; },
+};
+const photoUrl = id => new URL('gameimg://library/photo/' + id);
+test('foto: tipo e tamanho vêm do conteúdo, e a interface só recebe um código e o nome', async t => {
+  const dir = temp(t), store = path.join(dir, 'library-photo.json');
+  for (const [type, head] of Object.entries(heads)) assert.deepEqual(photoInfo(head(4000, 3000)), { type: 'image/' + type, width: 4000, height: 3000 }, type);
+  for (const bad of ['', '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>', 'MZ' + 'x'.repeat(80)]) assert.equal(photoInfo(Buffer.from(bad)), null);
+  for (const head of Object.values(heads)) for (let n = 0; n < 60; n++) photoInfo(head(9, 9).subarray(0, n));
+  // A extensão não manda: um PNG chamado .jpg abre como PNG.
+  const file = path.join(dir, 'Férias.jpg'); fs.writeFileSync(file, heads.png(1920, 1080));
+  const photos = new LibraryPhotos(store); picked = { canceled: false, filePaths: [file] };
+  const photo = await photos.choose({});
+  assert.deepEqual(Object.keys(photo), ['id', 'name']); assert.equal(photo.name, 'Férias');
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['Férias.jpg', 'library-photo.json'], 'nada copiado');
+  const answer = await photos.serve(photoUrl(photo.id));
+  assert.equal(answer.headers.get('content-type'), 'image/png'); assert.deepEqual(Buffer.from(await answer.arrayBuffer()), heads.png(1920, 1080));
+  assert.deepEqual(await new LibraryPhotos(store).current(), photo, 'continua depois de reabrir');
+  for (const bad of ['0000000000000000', photo.id + '/x', '..%2Flibrary-photo.json']) assert.equal((await photos.serve(photoUrl(bad))).status, 404);
+  assert.equal(await photos.serve(url(photo.id)), null, 'o vídeo continua com a rota dele');
+  fs.writeFileSync(file, 'virou outra coisa que não é foto, com texto comprido'); assert.equal((await photos.serve(photoUrl(photo.id))).status, 415, 'trocado depois da escolha');
+  fs.renameSync(file, file + '.fora'); assert.deepEqual(await photos.current(), { ...photo, missing: true }); assert.equal((await photos.serve(photoUrl(photo.id))).status, 404);
 });
 
-test('fundo e vídeo são deste PC e não vão para a conta', () => {
+test('foto que não serve é recusada com explicação, e a anterior continua', async t => {
+  const dir = temp(t), photos = new LibraryPhotos(path.join(dir, 'p.json')), put = (name, bytes) => { const f = path.join(dir, name); fs.writeFileSync(f, bytes); return f; };
+  const good = await photos.add(put('ok.png', heads.png(800, 600)));
+  await assert.rejects(photos.add(put('texto.jpg', 'isto não é uma foto, mas o nome diz que sim')), /não é uma foto que o launcher abre/);
+  await assert.rejects(photos.add(put('desenho.svg', '<svg/>')), /Escolha uma imagem JPG/);
+  await assert.rejects(photos.add(put('gigante.png', heads.png(30000, 30000))), /120 megapixels/);
+  const heavy = put('pesada.png', heads.png(800, 600)); fs.truncateSync(heavy, 60 * 1024 ** 2 + 1);
+  await assert.rejects(photos.add(heavy), /60 MB/);
+  await assert.rejects(photos.add('ok.png'), /Escolha uma imagem/);
+  await assert.rejects(photos.add(path.join(dir, 'nao-existe.png')), /foto comum/);
+  await assert.rejects(new LibraryPhotos(path.join(dir, 'x.json'), () => true).add(path.join(dir, 'ok.png')), /somente leitura/);
+  assert.deepEqual(await photos.current(), good);
+});
+
+test('quem já tinha um fundo escolhido continua com ele', async t => {
+  const dir = temp(t), file = path.join(dir, 'antigo.mp4'), store = path.join(dir, 'library-video.json'); fs.writeFileSync(file, mp4());
+  fs.writeFileSync(store, JSON.stringify({ id: 'abcdef0123456789', path: file, name: 'antigo' }));
+  assert.deepEqual(await new LibraryVideos(store).current(), { id: 'abcdef0123456789', name: 'antigo' });
+  const old = normalizeSettings({ libraryBackground: 'video', libraryVideoMuted: true, libraryVideoVolume: 80, libraryDim: 'strong' });
+  assert.deepEqual([old.libraryBackground, old.libraryVideoMuted, old.libraryVideoVolume, old.libraryDim, old.libraryPhotoFit], ['video', true, 80, 'strong', 'cover']);
+});
+
+test('o padrão continua o de hoje e valor desconhecido é recusado', () => {
+  assert.equal(defaultSettings.libraryBackground, 'default');
+  for (const v of ['default', 'video', 'photo', 'cor-vinho', 'papel-ondas']) assert.ok(validBackground(v) && validSetting('libraryBackground', v), v);
+  for (const v of ['cor-', 'cor-toString', 'papel-x', 'C:\\video.mp4', 1, null]) assert.ok(!validSetting('libraryBackground', v), String(v));
+  assert.equal(normalizeSettings({ libraryBackground: 'papel-antigo' }).libraryBackground, 'default');
+  assert.ok(!validSetting('libraryVideoVolume', 45) && !validSetting('libraryDim', 'none') && !validSetting('libraryPhotoFit', 'fill'));
+});
+
+test('fundo, vídeo e foto são deste PC e não vão para a conta', () => {
   const source = fs.readFileSync('src/main/accountData.ts', 'utf8');
   const local = source.slice(source.indexOf('const LOCAL'), source.indexOf('satisfies', source.indexOf('const LOCAL')));
-  for (const key of ['libraryBackground', 'libraryDim', 'libraryVideoVolume', 'libraryVideoMuted']) assert.ok(local.includes(`'${key}'`), key);
+  for (const key of ['libraryBackground', 'libraryDim', 'libraryVideoVolume', 'libraryVideoMuted', 'libraryPhotoFit']) assert.ok(local.includes(`'${key}'`), key);
 });
 
 const light = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]; };

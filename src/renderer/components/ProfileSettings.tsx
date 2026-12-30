@@ -46,7 +46,7 @@ export function ProfileSettings() {
   return <>
     <div className="person-list">
       {state?.list.map(p => <button key={p.id} className="person" {...nav('person-' + p.id)} aria-pressed={p.id === state.active} onClick={() => setOpen(p)}>
-        <i style={{ background: `hsl(${hue(p.id)} 62% 46%)` }}>{[...p.name][0]?.toLocaleUpperCase('pt-BR')}</i>
+        <i style={{ background: `hsl(${hue(p.id)} 62% 34%)` }}>{[...p.name][0]?.toLocaleUpperCase('pt-BR')}</i>
         <strong>{p.name}</strong><small>{p.id === state.active ? 'Em uso' : steamName(p.steam)}</small>
       </button>)}
       {state && state.list.length < PROFILE_LIMIT && <button className="person" {...nav('person-new')}

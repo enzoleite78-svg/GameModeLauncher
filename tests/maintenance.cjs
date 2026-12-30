@@ -130,7 +130,9 @@ test('Cada restauração tem cópia anterior, é persistente e não toca nos dad
   assert.equal(catalog.settings.textScale, 100);
   assert.equal(catalog.snapshot().homeMotion, true);
   assert.equal(catalog.settings.quickInterval, 5);
+  await catalog.saveEmulatorPads(c => ({ ...c, on: false }));
   await restore('controls');
+  assert.equal(catalog.emulatorPads.on, true);
   assert.equal(catalog.settings.mouseSpeed, 16);
   await restore('quick');
   assert.equal(catalog.settings.quickInterval, 2);
@@ -147,6 +149,7 @@ test('Cada restauração tem cópia anterior, é persistente e não toca nos dad
   const records = await Promise.all((await fs.readdir(folder)).map(async name => JSON.parse(await fs.readFile(path.join(folder, name), 'utf8'))));
   assert.equal(records.length, 4);
   assert.equal(records.find(record => record.area === 'appearance').previous.settings.textScale, 115);
+  assert.equal(records.find(record => record.area === 'controls').previous.emulatorPads.on, false);
   assert.equal(records.find(record => record.area === 'retro').previous.retro.shaders.snes, shader);
   assert.ok(records.every(record => !JSON.stringify(record).includes('exemplo-criptografado')));
 });

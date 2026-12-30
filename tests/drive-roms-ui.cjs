@@ -98,11 +98,13 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   // Instalar escolhendo o disco; pausar, continuar e cancelar.
   g.state.slow = 60;
   const install = async title => { await reach(ids[title]); await press('Enter'); await until(on('dg-main'), 'ficha: ' + title); };
+  // Console sem emulador: depois do disco, a pergunta de baixar junto. Os emuladores são de mentira (DemoStore).
+  const asked = async (shot, both) => { await until(on('es-yes'), 'pergunta do emulador'); assert.match(await text('.es-dialog'), /falta o emulador[^]*Baixar junto\?[^]*Só o jogo[^]*Baixar os dois/); if (shot) await shots(shot); await click(both ? 'es-yes' : 'es-only'); };
   await install('Castelo Azul'); await shots('ficha'); await press('Enter'); await until(on('dd-T:'), 'disco sugerido em foco');
   assert.match(await text('.drive-dialog'), /livres de[^]*GameModeLauncher › roms › Nintendo › Game Boy Advance/); await shots('disco'); await press('Enter');
   await until("!document.querySelector('dialog[open]')", 'na fila'); await until(on('rp-' + ids['Castelo Azul']), 'foco na caixa');
   await until("/\\d+%/.test(document.querySelector('.rp-item[aria-current] .drive-badge')?.innerText)", 'andamento na capa'); assert.match(await text('[data-nav-key=rp-drive]'), /Baixando \d+%/); await capture('drive-baixando-estante');
-  await install('Estrada Longa'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await until("window.api.driveRoms().then(v => v.jobs.length === 2)", 'dois na fila');
+  await install('Estrada Longa'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await asked('emulador-junto'); await until("window.api.driveRoms().then(v => v.jobs.length === 2)", 'dois na fila');
   await click('rp-drive'); await until("!!document.querySelector('.drive-job.is-downloading')", 'página de downloads'); assert.equal(await key(), 'drive-tab-downloads');
   const job = async title => (await view()).jobs.find(j => j.title === title), blue = await job('Castelo Azul'), road = await job('Estrada Longa');
   await until("/\\/s/.test(document.querySelector('.drive-pace')?.innerText)", 'velocidade'); assert.match(await text('.drive-pace'), /falta/); await shots('downloads');
@@ -116,7 +118,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
 
   // Erro que precisa da pessoa: explica e oferece a ação.
   await press('Escape'); await until("!document.querySelector('.drive-hub')", 'fechou'); g.state.failMedia.push([403, 'downloadQuotaExceeded']);
-  await install('Estrada Longa'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await until("/Download parou/.test(document.querySelector('[data-nav-key=rp-drive]').innerText)", 'aviso na estante');
+  await install('Estrada Longa'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await asked(); await until("/Download parou/.test(document.querySelector('[data-nav-key=rp-drive]').innerText)", 'aviso na estante');
   await click('rp-drive'); await until("!!document.querySelector('.drive-job.is-error')", 'erro'); assert.match(await text('.drive-job.is-error'), /limitou os downloads[^]*Tentar de novo/); await shots('erro');
   const again = await job('Estrada Longa'); await click('dj-main-' + again.id); await until(`document.querySelector('[data-nav-key="dj-main-${again.id}"]')?.innerText === 'Jogar'`, 'segunda tentativa'); await until("/Estrada Longa: pronto para jogar/.test(document.querySelector('.retro-notice')?.textContent)", 'cartão com o nome do jogo');
   await click('dj-cancel-' + again.id); await until("document.querySelectorAll('.drive-job').length === 1 && document.activeElement !== document.body", 'tirado da lista');
@@ -128,7 +130,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Barco Noturno'))", 'compactado na lista'); ids['Barco Noturno'] = (await rom('Barco Noturno')).id; await reach(ids['Barco Noturno']);
   await install('Barco Noturno'); await until("/Precisa de[^]*MB livres/.test(document.querySelector('.drive-dialog').innerText)", 'espaço necessário'); assert.match(await text('.drive-dialog'), /Baixa[^]*O zip baixado é apagado quando o jogo ficar pronto\. O do Drive não muda\./); await shots('ficha-compactado');
   await press('Enter'); await until(on('dd-T:'), 'disco'); await until("/precisa de [^]*livres\\. Escolha/.test(document.querySelector('.drive-dialog').innerText)", 'espaço no disco'); await shots('disco-compactado'); await js("window.etapas = new Set(); window.relogio = setInterval(() => document.querySelectorAll('.drive-stages [aria-current] span').forEach(b => window.etapas.add(b.textContent)), 20); 0");
-  await press('Enter'); await until("!document.querySelector('dialog[open]')", 'na fila'); await click('rp-drive'); await until("document.querySelector('.drive-stages [aria-current]')?.innerText.includes('Descompactando')", 'descompactando');
+  await press('Enter'); await asked(); await until("!document.querySelector('dialog[open]')", 'na fila'); await click('rp-drive'); await until("document.querySelector('.drive-stages [aria-current]')?.innerText.includes('Descompactando')", 'descompactando');
   // Pausar no meio da extração: diz que já baixou, o foco fica no botão e continuar termina.
   const boat = (await job('Barco Noturno')).id; await js(`document.querySelector('[data-nav-key="dj-main-${boat}"]').focus()`); await press('Enter');
   await until(`document.querySelector('[data-nav-key="dj-main-${boat}"]')?.innerText === 'Continuar'`, 'pausado na extração'); assert.equal(await key(), 'dj-main-' + boat); assert.match(await text('.drive-job'), /Em pausa[^]*Já baixou\. Falta descompactar/); await shots('pausado-descompactando');
@@ -163,7 +165,11 @@ require('./electron-ui.cjs')(__filename, async ({ js, wait, key, click, press, c
   // Num .rar a senha só aparece depois de baixar.
   g.file([...g.items.values()].find(i => i.name === 'PS3').id, 'Cofre Antigo.rar', require('./archive-kit.cjs').rar5([{ name: 'Cofre/PS3_GAME/USRDIR/EBOOT.BIN', data: 'eboot', password: true }])); await js('window.api.driveRomsRefresh()');
   await until("window.api.driveRoms().then(v => !v.scan.running && v.roms.some(r => r.title === 'Cofre Antigo'))", 'rar na lista'); ids['Cofre Antigo'] = (await rom('Cofre Antigo')).id; await reach(ids['Cofre Antigo']);
-  await install('Cofre Antigo'); await until("/pelo menos/.test(document.querySelector('.drive-dialog').innerText)", 'espaço mínimo'); await shots('ficha-rar'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await until("!document.querySelector('dialog[open]')", 'na fila');
+  await install('Cofre Antigo'); await until("/pelo menos/.test(document.querySelector('.drive-dialog').innerText)", 'espaço mínimo'); await shots('ficha-rar'); await press('Enter'); await until(on('dd-T:'), 'disco'); await press('Enter'); await asked('', true); await until("!document.querySelector('dialog[open]')", 'na fila');
+  // Os dois andam juntos, e o emulador fica pronto por conta própria.
+  await until("window.api.retroState().then(s => s.data.emulators.some(e => e.preset === 'rpcs3' && s.data.systems.ps3.emulator === e.id))", 'emulador baixado junto');
+  await js("window.api.emulatorStore().then(v => Promise.all(v.jobs.map(j => window.api.emulatorStoreJob(j.id, 'dismiss'))))");
+  await until("!/pronto/.test(document.querySelector('.toasts')?.innerText ?? '')", 'aviso do emulador saiu');
   await click('rp-drive'); await until("!!document.querySelector('.drive-job.is-error')", 'parou pela senha'); assert.match(await text('.drive-job.is-error'), /tem senha[^]*Só baixa outra vez se[^]*Descompactando[^]*Tentar de novo/); await shots('etapa-parou-senha');
   const vault = (await job('Cofre Antigo')).id, sentBefore = g.state.media; await click('dj-main-' + vault); await until("!!document.querySelector('.drive-job.is-error [aria-busy=false]')", 'tentou de novo'); assert.equal(await key(), 'dj-main-' + vault); assert.equal(g.state.media, sentBefore, 'não baixou outra vez');
   await click('dj-cancel-' + vault); await until(on('dj-keep'), 'confirma'); assert.match(await text('dialog[open]'), /já foi baixado é apagado deste PC/); await click('dj-drop'); await until("window.api.driveRoms().then(v => !v.jobs.some(j => j.phase === 'error'))", 'cancelado'); await press('Escape'); await until("!document.querySelector('.drive-hub')", 'fechou');

@@ -397,6 +397,66 @@ test('família: quem entra e quem fica de fora', { skip: process.platform !== 'w
   // Solto na raiz do disco, nem tudo o que está no disco é da família.
   assert.deepEqual(ids(fakeWindows([[10, 1, 'D:\\emu.exe', 100, true], [21, 99, 'D:\\Outro\\x.exe', 120], [22, 99, 'D:\\y.exe', 120]]).processFamily(10)), [10]);
 });
+/** Congelador de mentira: só volta a rodar na tentativa `at`. */
+const stuckAt = (overlay, calls, at) => { let tries = 0; overlay.freezer = { thaw() { tries++; }, released: () => tries >= at, front: () => true }; return () => tries; };
+test('jogo que não descongela: tenta de novo, pergunta outra vez e só força com o segundo sim', async () => {
+  for (const pc of [false, true]) {
+    const start = async at => {
+      const game = pc ? { start: 1, target: 1, dir: 'pasta' } : { start: 1, pid: 22, target: { retro: 'Teste' } }, m = menu(game), tries = stuckAt(m.overlay, m.calls, at);
+      return { ...m, game, tries, first: (await m.invoke('close')).prompt, forced: () => m.calls.map(c => pc ? c[3] : c[1]) };
+    };
+    // Voltou na segunda tentativa: segue o caminho normal, sem outra pergunta.
+    let m = await start(2), work = m.invoke('confirm', m.first.token); await until(() => m.calls.length === 1); assert.equal(m.tries(), 2); assert.deepEqual(m.forced(), [false]); m.game.open = false; assert.deepEqual(await work, {});
+    // Não voltou: nada é pedido nem forçado. O sim antigo não vale, e Cancelar deixa a pessoa no menu.
+    m = await start(Infinity); let second = (await m.invoke('confirm', m.first.token)).prompt;
+    assert.equal(second.title, 'Fechar mesmo assim?'); assert.match(second.detail, /não voltou a rodar.*será perdido/); assert.equal(m.tries(), 3);
+    assert.ok((await m.invoke('confirm', m.first.token)).error); assert.deepEqual(m.calls, []);
+    await m.invoke('cancel'); await m.invoke('confirm', second.token); assert.ok(m.overlay.window); assert.deepEqual(m.calls, []);
+    // Com o segundo sim força direto. A pergunta da tela sobrevive a um sim repetido.
+    m = await start(Infinity); second = (await m.invoke('confirm', m.first.token)).prompt; await m.invoke('confirm', m.first.token);
+    work = m.invoke('confirm', second.token); await until(() => m.calls.length === 1); assert.deepEqual(m.forced(), [true]); m.game.open = false; assert.deepEqual(await work, {}); assert.equal(m.overlay.window, undefined);
+    // Voltou entre as duas perguntas: ainda tem a chance de gravar o save.
+    m = await start(4); second = (await m.invoke('confirm', m.first.token)).prompt; work = m.invoke('confirm', second.token); await until(() => m.calls.length === 1); assert.deepEqual(m.forced(), [false]); m.game.open = false; await work;
+    // Continuar sai do menu mesmo com o jogo parado.
+    m = await start(Infinity); await m.invoke('confirm', m.first.token); await m.invoke('resume'); assert.equal(m.overlay.window, undefined); assert.deepEqual(m.calls, []);
+  }
+});
+test('energia: com o jogo parado, pede outro sim; sem isso, descongela antes', async () => {
+  for (const action of ['suspend', 'shutdown']) {
+    const m = menu({ start: 1, target: 1 }), tries = stuckAt(m.overlay, m.calls, 1);
+    await m.invoke('confirm', (await m.invoke(action)).prompt.token); assert.equal(m.calls[0], action); assert.ok(tries() >= 1);
+    for (const yes of [false, true]) {
+      const m = menu({ start: 1, target: 1 }); stuckAt(m.overlay, m.calls, Infinity);
+      const { prompt } = await m.invoke('confirm', (await m.invoke(action)).prompt.token); assert.match(prompt.title, /mesmo assim\?$/); assert.deepEqual(m.calls, []);
+      await m.invoke(yes ? 'confirm' : 'cancel', prompt.token); assert.deepEqual(m.calls, yes ? [action] : []); assert.equal(!!m.overlay.window, !yes);
+    }
+  }
+});
+test('menu que não abre, trava ou cai devolve o jogo', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { EventEmitter } = require('node:events'), bounds = { x: 0, y: 0, width: 800, height: 600 }, screen = Object.assign(new EventEmitter(), { getDisplayMatching: () => ({ bounds }) });
+  class BrowserWindow extends EventEmitter { webContents = Object.assign(new EventEmitter(), { setWindowOpenHandler() {} }); setBounds() {} getBounds() { return bounds; } showInactive() {} focus() {} setAlwaysOnTop() {} async loadURL() {} destroy() { this.emit('closed'); } }
+  const { Overlay } = load('overlay', { electron: { BrowserWindow, screen }, './native/windows': { previousWindow: () => undefined } }, (...a) => setTimeout(...a));
+  for (const why of ['não abre', 'trava', 'cai']) {
+    const game = { start: 1, target: 1 }, calls = [], overlay = new Overlay({ isDestroyed: () => false, isFocused: () => true, getBounds: () => bounds }, '', () => game);
+    overlay.freezer = { freeze: () => calls.push('congela'), thaw: () => calls.push('volta'), front: () => { calls.push('frente'); return true; } };
+    overlay.toggle(); const win = overlay.window;
+    if (why !== 'não abre') { t.mock.timers.tick(9900); win.emit('ready-to-show'); win.emit('unresponsive'); t.mock.timers.tick(500); win.emit('responsive'); t.mock.timers.tick(20_000); assert.equal(overlay.window, win); calls.shift(); }
+    if (why === 'não abre') t.mock.timers.tick(10_001); else if (why === 'trava') { win.emit('unresponsive'); t.mock.timers.tick(10_001); } else win.webContents.emit('render-process-gone');
+    assert.equal(overlay.window, undefined, why); assert.deepEqual(calls, ['volta', 'frente'], why);
+  }
+});
+test('o Menu HOME mostra se o jogo está parado agora, não como estava ao abrir', async () => {
+  const game = { home: { kind: 'universal' } }, { invoke } = menu(game);
+  for (const paused of [true, undefined]) { game.home = { ...game.home, paused }; assert.equal((await invoke('state')).game.home.paused, paused); }
+});
+test('congelar no Retrô: só a árvore do emulador que o launcher abriu, e na dúvida ninguém', { skip: process.platform !== 'win32' }, () => {
+  const emu = 'D:\\Emu\\emu.exe', base = [[1, 0, '', 0], [10, 1, emu, 100, true], [11, 10, 'D:\\Emu\\motor.exe', 110], [12, 1, emu, 120, true], [13, 99, emu, 130], [14, 10, 'C:\\Web\\chrome.exe', 110]];
+  const of = (rows, id = 10) => { const w = fakeWindows(rows); return w.provenFamily({ pid: 10, created: w.processCreated(id) ?? 'x' }).map(t => t.pid); };
+  assert.deepEqual(of(base), [10, 11], 'o mesmo emulador aberto por fora não entra');
+  assert.deepEqual(of(base, 12), [], 'número reaproveitado'); assert.deepEqual(of(base.filter(r => r[0] !== 10)), [], 'o emulador se relançou');
+  assert.deepEqual(of([...base, [15, 10, '', 140]]), [], 'filho sem identidade'); assert.deepEqual(of([...base, [15, 10, 'C:\\Jogo\\jogo.exe', 140]]), [], 'pode ser o jogo, em outra pasta');
+});
 test('processos de verdade: acha o filho e o neto, com a identidade, e deixa de fora o que não é da família', { skip: process.platform !== 'win32' }, async t => {
   const { spawn } = require('node:child_process'), { processFamily, closeRetro, alive } = load('native/windows'), idle = 'setInterval(()=>{},1e3)', o = { stdio: 'ignore', windowsHide: true, detached: true };
   const open = depth => depth ? `require('child_process').spawn(process.execPath,['-e',${JSON.stringify(open(depth - 1))}],${JSON.stringify(o)});${idle}` : idle;

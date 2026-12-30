@@ -5,8 +5,10 @@ import { systemById, type RetroGame } from '../../shared/retro';
 import { count, doing, isPacked, percent, SHORT, stepOf, useDrive, useDriveAct, useDriveCover, useDriveJob, type DriveStep } from '../lib/driveRoms';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
+import { lacksEmulator } from '../lib/retroPlay';
 import { sfx } from '../lib/sound';
 import { size } from './CloudSaves';
+import { EmulatorAsk } from './EmulatorStore';
 import { Modal, nav } from './Modal';
 import './drive.css';
 
@@ -72,7 +74,7 @@ export function DriveSheet({ rom, emulator, toast, close, own, downloads }: {
             : <>{need.error ? <p className="drive-note" role="status">{need.error}</p> : rom.packed && <p className="drive-note">O zip baixado é apagado quando o jogo ficar pronto. O do Drive não muda.</p>}
               {rom.match && <p className="drive-note" role="status">Pode ser repetido: você já tem “{rom.match.title}”{rom.match.tags.length ? ` (${rom.match.tags.join(', ')})` : ''}. Dá para ficar com os dois.</p>}
               {rom.maybe && <p className="drive-note" role="status">O nome fala em atualização ou DLC. Se for só isso, o jogo não abre sozinho.</p>}
-              {!emulator && !need.error && <p className="drive-note">Falta configurar um emulador para este console. Dá para instalar agora e configurar depois, em Consoles.</p>}</>}
+              {!emulator && !need.error && <p className="drive-note">Falta o emulador deste console. Depois de escolher o disco, o launcher pergunta se é para baixar junto.</p>}</>}
       </div>
     </div>
     <footer>
@@ -107,8 +109,15 @@ function DiskPicker({ rom, toast, back, done }: { rom: DriveRom; toast: Toast; b
   const read = () => window.api.driveRomsDisks(rom.id).then(list => { setDisks(list); setAt(list.find(d => d.suggested)?.label ?? ''); }, err => { setDisks([]); setError(ipcMessage(err, 'Não foi possível ver os discos.')); });
   useEffect(() => { void read(); }, []);
   const need = useNeed(rom), fits = disks?.some(d => !d.problem);
+  const [ask, setAsk] = useState<{ disk: DriveDisk } | null>(null);
+  /** Sem emulador, pergunta se é para baixar junto. Quem já tem um nunca espera pela internet. */
   async function pick(d: DriveDisk) {
     if (busy) return;
+    setBusy(d.label); setError('');
+    if (rom.system && await lacksEmulator({ system: rom.system })) { setAsk({ disk: d }); return; }
+    await install(d);
+  }
+  async function install(d: DriveDisk) {
     setBusy(d.label); setError('');
     try {
       await window.api.driveRomsInstall(rom.id, d.token);
@@ -116,6 +125,7 @@ function DiskPicker({ rom, toast, back, done }: { rom: DriveRom; toast: Toast; b
     } catch (err) { sfx.error(); setError(ipcMessage(err, 'Não foi possível começar.')); setBusy(''); void read(); }
   }
   const first = disks?.find(d => d.suggested) ?? disks?.find(d => !d.problem);
+  if (ask) return <EmulatorAsk target={{ system: rom.system! }} mode="install" title={rom.title} toast={toast} finish={go => { const { disk } = ask; setAsk(null); if (go) void install(disk); else setBusy(''); }} />;
   return <Modal initial={first ? 'dd-' + first.label : 'dd-back'} close={() => { if (!busy) back(); }} className="folder-dialog drive-dialog">
     <h2 id="folder-title">Instalar em qual disco?</h2>
     <p>{rom.title} · baixa {size(rom.size)}{!need.error && <> e precisa de <b>{need.free}</b></>}. Escolha o disco e o download começa.</p>

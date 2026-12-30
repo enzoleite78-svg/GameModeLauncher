@@ -17,6 +17,7 @@ import { FpsAccess, pretendSystem } from './fpsAccess';
 import { pauseSkin } from '../shared/pause';
 import type { PlayOptions, ScreenAsk, ScreenChoice, ScreenItem, ScreenKind, ScreenReply, SecondScreenState } from '../shared/gameplay';
 import { AutoHdr } from './autoHdr';
+import { confirmedBy, connectedPads, DemoPads, xinputPads, EmulatorPads, type PadDevice } from './emulatorPads';
 import { DualScreens, isSecond, MELON_DROP, MELON_KEY, screenKind } from './dualScreens';
 import { SecondScreen, streamState } from './secondScreen';
 import { ExtraButtons, fakePads, hidChannel } from './extraButtons';
@@ -36,13 +37,15 @@ import { StorageService } from './storage';
 import { diskSpace } from './quickPanel';
 import { localDrives, localVolumes } from './native/drives';
 import { DriveRoms } from './driveRoms';
+import { DemoStore, EmulatorStore, storeNeeds } from './emulatorStore';
+import { storeUrl, type StoreTarget } from '../shared/emulatorStore';
 import { WirelessService, wirelessLinks } from './wireless';
 import { Wifi } from './wifi';
 import { bluetoothRadio, listBluetooth, pairBluetooth, scanBluetooth, setBluetoothRadio, unpairBluetooth } from './bluetooth';
 import { SystemService, systemLinks } from './system';
 import { scanStores, externalGame, launchExternal, processGame, type Installation } from './stores';
 import { externalId, storeNames, storeOf } from '../shared/stores';
-import { fileInfo, fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, processTarget, restoreWindow, sessionStart, shutdown, steamTargets, taskbarOpen, topWindows, volume } from './native/windows';
+import { fileInfo, fillScreen, moveWindow, tapWindow, type TopWindow, foregroundPid, frontWindow, gameTargets, foregroundWindow, insideGame, minimizeQuietly, pcBattery, placeBehind, processCreated, processFiles, provenFamily, restoreWindow, sessionStart, shutdown, steamTargets, taskbarOpen, topWindows, volume } from './native/windows';
 import { SteamQuiet, passiveWindow, steamProcess } from './steamQuiet';
 import { GameFront } from './gameFront';
 import { GameFreeze, freezable } from './gameFreeze';
@@ -75,6 +78,7 @@ import { RetroScanner } from './retroScan';
 import { RetroSaves } from './retroSaves';
 import { RetroLauncher, tasklistAlive } from './retroLaunch';
 import { resumeView } from './retroResume';
+import { padsChange, type PadsView } from '../shared/emulatorPads';
 import { displayTitle, retroArtUrl, presetById, systemById } from '../shared/retro';
 import fs from 'node:fs/promises';
 import { existsSync } from 'node:fs';
@@ -82,7 +86,8 @@ import path from 'node:path';
 import type { Game, GameState, LibraryPayload, OwnedResult, SavedLibrary } from '../shared/types';
 import { createHash, randomUUID } from 'node:crypto';
 import { RetroAchievements } from './retroAchievements';
-import { readRaCredentials, raUsernameMask, saveRaCredentials, readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
+import { validRaKey } from '../shared/retroAchievements';
+import { readRaCredentials, raAccount, saveRaCredentials, readScreenCredentials, saveScreenCredentials, screenSuffixes, saveSteamKey, steamKeySuffix } from './steamKey';
 import { GridArt } from './gridArt';
 import { BackupService } from './backup';
 import { executable, modStatus, openModApp } from './modApps';
@@ -111,6 +116,8 @@ import { CatalogStore } from './catalog';
 import { ImageService } from './images';
 import { currentUser, findSteamPath, getRunningAppId, regQuery, scanSteam, steamAccounts } from './steam';
 import { emulatorPlaces } from './cloudPlaces';
+import { EmulatorFolderService } from './emulatorFolders';
+import { DEMO_EMULATOR_FOLDERS, DEMO_FOLDERS_PLAN } from '../shared/emulatorFolders';
 import { SaveHome } from './saveHome';
 import { CloudService, type CloudTarget } from './cloudService';
 import type { CloudAsk } from '../shared/cloud';
@@ -122,7 +129,7 @@ import { protect, unprotect } from './steamKey';
 import { Profiles } from './profiles';
 import { MAIN_PROFILE, type ProfileInput, type ProfilesState } from '../shared/profiles';
 import { Music } from './music';
-import { LibraryVideos } from './libraryBackground';
+import { LibraryPhotos, LibraryVideos } from './libraryBackground';
 import { keyPages, type KeyProvider } from '../shared/keyPages';
 import { Releases } from './releases';
 import { createUpdateSource } from './updateRuntime';
@@ -298,6 +305,7 @@ declare const __GOOGLE_KEY__: string;
 let cloud: CloudService|undefined;
 /** ROMs no Google Drive da pessoa. Conta, chave e permissão separadas das dos saves. */
 let driveRoms: DriveRoms|undefined;
+let emulatorStore: EmulatorStore|DemoStore|undefined;
 let achievementsHere: AchievementShelfService|undefined;
 let preparing = false;
 /** Confere a nuvem antes de abrir. Um clique repetido enquanto baixa não abre o jogo duas vezes. */
@@ -1105,6 +1113,7 @@ async function start() {
   const sounds = new SoundPacks(catalog, path.join(app.getPath('userData'), 'sounds'));
   const music = new Music(catalog, path.join(app.getPath('userData'), 'sounds'));
   const libraryVideos = new LibraryVideos(path.join(app.getPath('userData'), 'library-video.json'), () => catalog.snapshot().readOnly);
+  const libraryPhotos = new LibraryPhotos(path.join(app.getPath('userData'), 'library-photo.json'), () => catalog.snapshot().readOnly);
   const consoleSounds = new ConsoleSounds(catalog, path.join(app.getPath('userData'), 'sounds', 'consoles'));
   const screenArt = new ScreenArt(path.join(app.getPath('userData'), 'fundos'));
   const avatars = new AvatarStore(catalog, path.join(app.getPath('userData'), 'avatar'));
@@ -1288,7 +1297,7 @@ async function start() {
   const ra = new RetroAchievements({
     root: path.join(app.getPath('userData'), 'retroachievements'), imageCache: images.cache,
     game: id => catalog.retro.games.find(g => g.id === id), playing: () => !!session || !!externalRunning || !!runningRetro?.runningId,
-    credentials: () => raFixture ? Promise.resolve({ username: 'demo', key: '' }) : readRaCredentials(catalog),
+    credentials: () => raFixture ? Promise.resolve({ username: 'demo', key: '0'.repeat(32) }) : readRaCredentials(catalog),
     transport: raFixture ? async target => {
       const url = new URL(String(target));
       if (url.hostname === 'media.retroachievements.org') {
@@ -1306,12 +1315,12 @@ async function start() {
       } });
     } : undefined,
   });
-  handle('ra:username', () => raFixture ? '••••mo' : raUsernameMask(catalog));
+  handle('ra:username', () => raFixture ? { mask: '••••mo' } : raAccount(catalog));
   handle('ra:credentials', async (_, values) => {
     await saveRaCredentials(catalog, values);
     ra.accountChanged();
     win?.webContents.send('ra:changed');
-    return raUsernameMask(catalog);
+    return raAccount(catalog);
   });
   handle('ra:progress', (_, id, refresh) => ra.forGame(id, refresh === true));
   // Troféus do RPCS3 (v1.2): lidos do emulador configurado no Retrô, só leitura.
@@ -1347,7 +1356,7 @@ async function start() {
     },
     retro: async () => {
       const credentials = await readRaCredentials(catalog);
-      if (!credentials) return null;
+      if (!credentials || !validRaKey(credentials.key)) return null;
       // Host e endpoint fixos; redirecionamento recusado antes de reenviar a chave.
       const url = new URL('https://retroachievements.org/API/API_GetUserRecentAchievements.php');
       url.search = new URLSearchParams({ u: credentials.username, m: '120', y: credentials.key }).toString();
@@ -1389,6 +1398,7 @@ async function start() {
     if (url.hostname === 'sound' && url.pathname.startsWith('/music/')) return await music.serve(url, req.headers.get('range')) ?? new Response(null, { status: 404 });
     const clip = await libraryVideos.serve(url, req.headers.get('range'));
     if (clip) return clip;
+    if (url.hostname === 'library') return !safeMode && await libraryPhotos.serve(url) || new Response(null, { status: 404 });
     if (url.hostname === 'sound' && url.pathname.startsWith('/console/')) {
       return safeMode ? new Response(null, { status: 404 }) : consoleSounds.serve(url);
     }
@@ -1666,6 +1676,19 @@ async function start() {
     await clouds().place(id, slug, result.filePaths[0]);
     return true;
   });
+  // Pastas de saves dos emuladores em um lugar só (v1.9). Na captura e no teste de tela, dados de mentira.
+  const demoFolders = !!captureDir || !!process.env.EMULATOR_FOLDERS_DEMO && process.env.UI_PROFILE === app.getPath('userData');
+  const emulatorFolders = new EmulatorFolderService({ emulators: () => catalog.retro.emulators, systems: () => catalog.retro.systems, places: emu => emulatorPlaces(emu, saveHomeMachine), retro, cloud: () => cloud,
+    forbidden: () => [process.env.SystemRoot, process.env.ProgramFiles, process.env['ProgramFiles(x86)'], process.env.ProgramData, machine.documents, machine.roaming, machine.local, home, app.getPath('desktop'), app.getPath('downloads')].filter((p): p is string => !!p) });
+  const demoPick = { status: 'done' as const, label: 'Saves', name: 'Emulador › saves', saves: 3, adjusted: true, view: DEMO_EMULATOR_FOLDERS };
+  handle('emulatorFolders:state', () => demoFolders ? DEMO_EMULATOR_FOLDERS : emulatorFolders.state());
+  handle('emulatorFolders:fix', () => { if (demoFolders) return { view: DEMO_EMULATOR_FOLDERS, filled: ['GameCube'], moved: ['Wii'], plan: DEMO_FOLDERS_PLAN }; idle(); return emulatorFolders.fix(); });
+  handle('emulatorFolders:choose', async (_, id, slug) => {
+    if (demoFolders) return demoPick;
+    const result = await dialog.showOpenDialog(needWin(), { title: 'Onde ficam estes saves?', properties: ['openDirectory', 'dontAddToRecent'] });
+    return result.canceled || !result.filePaths[0] ? null : emulatorFolders.choose(id, slug, result.filePaths[0]);
+  });
+  handle('emulatorFolders:use', (_, token) => demoFolders ? demoPick : emulatorFolders.use(token));
   handle('cloud:pick', async (_, id, key) => {
     const picked = await dialog.showOpenDialog(needWin(), { title: 'Pasta de saves do jogo', properties: ['openDirectory', 'dontAddToRecent'] });
     return picked.canceled || !picked.filePaths[0] ? null : clouds().picked(id, key, picked.filePaths[0]);
@@ -1723,6 +1746,24 @@ async function start() {
   driveHandle('job', (id, action) => drive().install.act(id, action));
   driveHandle('review', id => drive().review(id));
   driveHandle('uninstall', token => drive().uninstall(token));
+  // Emuladores baixados do lugar oficial, só com o sim da pessoa. Nos testes e na captura, respostas prontas e nenhuma rede.
+  const storeOptions = { catalog, adopt: (preset: string, exe: string, systems: readonly string[]) => retro.adopt(preset, exe, systems), changed: (jobs: unknown) => win?.webContents.send('emulators:changed', jobs) };
+  const emulators = emulatorStore = sandbox ? new DemoStore({ ...storeOptions, root: path.join(sandbox, 'Disco') })
+    : new EmulatorStore({ ...storeOptions, dir: path.join(app.getPath('userData'), 'emuladores'), volumes: localVolumes, playing: () => inGame() });
+  const emulatorHandle = (name: string, run: (...args: unknown[]) => unknown) => handle('emulators:' + name, async (_, ...args) => {
+    if (safeMode) throw new Error('Indisponível no modo seguro.');
+    try { return await run(...args); } catch (err) { throw typeof (err as NodeJS.ErrnoException)?.code === 'string' && 'syscall' in (err as object) ? new Error('O Windows não deixou ler ou gravar os arquivos. Confira o disco e tente de novo.') : err; }
+  });
+  emulatorHandle('view', () => emulators.view());
+  emulatorHandle('needs', target => storeNeeds(catalog, target));
+  emulatorHandle('offer', target => emulators.offer(target as StoreTarget));
+  emulatorHandle('get', (token, disk) => emulators.get(token, disk));
+  emulatorHandle('job', (id, action) => emulators.act(id, action));
+  emulatorHandle('link', async (preset, link) => {
+    const url = storeUrl(preset, link);
+    if (!url) throw new Error('Página inválida.');
+    if (!sandbox) await shell.openExternal(url);
+  });
   handle('retro:detect', () => retro.detect(needWin()));
   handle('retro:addDetected', (_, tokens) => retro.addDetected(tokens));
   handle('retro:favorite', (_, id, on) => retro.favorite(id, on));
@@ -1804,6 +1845,45 @@ async function start() {
     settling = later(step, 0);
   };
   settleScreens();
+  // ---------- Controle nos emuladores ----------
+  const emulatorPads = pretend ? new DemoPads() : new EmulatorPads({ dir: pcData('emuladores'), machine: saveHomeMachine, config: () => catalog.emulatorPads, waiting: () => dualScreens.pending,
+    running: emu => { const names = new Set([path.basename(emu.exe).toLowerCase(), ...(presetById(emu.preset)?.exes ?? [])]); return processFiles(f => names.has(path.basename(f).toLowerCase())).length > 0; } });
+  /** Lidos só ao abrir um jogo e quando a página de controles pede. */
+  const padDevices = (confirming = -1): PadDevice[] => {
+    if (pretend) return DemoPads.pads;
+    if (safeMode) return [];
+    return connectedPads(xinputPads(padsNow?.() ?? [], catalog.controllers.devices), listHid(), confirming);
+  };
+  const padsView = async (only?: unknown): Promise<PadsView> => {
+    const devices = padDevices();
+    return { config: catalog.emulatorPads, pads: devices.map((d, i) => ({ player: i + 1, name: d.name, family: d.family })), emulators: await Promise.all(catalog.retro.emulators.filter(e => only === undefined || e.id === only).map(e => emulatorPads.view(e, devices))) };
+  };
+  let padArgs: string[] = [];
+  /** Cada aviso aparece uma vez por sessão, não a cada jogo. */
+  const padNotes = new Set<string>();
+  async function readyPads(emu: Emulator, confirming: number) {
+    padArgs = [];
+    if (safeMode) return;
+    await dualScreens.restore().catch(() => {});
+    const result = await emulatorPads.prepare(emu, padDevices(confirming));
+    padArgs = result.args;
+    if (result.note && !padNotes.has(result.note)) { padNotes.add(result.note); notice(result.note); }
+    if (result.ask) void padsView().then(view => win?.webContents.send('retro:padsChanged', view)).catch(() => {});
+  }
+  handle('retro:pads', (_, id) => padsView(id));
+  handle('retro:padsSet', async (_, change) => {
+    const next = padsChange(change);
+    await catalog.saveEmulatorPads(next);
+    return padsView();
+  });
+  handle('retro:padsDo', async (_, id, action) => {
+    const emu = catalog.retro.emulators.find(e => e.id === id);
+    if (!emu || action !== 'use' && action !== 'keep' && action !== 'undo') throw new Error('Pedido inválido.');
+    if (safeMode) throw new Error('Indisponível no modo seguro.');
+    if (action !== 'keep' && (runningRetro?.busy || configuring || movingSaves())) throw new Error('Feche o emulador e espere os saves antes de mudar o controle.');
+    await emulatorPads.act(emu, action, padDevices());
+    return padsView();
+  });
   let screenPlan: { kind: ScreenKind; choice: ScreenChoice; slot: number; at: string | null; rect: Rect | null } | null = null;
   let asking: { token: string; done: (r: ScreenReply | null) => void } | undefined;
   /** A escolhida em Configurações → Segunda tela. */
@@ -1814,15 +1894,15 @@ async function start() {
   const usable = (s?: Screen) => !!s && (s.active || gameOptions.secondLight);
   const screenItems = (): ScreenItem[] => { const second = secondScreen();
     return screensNow().map(s => ({ id: modeToken(s.path), name: s.name, active: s.active, primary: s.primary, chosen: s.path === second?.path, virtual: !!s.virtual })); };
-  /** Número do controle que está com o botão de confirmar apertado agora. */
-  const confirmingPad = () => { const held = padsNow?.().find(p => p.buttons & 0x1000); return held ? held.player - 1 : -1; };
+  /** Quem pediu o jogo que está abrindo. Lido no começo do pedido: depois das perguntas o botão já foi solto. */
+  let launchPad = -1;
   async function chooseScreens(id: unknown, emulatorId: unknown) {
     const game = catalog.retro.games.find(g => g.id === id), emu = game?.kind === 'rom' ? retroLauncher.resolveEmulator(game, typeof emulatorId === 'string' ? emulatorId : null) : null;
     const kind = screenKind(emu);
     if (!game || !kind || safeMode || !catalog.settings.twoScreens) return null;
     const key = 'retro:' + game.id, kept = gameOptions.screens(key), second = secondScreen();
     if (kept === 'one') return { kind, choice: kept, slot: -1, at: null, rect: null };
-    if (kept === 'two' && usable(second)) return { kind, choice: kept, slot: confirmingPad(), at: second!.path, rect: null };
+    if (kept === 'two' && usable(second)) return { kind, choice: kept, slot: launchPad, at: second!.path, rect: null };
     // Só a tela principal e nada escolhido: não há o que perguntar.
     if (!kept && !gameOptions.second && !screensNow().some(s => !s.primary)) return null;
     asking?.done(null);
@@ -1836,7 +1916,7 @@ async function start() {
     // Como está: nada muda no emulador e o jogo continua perguntando.
     if (reply.choice === 'same') return null;
     if (reply.remember) gameOptions.setScreens(key, reply.choice);
-    return { kind, choice: reply.choice, slot: confirmingPad(), at: reply.choice === 'two' ? secondScreen()?.path ?? null : null, rect: null };
+    return { kind, choice: reply.choice, slot: launchPad, at: reply.choice === 'two' ? secondScreen()?.path ?? null : null, rect: null };
   }
   /** Chamada com o emulador fechado, logo antes de abrir. Um problema aqui não impede o jogo. */
   async function openScreens(emu: Emulator) {
@@ -1975,10 +2055,19 @@ async function start() {
     if (r?.choice === 'two' && !usable(secondScreen())) throw new Error('A segunda tela está apagada. Ligue o monitor ou jogue com uma tela.');
     asking.done(r && { choice: r.choice as ScreenReply['choice'], remember: r.remember === true });
   });
+  /** O processo que o launcher abriu nesta partida: só a família dele é congelada. */
+  let retroRoot: { pid: number; created: string } | undefined;
   const retroLauncher = new RetroLauncher(catalog, {
-    ready: async emu => { lastEmulator = emu; await saveHome.ensureAvailable(emu); return openScreens(emu); },
+    ready: async emu => { lastEmulator = emu; await saveHome.ensureAvailable(emu); await readyPads(emu, launchPad).catch(() => {}); return openScreens(emu); },
+    // O RPCS3 só aceita escolher o controle junto de --no-gui, que os argumentos do próprio jogo podem ter tirado.
+    extra: (_, args) => args.includes('--no-gui') ? padArgs : [],
+    machine: saveHomeMachine,
     statesDir: emu => saveHome.statesDir(emu),
-    state: s => win?.webContents.send('retro:run', s),
+    state: s => {
+      const pid = s.phase === 'running' ? retroLauncher.pauseSession?.pid : undefined, created = pid && processCreated(pid);
+      retroRoot = pid && created ? { pid, created } : undefined;
+      win?.webContents.send('retro:run', s);
+    },
     running: game => {
       armCapture('retro:' + game.id, game.title);
       // O emulador abre sem diálogos: só falta garantir que a janela dele venha para a frente.
@@ -2010,6 +2099,7 @@ async function start() {
   };
   handle('retro:resume', async (_, id) => resumeView(await retroLauncher.resume(id)));
   handle('retro:launch', async (_, id, emulatorId, resume) => {
+    if (!retroLauncher.busy) launchPad = confirmedBy(padsNow?.() ?? [], input?.activePlayer);
     if (releases.applying) throw new Error('Aguarde a atualização do launcher.');
     if (captureDir) throw new Error('Indisponível no modo captura.');
     if (backup.writing) throw new Error('Aguarde o backup.');
@@ -2034,6 +2124,7 @@ async function start() {
   if (!safeMode && !captureDir) later(() => void retro.refreshFolders().catch(() => {}), 3000).unref();
   if (!safeMode) later(() => cloud?.start(), 4000).unref();
   if (!safeMode) later(() => void driveRoms?.start().catch(() => {}), 6000).unref();
+  if (!safeMode) later(() => void emulators.start().catch(() => {}), 7000).unref();
 
   const details = new GameDetails(app.getPath('userData'), catalog);
   handle('game:achievements', async (_, id, refresh) => {
@@ -2109,6 +2200,11 @@ async function start() {
   handle('library-video:choose', () => {
     if (captureDir) throw new Error('Indisponível na captura.');
     return libraryVideos.choose(needWin());
+  });
+  handle('library-photo:get', () => libraryPhotos.current());
+  handle('library-photo:choose', () => {
+    if (captureDir) throw new Error('Indisponível na captura.');
+    return libraryPhotos.choose(needWin());
   });
   handle('sounds:remove', (_, id) => {
     if (safeMode) throw new Error('Indisponível no modo seguro.');
@@ -2910,7 +3006,7 @@ async function start() {
     const retro = retroLauncher.pauseSession;
     const kind = retro && pauseSkin(retro.game.system);
     if (retro) return { title: displayTitle(catalog.retro, retro.game), source: 'Retrô', start: retro.start, pid: retro.pid,
-      ...kind && { home: { kind, background: kind === 'wiiu' || kind === '3ds' ? screenArt.url(kind) : '', paused: catalog.settings.pauseFreeze } },
+      ...kind && { home: { kind, background: kind === 'wiiu' || kind === '3ds' ? screenArt.url(kind) : '', paused: gameFreeze && retroRoot && !gameFreeze.released([retroRoot]) || undefined } },
       cover: retroArtUrl(catalog.retro, retro.game.id, 'front') ??
         (retro.game.cover && !catalog.retro.artHidden?.[retro.game.id]?.includes('front') ? 'gameimg://retro/' + retro.game.id + '/cover' : ''),
       target: { retro: retro.game.title } };
@@ -2970,7 +3066,11 @@ async function start() {
   if (menu) menu.powerOff = () => consoleMode!.power(shutdown);
   if (menu && !captureDir) {
     const freezer = gameFreeze = new GameFreeze({ suspend: suspendPid, resume: resumePid, created: processCreated,
-      journal: path.join(app.getPath('userData'), 'jogo-congelado.json') });
+      journal: path.join(app.getPath('userData'), 'jogo-congelado.json'), changed: () => reportPause() });
+    // O Menu HOME diz se o jogo está mesmo parado.
+    const reportPause = () => {
+      if (menu.window && !menu.window.isDestroyed() && catalog.settings.pauseFreeze) menu.window.webContents.send('pause:mode', { paused: !!currentGame()?.home?.paused });
+    };
     freezer.recover();
     let turn = 0;
     // Só processos da pasta do jogo (Steam, Epic, GOG) ou o emulador que o launcher abriu.
@@ -2980,7 +3080,7 @@ async function start() {
         const own = new Map(externalRunning ? [[externalRunning.id, externalRunning.entry] as const] : []);
         return gameTargets(file => processGame(own, file) === game.target);
       }
-      return [...retroPids()].map(processTarget).filter(t => !!t);
+      return retroRoot && retroRoot.pid === game.pid ? provenFamily(retroRoot) : [];
     };
     const front = (game: RunningGame) => {
       const pids = typeof game.target === 'number' ? steamGamePids(game.target)
@@ -2999,13 +3099,14 @@ async function start() {
       if (freezer.freeze(targets)) {
         // Um motor ligado no instante do congelamento ficaria vibrando.
         for (const p of pads?.read() ?? []) pads?.vibrate(p.player, 0, 0);
-      }
+      } else reportPause();
     };
     const thaw = () => { turn++; freezer.thaw(); };
     menu.targets = targetsOf;
     menu.freezer = {
       freeze: game => void freeze(game, () => !!menu.window && !menu.mode),
       thaw: () => { parked = false; thaw(); },
+      released: targets => freezer.released(targets),
       park: () => { parked = true; },
       front,
     };
@@ -3279,7 +3380,7 @@ async function start() {
       input.start();
     }
   }
-  main.on('session-end', () => consoleMode?.sessionEnd());
+  main.on('session-end', () => { endGameWindow(false); consoleMode?.sessionEnd(); });
   main.once('closed', () => {
     // Os avisos de conquista e de captura são janelas escondidas: sem isto, o launcher ficaria aberto sem tela.
     app.quit();
@@ -3356,6 +3457,7 @@ app.on('before-quit', (event) => {
 app.on('will-quit', () => {
   cloud?.stop();
   void driveRoms?.stop();
+  void emulatorStore?.stop();
   globalShortcut.unregisterAll();
   captures?.dispose();
   scanner?.dispose();

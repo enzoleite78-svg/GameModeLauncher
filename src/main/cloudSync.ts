@@ -4,7 +4,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { byPath, copyFolder, HELD, hashFile, kept, look, overlap, sameFiles, within, type CloudFile, type Snapshot } from './cloudFiles';
+import { byPath, copyFolder, HELD, hashFile, kept, look, overlap, sameFiles, swapIn, within, type CloudFile, type Snapshot } from './cloudFiles';
 import { CloudOffline, CloudRace, LoginExpired, type CloudStore } from './cloudStore';
 import { noLinks } from './realPath';
 import { extract, readZip, writeZip } from './zip';
@@ -177,11 +177,13 @@ function brought(l: Link, game: CloudRecord, cloud: Version, photo: NonNullable<
     // O conteúdo de lá está numa versão guardada para sempre pela pessoa: ficar com o daqui não perde nada.
     kept: !theirs.has(p) || [cloud, ...game.anteriores ?? []].some(v => pinned(v) && v.arquivos.some(f => f.caminho.toLowerCase() === p && short(f.sha256) === theirs.get(p))) }));
 }
+/** O jogo fechou há pouco? Um relógio acertado para trás deixa o fechamento no futuro: isso não é há pouco. */
+const lately = (over: number) => Math.abs(Date.now() - over) <= LINGER;
 /** O jogo fechou e a pasta voltou sozinha ao save de antes de abrir: o que apareceu no meio é dele, não um save devolvido pela Steam. */
 const homecoming = (l: Link, files: CloudFile[]) => {
   const t = l.trip, was = l.now, pairs: string[] = [], late = !!was && !!t?.born.includes(was);
   observe(l, files);
-  if (!t?.over || Date.now() - t.over > LINGER) return;
+  if (!t?.over || !lately(t.over)) return;
   // Foi e voltou: o save de antes de abrir não foi trocado por nenhum outro.
   if (l.now === t.from && !t.stale) l.past = l.past?.filter(p => p !== t.from);
   if (l.now === t.from) { pairs.push(...t.born.map(b => t.from + '>' + b)); t.born = []; }
@@ -273,7 +275,7 @@ export class CloudSync {
     change(next);
     const temp = this.o.file + '.' + randomUUID() + '.tmp';
     await fs.mkdir(path.dirname(this.o.file), { recursive: true });
-    try { await fs.writeFile(temp, JSON.stringify(next), { flag: 'wx', flush: true }); await fs.rename(temp, this.o.file); }
+    try { await fs.writeFile(temp, JSON.stringify(next), { flag: 'wx', flush: true }); await swapIn(temp, this.o.file); }
     finally { await fs.unlink(temp).catch(() => {}); }
     this.state = Promise.resolve(next);
     this.owed = this.owed.filter(c => !owed.includes(c));
@@ -451,15 +453,6 @@ export class CloudSync {
     await this.place(id, folder, undefined, signal).catch(() => {});
     await this.announce(signal).catch(() => {});
   }
-  /** O emulador passou a usar outra pasta (pasta única de saves). A base continua valendo: a comparação é por conteúdo. */
-  async relocate(key: string, folder: string) {
-    if (await this.problem(folder, key)) return false;
-    return this.one(key, async () => {
-      if (await this.fix(key)) return false;
-      await this.persist(s => { if (s.links[key]) s.links[key].folder = path.resolve(folder); });
-      return true;
-    });
-  }
   /** Só solta deste PC. A pasta e a nuvem ficam como estão. */
   async disconnect(key: string) {
     await this.one(key, async () => { const wait = await this.fix(key); if (wait) throw new Error(wait); await this.persist(s => { this.drop(s, key); delete s.links[key]; }); });
@@ -591,7 +584,7 @@ export class CloudSync {
     await this.must(s => {
       const l = s.links[key];
       if (!l) return;
-      const during = !!l.trip && !l.trip.over, late = !!l.trip?.over && Date.now() - l.trip.over <= LINGER;
+      const during = !!l.trip && !l.trip.over, late = !!l.trip?.over && lately(l.trip.over);
       if (!open && !during && !care.hold) {
         const { doubt, stray } = judge(l, game, moved, intact(l, moved));
         // A pasta inteira igual a um save antigo tem a pergunta própria em `weigh`.

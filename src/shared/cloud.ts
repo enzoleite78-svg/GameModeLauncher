@@ -52,7 +52,7 @@ export interface CloudAccount {
   /** O arquivo da chave foi escolhido por esta pessoa (dá para trocar). */
   ownKey: boolean;
 }
-export interface CloudOption { token: string; path: string; files: number; bytes: number; newest: number; from: 'emulator' | 'database' | 'picked'; problem?: string; /** É a pasta certa: a tela já marca. Sem isso, a pessoa escolhe. */ sure?: boolean; /** De onde veio um palpite. */ hint?: string }
+export interface CloudOption { token: string; path: string; files: number; bytes: number; newest: number; from: 'emulator' | 'database' | 'picked'; problem?: string; /** É a pasta certa: a tela já marca. Sem isso, a pessoa escolhe. */ sure?: boolean; /** De onde veio um palpite. */ hint?: string; /** Quantos .zip e .7z há na pasta. Só quando houver. */ packs?: number }
 /** `match`, só nos de mesmo nome: pelo código da Steam, só pelo nome, ou código diferente (é outro jogo). */
 export interface CloudGame { id: string; name: string; same: boolean; when: number; bytes: number; files: number; device: string; match?: 'code' | 'name' | 'other' }
 /** `name`: como se chamaria um registro novo. `many`: há mais de uma pasta e só a escolhida entra. */
@@ -65,6 +65,8 @@ export interface CloudPlace {
   /** Pasta da nuvem que parece ser desta. */
   match: string | null;
   problem?: string;
+  /** Quantos .zip e .7z há na pasta: podem ser jogos. Só quando houver. */
+  packs?: number;
 }
 export interface CloudPlan {
   account: CloudAccount;

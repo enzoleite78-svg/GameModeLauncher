@@ -27,14 +27,16 @@
 @keyframes lb-spin { to { transform: rotate(360deg); } }
 .library-bg.is-still .lb-layer { animation-play-state: paused; }
 html[data-motion=reduced] .library-bg .lb-layer { animation: none !important; }
-.lb-video { position: absolute; inset: 0; background: var(--bg); }
+.lb-own { position: absolute; inset: 0; background: var(--bg); }
 .lb-video video { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .6s; }
 .lb-video video.is-ready { opacity: 1; }
+.lb-photo canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.lb-photo.is-contain canvas { object-fit: contain; }
 .library-video-leaving { display: none; }
-/* Os papéis já nascem com contraste. O vídeo pode ter qualquer cor e nunca fica sem um véu mínimo. */
+/* Os papéis já nascem com contraste. O vídeo e a foto podem ter qualquer cor e nunca ficam sem um véu mínimo. */
 .lb-veil { position: absolute; inset: 0; background: rgb(var(--scrim)); }
 .lb-veil.is-soft { opacity: 0; } .lb-veil.is-medium { opacity: .25; } .lb-veil.is-strong { opacity: .5; }
-.lb-video ~ .lb-veil.is-soft { opacity: .62; } .lb-video ~ .lb-veil.is-medium { opacity: .72; } .lb-video ~ .lb-veil.is-strong { opacity: .82; }
+.lb-own ~ .lb-veil.is-soft { opacity: .62; } .lb-own ~ .lb-veil.is-medium { opacity: .72; } .lb-own ~ .lb-veil.is-strong { opacity: .82; }
 
 /* Textos e botões por cima: cor cheia e fundo firme, sem borrar de novo a cada quadro do que passa atrás. */
 html[data-library-bg] .library { --muted: color-mix(in srgb, var(--text) 88%, transparent); }
@@ -48,7 +50,7 @@ html[data-library-bg] :is(.library .segmented, .topnav):focus-within { backgroun
 /* ---- Janela de escolha ---- */
 .folder-dialog:has(.background-picker) { width: min(82rem, 95vw); overflow-y: auto; }
 .lb-tiles, .lb-colors { display: grid; gap: .7rem; padding: .3rem; margin-bottom: .6rem; }
-.lb-tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.lb-tiles { grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .lb-colors { grid-template-columns: repeat(10, minmax(0, 1fr)); }
 .folder-dialog :is(.lb-tiles, .lb-colors) button { display: block; min-width: 0; height: auto; padding: .4rem .4rem .55rem; border-radius: .9rem; font-size: 1rem; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder-dialog .lb-colors button { padding: .3rem .3rem .5rem; font-size: .92rem; }
@@ -59,6 +61,17 @@ html[data-library-bg] :is(.library .segmented, .topnav):focus-within { backgroun
 .lb-plain { background: var(--bg); }
 .lb-film { display: grid; place-items: center; background: linear-gradient(135deg, #30527a, #6b3f86); }
 .lb-film svg { width: 34%; fill: #fff; }
+.lb-film.is-photo { background: linear-gradient(135deg, #1f6a5c, #3b5fa0); }
+.lb-film canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* A pergunta do som: duas escolhas grandes, lado a lado. */
+.folder-dialog.lb-sound { width: min(46rem, 92vw); text-align: center; }
+.lb-sound-options { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin: 1.2rem 0; }
+.folder-dialog .lb-sound-options button { display: flex; flex-direction: column; align-items: center; gap: .5rem; height: auto; padding: 1.4rem 1.2rem; border-radius: 1.1rem; white-space: normal; }
+.lb-sound-options svg { width: 3.4rem; fill: currentColor; }
+.lb-sound-options .lb-waves { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.lb-sound-options b { font-size: 1.4rem; }
+.lb-sound-options small { font-size: 1.02rem; line-height: 1.4; opacity: .8; }
+.folder-dialog.lb-sound footer { justify-content: center; }
 .background-picker .setup-line { display: flex; align-items: center; justify-content: space-between; width: 100%; height: auto; min-height: 3.6rem; margin-top: .5rem; padding: .5rem 1.2rem; text-align: left; }
 .background-picker .setup-line i { flex: none; width: 3.3rem; padding: .24rem; border-radius: 2rem; background: #657284; }
 .background-picker .setup-line i::before { content: ''; display: block; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #fff; transition: transform 160ms var(--ease); }
@@ -66,4 +79,4 @@ html[data-library-bg] :is(.library .segmented, .topnav):focus-within { backgroun
 .background-picker .setup-line[aria-checked=true] i::before { transform: translateX(1.47rem); }
 /* No meio: à direita, o direcional pularia da última peça de uma fileira para o Voltar. */
 .folder-dialog .background-picker footer { justify-content: center; margin-top: 1.2rem; }
-@media (orientation: portrait) { .lb-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .lb-colors { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+@media (orientation: portrait) { .lb-tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); } .lb-colors { grid-template-columns: repeat(5, minmax(0, 1fr)); } }

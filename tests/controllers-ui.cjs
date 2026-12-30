@@ -7,6 +7,13 @@ require('./electron-ui.cjs')(__filename,async({js,key,pad,click,wait,catalog})=>
   await focus('control-stick');await pad(0);await wait(150);
   assert.equal((await catalog()).controllers.profiles.xbox.stick,.2);
 
+  // A vibração diz se está ligada, com o interruptor à vista e em palavras.
+  const vibration=()=>js("(()=>{const e=document.querySelector('[data-nav-key=set-haptics]'),i=e.querySelector('i').getBoundingClientRect();return [e.getAttribute('aria-checked'),e.querySelector('.switch-word').textContent,i.width>20&&i.height>12].join()})()");
+  const before=await vibration();assert.match(before,/^(true,Ligada|false,Desligada),true$/);
+  await click('set-haptics');await wait(150);
+  const after=await vibration();assert.match(after,/^(true,Ligada|false,Desligada),true$/);assert.notEqual(after,before);
+  await click('set-haptics');await wait(150);
+
   await click('control-tab-tester');
   // Alimenta a mesma leitura bruta de eixos usada por um controle real.
   await js("window.dispatchEvent(new Event('blur'));navigator.getGamepads=()=>[{id:'Xbox',index:0,connected:true,axes:[.4,-.2,0,.6],buttons:[{value:1}]}];void 0");

@@ -1,22 +1,23 @@
 import { useEffect, useState } from 'react';
 import type { RetroGame } from '../../shared/retro';
-import type { RaResult } from '../../shared/retroAchievements';
+import { raAccountProblem, raProblems, validRaKey, validRaUser, type RaAccount, type RaResult } from '../../shared/retroAchievements';
 import { AchievementList } from './Achievements';
 import { KeyLink } from './ApiKey';
 import { Modal, nav, TextPad } from './Modal';
 import { focusByKey } from '../lib/nav';
 import { catalogReadOnly } from '../lib/store';
 
-const instructions = 'Informe seu usuário e a chave da Web API do painel da sua conta no RetroAchievements.';
+const instructions = 'Informe seu usuário e a “Web API Key” do site do RetroAchievements (Configurações → Keys). Entrar na conta pelo emulador não liga o launcher.';
 
 // Os campos começam vazios. A chave digitada fica mascarada e é descartada quando o editor fecha.
-function AccountEditor({ close, save }: { close: () => void; save: (mask: string | null) => void }) {
+export function AccountEditor({ close, save }: { close: () => void; save: (account: RaAccount | null) => void }) {
   const [username, setUsername] = useState('');
   const [key, setKey] = useState('');
   const [pad, setPad] = useState<'username' | 'key'>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const ready = /^[a-z0-9_-]{1,64}$/i.test(username.trim()) && /^[a-z0-9_-]{16,128}$/i.test(key.trim());
+  const badUser = !!username.trim() && !validRaUser(username.trim()), badKey = !!key.trim() && !validRaKey(key.trim());
+  const ready = validRaUser(username.trim()) && validRaKey(key.trim());
   async function submit() {
     setBusy(true); setError(false);
     try {
@@ -40,6 +41,8 @@ function AccountEditor({ close, save }: { close: () => void; save: (mask: string
         <input {...nav('ra-key-input')} type="password" autoComplete="off" value={key} maxLength={128} onChange={e => setKey(e.target.value)} />
         <button type="button" {...nav('ra-key-pad')} onClick={() => setPad('key')}>Teclado</button>
       </label>
+      {badUser && <p role="status">O usuário é o nome do seu perfil no site, só com letras e números. Não é o e-mail.</p>}
+      {badKey && <p role="status">A chave tem 32 letras e números (você digitou {key.trim().length}). Ela não é a sua senha.</p>}
       {error && <p role="alert">Não foi possível proteger ou salvar as credenciais.</p>}
       <footer>
         <button {...nav('ra-account-back')} disabled={busy} onClick={close}>Voltar</button>
@@ -50,14 +53,14 @@ function AccountEditor({ close, save }: { close: () => void; save: (mask: string
 }
 
 export function RetroAchievementSettings() {
-  const [mask, setMask] = useState<string | null>();
+  const [account, setAccount] = useState<RaAccount | null>();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
     let active = true;
     const load = () => window.api.raUsername().then(value => {
-      if (active) { setMask(value); setError(''); }
+      if (active) { setAccount(value); setError(''); }
     }).catch(() => { if (active) setError('Não foi possível acessar a conta protegida.'); });
     void load();
     const off = window.api.onRaChanged(load);
@@ -66,20 +69,22 @@ export function RetroAchievementSettings() {
   const close = () => { setOpen(false); requestAnimationFrame(() => focusByKey('ra-edit', false)); };
   async function remove() {
     setBusy(true);
-    try { setMask(await window.api.raCredentials(null)); setError(''); }
+    try { setAccount(await window.api.raCredentials(null)); setError(''); }
     catch { setError('Não foi possível remover a conta.'); }
     finally { setBusy(false); requestAnimationFrame(() => focusByKey('ra-edit', false)); }
   }
   return <section className="glass panel">
     <h2>RetroAchievements</h2>
     <p>{instructions}</p>
-    <p role="status">{mask === undefined ? 'Verificando conta…' : mask ? 'Conta configurada · ' + mask : 'Nenhuma conta configurada.'}</p>
+    <p role="status">{account === undefined ? 'Verificando conta…' : !account ? 'Nenhuma conta configurada.' :
+      (account.wrong === 'key' ? 'A chave precisa ser corrigida · ' : account.wrong ? 'O usuário precisa ser corrigido · ' : 'Conta configurada · ') + account.mask}</p>
+    {account?.wrong && <p>{raProblems[account.wrong]}</p>}
     {error && <p role="alert">{error}</p>}
     <div className="rs-actions">
-      <button {...nav('ra-edit')} disabled={busy || catalogReadOnly} onClick={() => setOpen(true)}>Editar conta</button>
-      {mask && <button {...nav('ra-remove')} disabled={busy || catalogReadOnly} onClick={remove}>Remover conta</button>}
+      <button {...nav('ra-edit')} disabled={busy || catalogReadOnly} onClick={() => setOpen(true)}>{account?.wrong ? 'Arrumar minha conta' : 'Editar conta'}</button>
+      {account && <button {...nav('ra-remove')} disabled={busy || catalogReadOnly} onClick={remove}>Remover conta</button>}
     </div>
-    {open && <AccountEditor close={close} save={setMask} />}
+    {open && <AccountEditor close={close} save={setAccount} />}
   </section>;
 }
 
@@ -90,7 +95,7 @@ const messages = {
   'no-match': 'Sem conquistas para este arquivo (hash diferente).',
   missing: 'O arquivo do jogo está indisponível.',
   empty: 'Este jogo não tem conquistas publicadas.',
-  error: 'Não foi possível consultar o RetroAchievements. Verifique a conexão e as credenciais.',
+  error: 'Não foi possível consultar o RetroAchievements agora.',
 };
 
 export function RetroAchievementsPanel({ game, retroarch }: { game: RetroGame; retroarch: boolean }) {
@@ -117,11 +122,11 @@ export function RetroAchievementsPanel({ game, retroarch }: { game: RetroGame; r
   }); };
   return <div className="ra-panel">
     {result?.status === 'ok' ? <AchievementList items={result.items} hardcore={result.hardcore} previous="rg-tab-2"
-      prefix="ra-achievement" stale={result.stale ? 'Exibindo o último progresso salvo.' : undefined} /> :
+      prefix="ra-achievement" stale={result.stale ? 'Exibindo o último progresso salvo.' + (result.reason ? ' ' + raProblems[result.reason] : '') : undefined} /> :
       <section className="glass panel">
         <h2>Conquistas · RetroAchievements</h2>
-        <p role="status">{result ? messages[result.status] : 'Verificando o jogo e consultando conquistas…'}</p>
-        {result?.status === 'no-key' && <button {...nav('ra-game-edit')} data-nav-up="rg-tab-2" disabled={catalogReadOnly}
+        <p role="status">{result ? result.status === 'error' && result.reason ? raProblems[result.reason] : messages[result.status] : 'Verificando o jogo e consultando conquistas…'}</p>
+        {(result?.status === 'no-key' || result?.status === 'error' && raAccountProblem(result.reason)) && <button {...nav('ra-game-edit')} data-nav-up="rg-tab-2" disabled={catalogReadOnly}
           onClick={() => setOpen(true)}>Configurar RetroAchievements</button>}
         {result?.status === 'error' && <button {...nav('ra-retry')} data-nav-up="rg-tab-2"
           onClick={() => {

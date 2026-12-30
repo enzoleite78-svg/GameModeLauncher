@@ -177,3 +177,56 @@ test('GameModeSync junto com o launcher abre minimizado',async()=>{
   await openModApp({sync:process.execPath},'sync',(file,args)=>{sent=args;const c=new (require('node:events'))();c.unref=()=>{};setImmediate(()=>c.emit('spawn'));return c;},true);
   assert.deepEqual(sent,['--minimizado']);
 });
+
+// O que cada versão grava no manifesto: a 1.9 acrescentou emulatorPads e libraryPhotoFit; a marca dos argumentos não vai.
+const pads={on:false,letters:{nintendo:true},profiles:{gc:{xbox:{map:{a:'east',x:'south'}}}}};
+const complete={version:1,library:{steamId64:null,profile:null,games:[{id:'steam:10',source:'steam',appId:10,name:'Castelo Azul',installed:true,sizeBytes:5,playtimeMin:60,lastPlayed:1}]},
+  userData:{favorites:['steam:10'],progress:{'steam:10':'playing'}},migrated:true,prefsMigrated:true,homeMotion:false,fullscreen:true,onboardingDone:true,avatar:'bolt',
+  controllers:{profiles:{},shortcuts:{pause:'tap',quick:'y',mouse:'stick'},devices:{'xinput-1':{name:'Da sala',family:'nintendo'}}},settings:{volume:20,textScale:115},
+  retro:{systems:{},emulators:[],games:[],play:{[game]:{favorite:true,sessions:[{start:1000,end:61000,durationMs:60000}]}},meta:{[game]:{title:'Rio Verde',source:'manual',locked:[]}},regionOrder:['Europe','USA','Brazil','World','Japan']}};
+async function restored(t,catalog){
+  const {b,root,target}=await fixture(t),folder=path.join(root,'Antigo.launcher-backup');
+  const emulator={id:'emu-abcd1234',preset:'dolphin',name:'Dolphin',exe:path.join(root,'Dolphin.exe'),args:['-b','-e','{rom}'],workdir:null,systems:['gc']};
+  await write(path.join(target,'catalog.json'),JSON.stringify({...basic,settings:{volume:90},retro:{systems:{},emulators:[emulator],games:[],play:{}}}));
+  await b.catalog.load();
+  const own=structuredClone(b.catalog.retro.emulators);
+  await write(path.join(folder,'manifest.json'),JSON.stringify({version:1,created:Date.now(),catalog,assets:[]}));
+  const review=await b.service.review(folder);
+  await b.service.confirm(review.token);
+  const again=new CatalogStore(target);
+  await again.load();
+  assert.equal(again.snapshot().readOnly,false);
+  assert.deepEqual(again.retro.emulators,own,'os emuladores deste PC ficam');
+  return again.backupState();
+}
+test('ida e volta de um catálogo completo não perde nem acrescenta nada',async t=>{
+  const {a,b,source,target,dest}=await fixture(t);
+  const catalog={...complete,emulatorPads:pads,settings:{...complete.settings,libraryPhotoFit:'contain'}};
+  await write(path.join(source,'catalog.json'),JSON.stringify(catalog));
+  await a.catalog.load();
+  const {folder,manifest}=await a.service.export(dest,false);
+  assert.deepEqual(manifest.catalog,catalog,'tudo o que é portátil foi, sem campo a mais');
+  await b.service.confirm((await b.service.review(folder)).token);
+  const again=new CatalogStore(target);
+  await again.load();
+  assert.deepEqual(portable(again.backupState()),catalog);
+});
+test('backups da 1.8.1, da 1.8.8 e o mínimo de antes continuam entrando',async t=>{
+  const memory={franchiseMemory:{made:{}}};
+  for(const [name,catalog] of Object.entries({'1.8.1':complete,'1.8.8':{...complete,...memory},'mínimo':{...basic,retro:{systems:{},games:[],emulators:[],play:{}}}})){
+    const now=await restored(t,catalog);
+    assert.deepEqual(portable(now),{...catalog,prefsMigrated:true},name);
+  }
+});
+test('backup da 1.9 com campo ausente entra, e com campo inválido é recusado sem mudar nada',async t=>{
+  const settings={...complete.settings,libraryPhotoFit:'contain'},retro={...complete.retro,argsVersion:1};
+  assert.deepEqual((await restored(t,{...complete,settings})).emulatorPads,undefined);
+  assert.deepEqual((await restored(t,{...complete,emulatorPads:pads})).emulatorPads,pads);
+  assert.equal((await restored(t,{...complete,settings,retro})).settings.libraryPhotoFit,'contain','marca gravada por uma versão de teste');
+  for(const bad of [{emulatorPads:{on:'sim',letters:{},profiles:{}}},{settings:{...settings,libraryPhotoFit:'esticada'}},{retro:{...retro,argsVersion:'x'}},{retro:{...retro,manuals:{[game]:'C:\\fora.pdf'}}}]){
+    const {b,root,target}=await fixture(t),folder=path.join(root,'Ruim.launcher-backup'),before=await fs.readFile(path.join(target,'catalog.json'),'utf8');
+    await write(path.join(folder,'manifest.json'),JSON.stringify({version:1,created:Date.now(),catalog:{...complete,...bad},assets:[]}));
+    await assert.rejects(b.service.review(folder),JSON.stringify(bad));
+    assert.equal(await fs.readFile(path.join(target,'catalog.json'),'utf8'),before);
+  }
+});

@@ -2,9 +2,34 @@
 
 O que entrou em cada versão, o que foi conferido e os testes que só dão para fazer no uso real. A lista de novidades para quem usa fica no CHANGELOG do [`README.md`](../README.md). As partes antigas foram mantidas como foram escritas e podem citar decisões que mudaram depois; "PLAN.md" nelas é um arquivo local que já foi reescrito.
 
-## Ainda sem versão
+## v1.9.0
 
-**Modo Console**, pronto no código e não publicado: entrar no Windows direto no launcher, sem a área de trabalho, e voltar a ela quando quiser. Como funciona está na [arquitetura](arquitetura.md#modo-console).
+**Publicada em 30/12/2026.** Reúne tudo desde a 1.8.1. As versões 1.8.2 a 1.8.10 foram só testes no PC do dono e nunca saíram dele.
+
+**Teste do dono:** ele usou a 1.8.10 e escreveu "tudo funcionando". Depois escreveu "eu testei o modo jogo, é bem legal", que entendemos como o Modo Console. Ele não disse quais passos fez, então isto **não** vale como prova de cada item. As frases "nada foi provado" abaixo são de antes desse teste. O que falta conferir está no [roadmap](roadmap.md#o-que-falta).
+
+**Bateria final da 1.9.0**, em 30/12/2026, numa cópia limpa do código e com o segundo monitor ligado:
+- Tipos e compilação ok; 737 de 737 sem tela; 66 de 66 de tela.
+- **Não rodou nesta bateria:** `console-ask-ui`, que abre na tela principal.
+- Rodada longa dos saves (`11,40,60`): 119 de 119. Foi feita antes do último conserto, que mudou só cores e o `contrast-ui`.
+- A primeira bateria do dia deu 65 de 66 de tela. O `contrast-ui` reprovou porque a foto da tela saía atrasada, um erro do teste. Ao investigar, apareceu um defeito real: textos apagados no tema escuro sobre imagem clara. Os dois foram corrigidos e tudo foi repetido, menos a rodada longa dos saves.
+- **Depois desta bateria** entrou mais um conserto, só de cores (CSS), nos textos da página do jogo do Retrô. A bateria completa **não** foi repetida: ele foi conferido só com os testes das telas afetadas.
+- **Testes do conserto do Retrô**, todos ok: `contrast-ui` inteiro (16.998 textos e 1.713 botões com foco), focus, retro-game, retro-shelf, retro-picker, drive-roms, cloud, look e settings, de tela. Os testes sem tela foram repetidos com o código final: 737 de 737. O `contrast-ui` agora também abre a página do jogo do Retrô, a estante 3D e as janelas do Drive; com as cores antigas, reprovou em 70 pontos.
+- **Instalador da 1.9.0:** refeito com o código final em 30/12/2026 às 17h42, com a chave do Google. `distribution` 9 de 9 e abriu em `--smoke`. 112.837.370 bytes, SHA-256 `6a08e555d15fcfdb9bb9fff58a3b34187f5db71dcb3acc92bda85187f7ca760d`.
+
+**Consertos de 30/12/2026, depois da 1.8.10**
+
+| O que mudou | Testes escritos |
+| :--- | :--- |
+| Teclado da tela: o Espaço ficou largo de novo e "Enter · Pronto" cabe na tecla | `keyboard-ui.cjs` |
+| "A Steam precisa da sua atenção" fica na frente das outras janelas do launcher e some quando o jogo daquele aviso abre. O aperto que vinha para ele não cai no que está embaixo | `steam-attention-ui.cjs` e `steam-popup-help-ui.cjs` |
+| Textos da página do jogo mais fáceis de ler no tema claro | `contrast-ui.cjs` |
+| Tema escuro: textos apagados sobre uma arte clara na página do jogo de PC, no Início clássico e na Vitrine (menu do topo, filtros e etiquetas). Painéis, botões e etiquetas ganharam fundo mais firme | `contrast-ui.cjs`, que agora mede também com arte toda branca e toda preta |
+| Página do jogo do Retrô: "Entrar no Google" e "Conectar à nuvem", a aba escolhida em Mídias, "Desinstalar" dos jogos do Drive e textos com a estante 3D no tema claro estavam ilegíveis | `contrast-ui.cjs`, que agora abre também essas telas |
+
+Falta ver os cinco no uso real: entraram depois da versão que o dono testou.
+
+**Modo Console**: entrar no Windows direto no launcher, sem a área de trabalho, e voltar a ela quando quiser. Como funciona está na [arquitetura](arquitetura.md#modo-console).
 
 **Estudo e decisão**
 - A referência foi o modo de tela cheia do ROG Xbox Ally. O [guia oficial da Microsoft](https://docs.xbox.com/build/gdk-and-engines/handheld/handheld-launchers) diz que ele não carrega a barra de tarefas, parte dos programas de início e outros serviços, para sobrar memória para o jogo, e que o fabricante define qual é o app inicial.
@@ -18,9 +43,9 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 
 **Conferido:** 44 testes em `tests/console-mode.cjs`, com registro, reinício e área de trabalho de mentira (o roteiro do guardião roda de verdade, com programas falsos), e os de interface em `tests/console-mode-ui.cjs` e `tests/console-ask-ui.cjs`. Revisado duas vezes antes do commit `feff2f0` e de novo na revisão final, que mudou o que conta como entrada boa no "sempre" e pôs a emergência na tela antes de ativar.
 
-**Testes físicos pendentes:** todos. Nada foi provado no Windows real; a lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta).
+**Testes físicos:** o dono testou e gostou, sem registro de cada passo. A lista, a ordem e a recuperação estão no [roadmap](roadmap.md#o-que-falta).
 
-**ROMs do Google Drive**, prontas no código e não publicadas. O dono pediu que o launcher visse as pastas de ROMs dele no Drive e mostrasse os jogos para instalar, escolhendo o disco, com pastas por família e console e o tempo do download. Como funciona está na [arquitetura](arquitetura.md#roms-do-google-drive).
+**ROMs do Google Drive.** O dono pediu que o launcher visse as pastas de ROMs dele no Drive e mostrasse os jogos para instalar, escolhendo o disco, com pastas por família e console e o tempo do download. Como funciona está na [arquitetura](arquitetura.md#roms-do-google-drive).
 
 **Decisão**
 - O login da nuvem dos saves só enxerga o que o próprio launcher criou (`drive.file`), então não serve para ROMs que já estavam no Drive. Ler essas pastas exige `drive.readonly`, que dá acesso de leitura ao Drive inteiro.
@@ -34,7 +59,7 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 
 **Testes físicos pendentes:** todos, com conta, discos e Lixeira reais. A lista e os limites estão no [roadmap](roadmap.md#o-que-falta).
 
-**Rodada de 28/12/2026**, no código e não publicada. O guia para o dono está em [guia-novidades](guia-novidades.md). Os testes abaixo usam só dados de mentira. **Nada foi provado em jogo, conta ou Windows reais.**
+**Rodada de 28/12/2026.** O guia para o dono está em [guia-novidades](guia-novidades.md). Os testes abaixo usam só dados de mentira. **Nada foi provado em jogo, conta ou Windows reais.**
 
 **Resultado dos testes**
 - **Antes do Codex** (commit `5d85fb6`): tipos e compilação ok; 598 sem tela e 62 de 62 de tela passaram.
@@ -61,6 +86,60 @@ O que entrou em cada versão, o que foi conferido e os testes que só dão para 
 - Saves de jogo com nuvem da Steam: a Steam manda e o Drive só guarda. Com as duas trazendo, uma desfazia o que a outra fez.
 - Na dúvida sobre um save, nada é enviado até a pessoa escolher. O que perde fica guardado.
 - Franquia apagada não volta. Com outro nome, só bloqueia com pelo menos 2 jogos e mais da metade do total, para não barrar grupos que não têm a ver.
+
+**Rodada de 29/12/2026: pedidos para a 1.9.** Versão de teste: 1.8.9. O passo a passo para o dono está nos itens 2, 3, 6 e 9 a 11 do [guia](guia-novidades.md). **Nada foi provado com emulador, controle ou Drive reais.**
+
+**Resultado dos testes**
+- **Primeira bateria:** 668 de 670 sem tela; os 2 que falharam, de extração do Drive, passaram repetidos com o PC livre. De tela, 59 de 62 de primeira. `cloud-ui` e `wiiu-ui` passaram repetidos. `backup-ui` falhou nas duas vezes e mostrou um **defeito real**: backups de versões anteriores eram recusados, por causa da marca nova dos argumentos dos emuladores. Foi consertado, com testes novos.
+- **Repetição final**, com o código que foi para a 1.8.9: 674 de 674 sem tela; 8 de 8 de tela (`emulator-pads`, `retro-filters`, `library-background`, `focus`, `settings`, `save-home`, `retro-flow` e `pause`); e a rodada longa dos saves (`11,40,60`), com 119 de 119. Na rodada do conserto, `backup-ui`, `cloud-ui` e `wiiu-ui` passaram 3 vezes cada.
+- **Não foi feito:** a bateria inteira de tela não foi repetida depois do conserto.
+- **Instalador de teste 1.8.9**, com a chave do Google: abriu em perfil vazio.
+
+| O que entrou | Testes escritos | Falta no uso real |
+| :--- | :--- | :--- |
+| Controle nos emuladores: Dolphin, PCSX2, DuckStation, Azahar, Cemu e RPCS3, com perfis por tipo, pergunta única e desfazer | `emulator-pads.cjs` (26) e `emulator-pads-ui.cjs` | Tudo: cada emulador com cada tipo de controle |
+| Vita3K abre o jogo já instalado em vez de instalar de novo | `vita3k.cjs` (4) | Um jogo instalado e um novo |
+| Tela cheia de fábrica no Dolphin, RPCS3 e Flycast | `retro.cjs` (20) | Abrir um jogo em cada um |
+| Filtros e botões do Retrô e da Biblioteca pelo controle, sem pular nenhum | `retro-filters-ui.cjs` | Andar por todos na biblioteca real |
+| Foto no fundo da Biblioteca e a escolha do vídeo com ou sem som | `library-background.cjs` (11) e `library-background-ui.cjs` | Ver na TV, com foto e vídeo do dono |
+| Nomes limpos e mais capas nos jogos do Drive | `drive-roms.cjs` (55) e `box-art.cjs` (12) | Conferir na lista real |
+| Saves: relógio do PC acertado para trás e arquivo do launcher preso pelo Windows não atrapalham mais a cópia | `cloud.cjs` (119) e `cloud-ui.cjs` | O mesmo da rodada anterior |
+| Backup leva as escolhas de controle e aceita os de versões anteriores | `backup.cjs` (11) e `backup-ui.cjs` | Restaurar um backup antigo de verdade |
+
+**Decisões**
+- O launcher muda só as linhas de controle do emulador e guarda antes o que havia. Se a pessoa já tinha mexido, pergunta uma vez.
+- Vale o lugar do botão, e não a letra, porque a letra muda de marca para marca. **Seguir a letra** é opção.
+- No RPCS3, o controle fica num arquivo só do launcher, escolhido ao abrir. Os da pessoa não mudam.
+- O Vita3K apaga o jogo instalado ao receber o arquivo de novo. Por isso, na dúvida, o launcher não abre.
+- Os argumentos de fábrica antigos são trocados uma única vez. Os que a pessoa mudou ficam.
+
+**Rodada de 30/12/2026: mais pedidos para a 1.9.** Versão de teste: 1.8.10. O passo a passo está nos itens 1, 6 e 12 a 15 do [guia](guia-novidades.md). **Nada foi provado no uso real, e ninguém abriu de verdade os emuladores baixados.**
+
+**Revisões:** o download de emuladores foi aprovado, com um conserto. As pastas de saves foram reprovadas duas vezes, corrigidas e aprovadas.
+
+**Bateria final**, numa cópia limpa do código:
+- Tipos e compilação ok; 737 de 737 sem tela; 65 de 65 de tela, todos de primeira; e a rodada longa dos saves (`11,40,60`), com 119 de 119 em `cloud.cjs`.
+- Os de tela rodaram com as janelas fora de qualquer tela, porque o segundo monitor estava desligado. Esse ajuste ficou só na cópia.
+- **Não rodou:** `console-ask-ui`, que abre na tela principal.
+- Instalador de teste: 1.8.10. Nada foi testado com emulador baixado, conta, nuvem ou controle reais.
+
+| O que entrou | Testes escritos | Falta no uso real |
+| :--- | :--- | :--- |
+| Baixar o emulador que falta: 16, só da fonte oficial e com o sim da pessoa | `emulator-download.cjs` (23) e `emulator-store-ui.cjs` | Baixar, abrir e jogar em cada um |
+| Pastas de saves num lugar só, com Arrumar tudo, Escolher pasta e Ligar de novo | `emulator-folders.cjs` (25) e `emulator-folders-ui.cjs` | Pastas, nuvem e disco externo de verdade |
+| Menu Home: segunda confirmação se o jogo não volta a rodar; só para o emulador que o launcher abriu | `pause.cjs` (32) e `game-front.cjs` (11) | Jogos e emuladores reais; suspender e voltar |
+| RetroAchievements: diz a causa de cada falha e pede para arrumar a conta | `retro-achievements.cjs` (9) | Conta do dono com a chave certa |
+| Capas: nova tentativa sozinha, jogo novo na frente, um site fora não para os outros | `box-art.cjs` (18) | Conferir na biblioteca do dono |
+| Cores do tema claro | `contrast-ui.cjs` | Olhar na TV |
+
+**O que estava errado**
+- Na 1.8.8 e na 1.8.9, com o emulador portátil em disco desligado e outra instalação no PC, a pasta da outra podia entrar no lugar da certa. Agora, sem o programa no lugar, nenhuma pasta é procurada nem trocada.
+- A chave do RetroAchievements salva era curta demais, e o launcher não dizia. Agora ela nem é enviada, porque pode ser a senha.
+
+**Decisões**
+- Uma pasta ligada à nuvem nunca é trocada sozinha. A nuvem para, avisa, e só a pessoa liga de novo. Trocar por conta própria podia enviar um save velho por cima do bom.
+- Emulador só vem do projeto original ou do site oficial, nunca de cópia. Por isso o de Switch fica de fora. BIOS e sistema dos consoles também.
+- Das capas, 232 de 5.947 jogos ficaram sem nenhuma candidata.
 
 ## v1.8.1
 

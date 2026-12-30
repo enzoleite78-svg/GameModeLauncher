@@ -12,11 +12,11 @@ import { diskState, DriveInstaller, type DiskState, type DriveInstallOptions } f
 import { findRoms, leave, readUnit, shortId, type FoundFile, type FoundList, type FoundRom, type Left } from './driveScan';
 import { ImageCache } from './imageCache';
 import { readJson, writeJson } from './jsonFile';
-import { undisc } from './retroScan';
+import { codeTitle, undisc } from './retroScan';
 import { romStem } from './wiiu';
 import { zipSize } from './archive';
-import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, PACK_CODES, unpacks, type DriveAccount, type DriveBrowse, type DriveCode, type DriveLeft, type DriveNeed, type DriveRom, type DriveRomsView } from '../shared/driveRoms';
-import { LIMITS, parseTitle, type RetroGame } from '../shared/retro';
+import { consolesFor, DRIVE_TEXT, folderConsoles, guessConsole, PACK_CODES, safeName, unpacks, type DriveAccount, type DriveBrowse, type DriveCode, type DriveLeft, type DriveNeed, type DriveRom, type DriveRomsView } from '../shared/driveRoms';
+import { LIMITS, parseTitle, trimTail, type RetroGame } from '../shared/retro';
 import { groupKey, type RetroDigests } from '../shared/retroVersions';
 
 /** A letra e o volume: outro pendrive na mesma letra é outro disco. */
@@ -107,7 +107,8 @@ export class DriveRoms {
     const saved = readJson<Choices>(this.file('pastas.json')), list = readJson<FoundList>(this.file('lista.json'));
     this.choices = { folders: Array.isArray(saved?.folders) ? saved.folders.filter(f => typeof f?.id === 'string' && /^[\w-]{1,200}$/.test(f.id) && typeof f.name === 'string').slice(0, MAX_FOLDERS) : [],
       byFolder: record(saved?.byFolder) ? saved.byFolder : {}, byRom: record(saved?.byRom) ? saved.byRom : {}, whilePlaying: saved?.whilePlaying === true };
-    this.found = list && Array.isArray(list.roms) && Array.isArray(list.missing) && list.texts && Number.isFinite(list.at) ? { ...list, roms: list.roms.map(r => (r.problem as string) === 'folder' ? { ...r, problem: undefined } : r), left: list.left ?? {}, lost: list.lost ?? [] } : null;
+    this.found = list && Array.isArray(list.roms) && Array.isArray(list.missing) && list.texts && Number.isFinite(list.at) ? { ...list, // O nome é refeito com as regras de hoje: a lista guardada não precisa de outra busca.
+      roms: list.roms.map(r => ({ ...r, title: codeTitle(trimTail(r.title), r.folders?.[0]?.name ?? ''), ...((r.problem as string) === 'folder' && { problem: undefined }) })), left: list.left ?? {}, lost: list.lost ?? [] } : null;
     this.covers = new ImageCache(this.file('capas'), 100 * 1024 ** 2);
     const hosts = o.hosts ?? HOSTS;
     this.login = new GoogleLogin(() => this.key(), {
@@ -430,7 +431,8 @@ export class DriveRoms {
   }
   /** O jogo como o Retrô o veria, só para comparar nomes e procurar a capa. O caminho não existe. */
   private pretend(r: FoundRom, system: string): RetroGame {
-    const file = path.join(this.o.dir, 'nada', r.files[0]?.rel ?? r.title + '.wua');
+    // A pasta vai junto porque pode trazer o código do disco.
+    const file = path.join(this.o.dir, 'nada', safeName(r.folders[0]?.name ?? '') || '_', r.files[0]?.rel ?? r.title + '.wua');
     return { id: 'r' + r.id.slice(1), system, title: r.title, tags: r.tags, path: file, files: [file], size: r.size, mtime: 0, added: 0, missing: false, kind: 'rom', emulator: null, hidden: false, cover: null };
   }
 

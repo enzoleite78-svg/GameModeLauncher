@@ -1,5 +1,6 @@
 import { safeStorage } from 'electron';
 import { SCREEN_FIELDS, type ScreenCredentials } from '../shared/screenscraper';
+import { validRaKey, validRaUser, type RaAccount } from '../shared/retroAchievements';
 import type { CatalogStore } from './catalog';
 
 async function requireProtection() {
@@ -67,7 +68,8 @@ export async function saveRaCredentials(catalog: CatalogStore, raw: unknown) {
   try {
     if (raw === null) { await catalog.saveEncryptedRaCredentials(null); return; }
     const credentials = parseRa(raw);
-    if (!credentials) throw new Error();
+    // Ao abrir, a conta antiga continua valendo; ao salvar, só entra o que o site aceita.
+    if (!credentials || !validRaKey(credentials.key) || !validRaUser(credentials.username)) throw new Error();
     await requireProtection();
     await catalog.saveEncryptedRaCredentials(await safeStorage.encryptStringAsync(JSON.stringify(credentials)));
   } catch { throw new Error('Não foi possível proteger ou salvar as credenciais do RetroAchievements.'); }
@@ -85,11 +87,12 @@ export async function readRaCredentials(catalog: CatalogStore) {
   } catch { throw new Error('Não foi possível acessar as credenciais do RetroAchievements.'); }
 }
 
-export async function raUsernameMask(catalog: CatalogStore) {
+/** O que a tela pode saber da conta: nunca a chave. */
+export async function raAccount(catalog: CatalogStore): Promise<RaAccount | null> {
   const credentials = await readRaCredentials(catalog);
   if (!credentials) return null;
-  const { username } = credentials;
-  return '••••' + username.slice(Math.max(1, username.length - 4));
+  const { username, key } = credentials, wrong = !validRaKey(key) ? 'key' : !validRaUser(username) ? 'user' : undefined;
+  return { mask: '••••' + username.slice(Math.max(1, username.length - 4)), ...(wrong && { wrong }) };
 }
 
 type Provider = 'steam' | 'grid';

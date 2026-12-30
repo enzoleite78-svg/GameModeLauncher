@@ -11,6 +11,8 @@ export function setControllerGame(id?: string) { playingId = id; }
 export const gameHaptics = () => playingId ? controllerConfig.games?.[playingId]?.haptics : undefined;
 let activeIndex: number | undefined;
 export const activeController = () => activeIndex;
+/** Controle Nintendo lido como Xbox: o índice diz a letra impressa, não o lugar do botão. */
+export const tellsLetter = (pad: Gamepad) => isXInput(pad.id) && deviceFamily(controllerConfig, pad.id, pad.index) === 'nintendo';
 
 export type Action =
   | 'up' | 'down' | 'left' | 'right'
@@ -38,6 +40,17 @@ export function onAction(h: Handler, last = false) {
   };
 }
 
+const front: ((a: Action) => void)[] = [];
+/** Um aviso na frente de tudo: enquanto existir, só ele recebe as ações, mesmo que uma tela de baixo se registre de novo. */
+export function onFrontAction(h: (a: Action) => void) {
+  front.push(h);
+  return () => {
+    const i = front.indexOf(h);
+    if (i >= 0) front.splice(i, 1);
+  };
+}
+export const frontOpen = () => front.length > 0;
+
 let wake: (() => boolean) | null = null;
 const activity = new Set<() => void>();
 
@@ -62,6 +75,10 @@ function emit(a: Action) {
   if (overlay()) {
     if (performance.now() - nativeAt < 700) return;
     otherAt = performance.now();
+  }
+  if (front.length) {
+    if (!touched()) front[front.length - 1](a);
+    return;
   }
   // A camada de teclado tem prioridade sobre o modal que abriu o campo.
   if(typeof window.dispatchEvent==='function' && typeof CustomEvent!=='undefined' && !window.dispatchEvent(new CustomEvent('keyboard-action',{detail:a,cancelable:true})))return;

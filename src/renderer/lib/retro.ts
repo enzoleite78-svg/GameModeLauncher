@@ -13,6 +13,9 @@ export function setRetroState(s: RetroState | null) {
   for (const l of listeners) l(s);
 }
 
+/** A última cópia recebida, fora do React. */
+export const retroNow = () => current;
+
 let loading: Promise<void> | null = null;
 let invalidated = false;
 /** Pede o estado ao main (agrupa pedidos simultâneos). */

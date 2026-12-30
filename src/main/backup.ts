@@ -31,7 +31,7 @@ interface Checked { manifest:Manifest; hash:string; summary:BackupSummary }
 
 // O pacote leva somente dados portáteis. Instalações, comandos e credenciais são vínculos da máquina.
 export function portable(raw:Catalog):Catalog {
-  const {version,organization,franchiseMemory,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,
+  const {version,organization,franchiseMemory,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,emulatorPads,
     settings,prefsMigrated,customAvatar,soundPacks,selections,backlogs,userData,migrated}=raw;
   const library=raw.library&&{
     steamId64:raw.library.steamId64,
@@ -40,9 +40,11 @@ export function portable(raw:Catalog):Catalog {
       ({id,source,appId,name,installed,sizeBytes,playtimeMin,lastPlayed})),
   };
   const {meta,art,artHidden,versions,regionOrder,play}=raw.retro??emptyRetro();
-  return tidy({version,organization,franchiseMemory,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,
+  // A marca dos argumentos é dos emuladores deste PC, que ficam de fora.
+  const {argsVersion:_,...empty}=emptyRetro();
+  return tidy({version,organization,franchiseMemory,collections,homeSections,homeMotion,fullscreen,onboardingDone,avatar,controllers,emulatorPads,
     settings,prefsMigrated,customAvatar,soundPacks,selections,backlogs,userData,migrated,library,
-    retro:{...emptyRetro(),meta,art,artHidden,versions,regionOrder,play}});
+    retro:{...empty,meta,art,artHidden,versions,regionOrder,play}});
 }
 
 const safePart=(part:string)=>!!part&&part.length<=120&&!/^[.]|[. ]$|[<>:"\\|?*\x00-\x1f]/.test(part)&&
@@ -116,6 +118,8 @@ async function verify(root:string):Promise<Checked>{
       raw.created<=0||raw.created>8640000000000000||!Array.isArray(raw.assets)||raw.assets.length>maxFiles)
     throw new Error('Manifesto de backup incompatível.');
   const catalog=validateCatalog(raw.catalog);
+  // Cópias feitas pelas versões de teste da 1.9 levavam esta marca.
+  if(catalog.retro)delete catalog.retro.argsVersion;
   if(!isDeepStrictEqual(catalog,portable(catalog))||
      catalog.fullscreen!==undefined&&typeof catalog.fullscreen!=='boolean'||
      catalog.onboardingDone!==undefined&&typeof catalog.onboardingDone!=='boolean'||

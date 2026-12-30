@@ -210,8 +210,8 @@ export interface LauncherApi {
   /** v1.2: família do controle que mandou a última ação do pause (glyphs). */
   onPauseFamily(cb: (family: import('./controllers').Family, xinput: boolean) => void): () => void;
   onPauseRoute(cb: (route: 'home' | 'settings' | 'discord' | 'shelf') => void): () => void;
-  raUsername(): Promise<string | null>;
-  raCredentials(input: { username: string; key: string } | null): Promise<string | null>;
+  raUsername(): Promise<import('./retroAchievements').RaAccount | null>;
+  raCredentials(input: { username: string; key: string } | null): Promise<import('./retroAchievements').RaAccount | null>;
   onRaChanged(cb: () => void): () => void;
   retroAchievements(id: string, refresh?: boolean): Promise<import('./retroAchievements').RaResult>;
   screenStatus(): Promise<import('./screenscraper').ScreenStatus>;
@@ -231,6 +231,11 @@ export interface LauncherApi {
   retroUpdateEmulator(id: string, patch: { name?: string; args?: string; systems?: string[] }): Promise<RetroState>;
   retroEmulatorWorkdir(id: string, reset: boolean): Promise<RetroState | null>;
   retroRemoveEmulator(id: string): Promise<RetroState>;
+  /** Controle nos emuladores (v1.9): a API está explicada no fim de shared/emulatorPads.ts. */
+  retroPads(emulatorId?: string): Promise<import('./emulatorPads').PadsView>;
+  retroPadsSet(change: import('./emulatorPads').PadsChange): Promise<import('./emulatorPads').PadsView>;
+  retroPadsDo(id: string, action: import('./emulatorPads').PadsAction): Promise<import('./emulatorPads').PadsView>;
+  onRetroPads(cb: (view: import('./emulatorPads').PadsView) => void): () => void;
   retroConfigureEmulator(id: string): Promise<void>;
   onEmulatorConfig(cb: (id: string | null) => void): () => void;
   retroTestEmulator(id: string): Promise<{ ok: boolean; message: string }>;
@@ -303,6 +308,11 @@ export interface LauncherApi {
   cloudPlan(emulators?: string[]): Promise<import('./cloud').CloudPlan>;
   /** Mostra ao launcher onde fica uma pasta de saves que ele não achou. false = cancelou. */
   cloudPlace(emulator: string, slug: string): Promise<boolean>;
+  /** v1.9: pastas de saves dos emuladores em um lugar só. A explicação está no fim de shared/emulatorFolders.ts. */
+  emulatorFolders(): Promise<import('./emulatorFolders').EmulatorFoldersView>;
+  emulatorFoldersFix(): Promise<import('./emulatorFolders').EmulatorFoldersFix>;
+  emulatorFolderChoose(emulator: string, slug: string): Promise<import('./emulatorFolders').FolderPick | null>;
+  emulatorFolderUse(token: string): Promise<import('./emulatorFolders').FolderPick>;
   /** Confere os saves de um jogo com a nuvem. Só lê. */
   cloudTest(id: string): Promise<import('./cloud').CloudTest>;
   cloudPick(id: string, key: string): Promise<import('./cloud').CloudOption | null>;
@@ -327,6 +337,18 @@ export interface LauncherApi {
   onCloudNotice(cb: (n: import('./cloud').CloudNotice) => void): () => void;
   onCloudConflict(cb: (c: { id: string; key: string }) => void): () => void;
   onSaveHomeProgress(cb: (p: import('./saveHome').SaveHomeProgress) => void): () => void;
+  /** Baixar emuladores do lugar oficial. A explicação e os dados de teste estão no fim de shared/emulatorStore.ts. */
+  emulatorStore(): Promise<import('./emulatorStore').StoreView>;
+  /** O que falta para abrir, só com o que está neste PC. Rápido e sem internet. */
+  emulatorStoreNeeds(target: { game: string } | { system: string }): Promise<import('./emulatorStore').StoreNeeds>;
+  /** null = não falta emulador. Só consulta, não baixa. */
+  emulatorStoreOffer(target: import('./emulatorStore').StoreTarget): Promise<import('./emulatorStore').StoreOffer | null>;
+  /** O "sim" da pessoa. disk null = o disco sugerido. Devolve o id do pedido. */
+  emulatorStoreGet(token: string, disk: string | null): Promise<string>;
+  emulatorStoreJob(id: string, action: import('./emulatorStore').StoreAction): Promise<void>;
+  /** Abre no navegador uma página oficial de `links`. */
+  emulatorStoreLink(preset: string, link: string): Promise<void>;
+  onEmulatorStore(cb: (jobs: import('./emulatorStore').StoreJob[]) => void): () => void;
   retroDetect(): Promise<DetectCandidate[] | null>;
   retroAddDetected(tokens: string[]): Promise<RetroState>;
   onRetroChanged(cb: () => void): () => void;
@@ -428,9 +450,11 @@ export interface LauncherApi {
   music(): Promise<import('./settings').MusicTrack | null>;
   importMusic(): Promise<import('./settings').MusicTrack | null>;
   removeMusic(): Promise<void>;
-  libraryVideo(): Promise<import('./libraryBackground').LibraryVideo | null>;
+  libraryVideo(): Promise<import('./libraryBackground').LibraryFile | null>;
   /** Abre o seletor do Windows. null = desistiu. */
-  libraryVideoChoose(): Promise<import('./libraryBackground').LibraryVideo | null>;
+  libraryVideoChoose(): Promise<import('./libraryBackground').LibraryFile | null>;
+  libraryPhoto(): Promise<import('./libraryBackground').LibraryFile | null>;
+  libraryPhotoChoose(): Promise<import('./libraryBackground').LibraryFile | null>;
   profiles(): Promise<import('./profiles').ProfilesState>;
   createProfile(input: import('./profiles').ProfileInput, retro: boolean): Promise<import('./profiles').ProfilesState>;
   editProfile(id: string, input: import('./profiles').ProfileInput): Promise<import('./profiles').ProfilesState>;

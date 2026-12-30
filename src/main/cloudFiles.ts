@@ -21,6 +21,13 @@ const ignored = (rel: string) => {
 export class SaveBusy extends Error {}
 const powerOf2 = (n: number) => n >= 512 && (n & (n - 1)) === 0;
 
+/** Põe no lugar um arquivo do próprio launcher. O antivírus ou o indexador do Windows pode prender o antigo por um instante. Nunca para saves. */
+export async function swapIn(temp: string, target: string) {
+  for (let wait = 20; ; wait *= 2) try { return await fs.rename(temp, target); } catch (err) {
+    if (wait > 320 || !['EPERM', 'EACCES', 'EBUSY'].includes((err as NodeJS.ErrnoException).code ?? '')) throw err;
+    await new Promise(r => setTimeout(r, wait));
+  }
+}
 /** SHA-256 e, na mesma leitura, se o arquivo está em branco (tudo 0x00 ou tudo 0xFF). */
 export async function hashFile(file: string, copy?: (chunk: Buffer) => Promise<unknown> | void) {
   const handle = await fs.open(file, 'r');

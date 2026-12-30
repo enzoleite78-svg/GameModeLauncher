@@ -489,6 +489,15 @@ test('chave do Google: recusa outro arquivo e não vaza', async t => {
   assert.deepEqual([state.state, state.ownKey], ['signed-out', true]); assert.ok(!JSON.stringify(state).includes('segredo'));
   assert.ok(!w.read('nuvem/conta.json').includes('segredo-teste'));
 });
+test('conta: sair ao mesmo tempo que outra gravação não perde nenhuma das duas', async t => {
+  const w = place(t), { s } = service(t, w); w.put('certo.json', JSON.stringify(KEY));
+  for (let i = 0; i < 5; i++) {
+    await s.enter(); await Promise.all([s.leave(), s.useKey(w.at('certo.json')), s.save({ name: 'conta ' + i })]);
+    const saved = JSON.parse(Buffer.from(w.read('nuvem/conta.json'), 'base64'));
+    assert.deepEqual([saved.token, saved.key?.id, saved.name], [undefined, KEY.installed.client_id, 'conta ' + i]); assert.equal((await s.state()).state, 'signed-out');
+    assert.equal((await service(t, w).s.state()).ownKey, true, 'reaberto do disco');
+  }
+});
 test('decidir: a mesma pasta em dois jogos novos não vira conflito quando é igual', () => {
   const f = [{ caminho: 'a', tamanho: 1, sha256: sha('a') }];
   assert.equal(decide({ base: null }, { files: f, blank: false, bytes: 1, newest: 1 }, { atual: { numero: 1, arquivos: f, nomeAparelho: 'x' } }).status, 'synced');
@@ -602,6 +611,13 @@ test('conta: corrida entre PCs tenta de novo e a mudança feita no meio não se 
   assert.deepEqual([...b.catalog.accountState.userData.favorites].sort(), ['steam:1', 'steam:2', 'steam:7', 'steam:8']);
   assert.equal(join({ a: 1, b: 2 }, { a: 1, b: 2 }, { a: 5 }).b, undefined); assert.equal(join({ a: 1 }, { a: 2 }, { a: 3 }).a, 2); assert.equal(join(undefined, { a: 2 }, { a: 3 }).a, 3);
   assert.ok(joinEntries(trophies(), trophies(0, 1, 2)).every(e => e.unlocked)); assert.equal(joinEntries(trophies(0), trophies())[0].unlocked, true);
+  // Steam e RetroAchievements põem as ganhas primeiro: cada PC tem uma ordem, e a soma não pode perder nem repetir.
+  const own = (...names) => names.map(n => ({ name: n.toUpperCase(), description: '', icon: null, unlocked: n !== n.toLowerCase() }));
+  assert.deepEqual(joinEntries(own('A', 'b', 'c'), own('B', 'a', 'c')).map(e => e.name + e.unlocked), ['Atrue', 'Btrue', 'Cfalse']);
+  // Nome repetido no mesmo jogo: a descrição separa. Lista estragada pela junção antiga: volta a ficar inteira.
+  const twin = (d, unlocked) => ({ name: 'Igual', description: d, icon: null, unlocked });
+  assert.deepEqual(joinEntries([twin('q', true), twin('p', false)], [twin('p', true), twin('q', false)]).map(e => e.description + e.unlocked), ['qtrue', 'ptrue']);
+  for (const [x, y] of [[own('B', 'B', 'c'), own('A', 'b', 'c')], [own('A', 'b', 'c'), own('B', 'B', 'c')]]) assert.deepEqual(joinEntries(x, y).map(e => e.name + e.unlocked), ['Atrue', 'Btrue', 'Cfalse']);
 });
 
 test('robô dos emuladores: acha as pastas, sugere a da nuvem e não toca nas do GameModeSync', async t => {
@@ -780,9 +796,13 @@ async function steamPc(t, w, n, extra = {}) {
   const own = { at: (...p) => w.at(n, ...p), put: (f, b) => w.put(n + '/' + f, b), read: f => w.read(n + '/' + f), has: f => w.has(n + '/' + f) };
   own.put('steam/userdata/7/10/remotecache.vdf', `"10"{"ChangeNumber" "3" ${entry('Nuvem/1.sav', 2)}}`); fs.mkdirSync(own.at('Docs/Nuvem'), { recursive: true });
   const { s, seen } = service(t, own, { deviceName: n, steamAccount: () => '7', fixture: w.at('drive'), steamWait: 60, database: new SaveDatabase(own.at('banco.json'), null), ...extra });
-  cloudState(own, 10, 'synchronized'); await s.enter();
+  // A Steam de verdade anota de novo a cada partida. Sem isso, um teste de mais de 3 s passaria a ser "a Steam ainda não confirmou". Se o teste mexeu na data, ela fica como ele deixou.
+  const marks = new Map(), put = own.put, when = f => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs, state = x => cloudState(own, 10, x);
+  own.put = (f, b) => { put(f, b); if (f.endsWith('/localconfig.vdf')) marks.set(own.at(f), when(own.at(f))); };
+  for (const k of ['after', 'cycle', 'run']) { const real = s[k].bind(s); s[k] = (...x) => { for (const [f, at] of marks) if (when(f) === at) { const now = new Date(); fs.utimesSync(f, now, now); marks.set(f, when(f)); } return real(...x); }; }
+  state('synchronized'); await s.enter();
   const connect = async (cloudId = null) => { const o = await s.options('steam:10', 'steam:10'); return s.connect(o.options[0].token, cloudId); };
-  return { ...own, s, seen, connect, save: b => own.put('Docs/Nuvem/1.sav', b), now: () => own.read('Docs/Nuvem/1.sav'), state: x => cloudState(own, 10, x) };
+  return { ...own, s, seen, connect, save: b => own.put('Docs/Nuvem/1.sav', b), now: () => own.read('Docs/Nuvem/1.sav'), state };
 }
 const drive = async (w, s) => (await s.versions('steam:10')).length;
 test('modo cópia: dois PCs revezando pela Steam não viram conflito e o Drive nunca é trazido sozinho', async t => {
@@ -1371,13 +1391,13 @@ test('rede de segurança: mudança sem explicação guarda a versão que sai, av
     for (let i = 1; i < 14; i++) await g.play({ open: () => g.put('jogo.log', 'aberto em ' + i), end: () => g.a.save('s' + i) });
     // Um log que muda em toda abertura só chama atenção na primeira.
     assert.ok((await stars()).length <= 1, 'uso normal'); const good = await g.count();
-    await g.play({ pre: () => g.a.save('nunca visto'), end: () => g.a.save('jogado dele') }); assert.equal(g.state().status, 'synced'); assert.match(g.state().detail, new RegExp(`a versão ${good}, de antes, ficou guardada`)); await g.a.s.view('steam:10', true); assert.match(g.state().detail, /ficou guardada/, 'o aviso não some na conferência seguinte');
+    await g.play({ pre: () => g.a.save('nunca visto'), end: () => g.a.save('jogado dele') }); assert.equal(g.state().status, 'synced', g.state().detail); assert.match(g.state().detail, new RegExp(`a versão ${good}, de antes, ficou guardada`)); await g.a.s.view('steam:10', true); assert.match(g.state().detail, /ficou guardada/, 'o aviso não some na conferência seguinte');
     for (let i = 0; i < 12; i++) await g.play({ end: () => g.a.save('mais ' + i) }); assert.ok((await stars()).includes(good), 'continua lá depois da fila das 10'); assert.doesNotMatch(g.state().detail, /guardada/);
     assert.equal((await g.list()).find(v => v.number === good).reason, 'guardada');
     // Um save desconhecido que a própria Steam desfez uma vez passa por coisa do jogo: na segunda, a versão boa fica guardada.
-    await g.play({ pre: () => g.a.save('de fora'), end: () => g.a.save('mais 11') }); const kept = await g.count(); await g.play({ pre: () => g.a.save('de fora'), end: () => g.a.save('jogado do de fora') }); assert.ok((await stars()).includes(kept), 'a segunda também guarda');
+    await g.play({ pre: () => g.a.save('de fora'), end: () => g.a.save('mais 11') }); const kept = await g.count(); await g.play({ pre: () => g.a.save('de fora'), end: () => g.a.save('jogado do de fora') }); assert.ok((await stars()).includes(kept), 'a segunda também guarda: ' + g.state().detail);
     // Muitas seguidas ficam só com as três últimas, e a pessoa pode assumir uma delas.
-    let asks = 0; for (let i = 0; i < 6; i++) { await g.play(); g.a.save('estranho ' + i); const l = await g.link(); l.trip = undefined; await g.a.s.cycle(); if (g.state().status !== 'synced') { asks++; assert.match(g.state().detail, /mudou várias vezes/); assert.equal(await g.a.s.run('steam:10', 'local').then(r => r.status), 'synced'); } assert.ok((await g.list()).filter(v => v.reason === 'guardada').length <= 3); } assert.equal(asks, 1, 'pergunta antes de soltar a primeira, e só uma vez');
+    let asks = 0; for (let i = 0; i < 6; i++) { await g.play(); g.a.save('estranho ' + i); const l = await g.link(); l.trip = undefined; await g.a.s.cycle(); if (g.state().status !== 'synced') { asks++; assert.match(g.state().detail, /mudou várias vezes/); const r = await g.a.s.run('steam:10', 'local'); assert.equal(r.status, 'synced', r.detail); } assert.ok((await g.list()).filter(v => v.reason === 'guardada').length <= 3); } assert.equal(asks, 1, 'pergunta antes de soltar a primeira, e só uma vez');
     const own = (await stars())[0]; await g.a.s.sync.forever('steam:10', own, true); for (let i = 0; i < 6; i++) { g.a.save('outro ' + i); const l = await g.link(); l.trip = undefined; await g.a.s.cycle(); } assert.ok((await stars()).includes(own)); assert.ok((await g.list()).filter(v => v.reason === 'guardada').length <= 3);
   }
 });
@@ -1830,4 +1850,29 @@ test('conflito na Steam: a lista dela só libera a pasta que ela confirma, na pr
   // Trocar a pasta do Drive segue a mesma regra.
   a.save('mudou aqui'); await assert.rejects(a.s.swap('steam:10', null), /feche e abra a Steam/); assert.equal(await drive(w, a.s), 1);
   list(['Nuvem/1.sav', 'mudou aqui']); assert.equal((await a.s.swap('steam:10', null)).status, 'synced');
+});
+test('rede de segurança: com a Steam demorando a confirmar nada é enviado, e a versão boa fica guardada quando ela confirma', async t => {
+  const g = await game(t, true), mark = g.a.at('steam/userdata/7/config/localconfig.vdf'); for (const i of [1, 2]) await g.play({ end: () => g.a.save('s' + i) }); const good = await g.count();
+  // PC lento: a anotação da Steam continua a de antes da partida.
+  const at = Date.now() / 1000 - 60; fs.utimesSync(mark, at, at); await g.play({ pre: () => g.a.save('nunca visto'), end: () => g.a.save('jogado dele') }); for (let i = 0; i < 3; i++) await g.play({ end: () => g.a.save('mais ' + i) });
+  assert.equal(await g.count(), good, 'nada sai antes da Steam'); assert.notEqual(g.state().status, 'synced');
+  g.a.state('synchronized'); await g.a.s.cycle(); assert.equal(await g.count(), good + 1); assert.equal((await g.list()).find(v => v.number === good).reason, 'guardada');
+});
+test('rede de segurança: relógio do PC que volta depois de uma partida não deixa a versão boa sem guardar nem prende a cópia', async t => {
+  const real = Date.now; t.after(() => { Date.now = real; });
+  for (const back of [0, 3_600_000]) for (const mirror of [true, false]) {
+    const g = await game(t, mirror); await g.play({ end: () => g.a.save('s1') });
+    // Fechou com o relógio uma hora à frente (ou, sem erro nenhum, há uma hora). Depois ele foi acertado.
+    Date.now = () => real() + (back || -3_600_000); await g.play({ end: () => g.a.save('s2') }); Date.now = real; g.a.state('synchronized'); await g.a.s.cycle(); const good = await g.count();
+    g.a.save('estranho'); await g.a.s.cycle(); assert.equal(await g.count(), good + 1, `cópia parada: ${back} ${mirror}`); assert.equal((await g.list()).find(v => v.number === good).reason, 'guardada', `sem guardar: ${back} ${mirror}`);
+  }
+});
+test('gravação do launcher: o Windows prendendo o arquivo por um instante não perde a anotação, e preso de vez é erro', async t => {
+  const w = place(t), a = pc(w, 'A'), fp = require('node:fs/promises'), real = fp.rename; w.put('a/1', 'um'); await a.connect('j', 'J', w.at('a'), null); w.put('a/1', 'dois'); let left = 2, hits = 0;
+  const busy = code => { fp.rename = async (x, y) => { if (/saves\.json$|jogo\.json$/.test(String(y)) && left-- > 0) { hits++; throw Object.assign(new Error('preso'), { code }); } return real(x, y); }; };
+  try {
+    for (const code of ['EPERM', 'EACCES', 'EBUSY']) { left = 2; hits = 0; busy(code); w.put('a/1', code); assert.equal((await a.sync('j', null)).status, 'synced', code); assert.equal(hits, 2); }
+    left = Infinity; w.put('a/1', 'preso'); assert.equal((await a.sync('j', null)).status, 'error');
+  } finally { fp.rename = real; }
+  assert.equal((await a.sync('j', null)).status, 'synced');
 });

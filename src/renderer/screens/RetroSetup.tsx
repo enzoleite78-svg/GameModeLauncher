@@ -16,9 +16,13 @@ import { RetroFolders, RetroBios, RetroShader } from '../components/RetroRuntime
 import { showSecondScreen } from '../components/SecondScreen';
 import { ArtEngine } from '../components/ArtFinder';
 import { SaveHomeAllModal, SaveHomeButtons, SaveHomeModal, SaveHomeNote, SaveHomePanel } from '../components/SaveHome';
-import { EmulatorCloudModal, EmulatorCloudPanel } from '../components/EmulatorCloud';
+import { EmulatorCloudModal } from '../components/EmulatorCloud';
+import { EmulatorStoreDialog, storeHas } from '../components/EmulatorStore';
+import { EmulatorFoldersDialog, EmulatorFoldersPanel } from '../components/EmulatorFolders';
 import { SystemCloud } from '../components/SystemCloud';
 import type { SaveHomeState } from '../../shared/saveHome';
+import { ConfigureEmulator } from '../components/ConfigureEmulator';
+import { EmulatorPadsDialog, PadsSwitch, padsStatus, useEmulatorPads, type PadsData } from '../components/EmulatorPads';
 import { RetroScraperSettings } from '../components/RetroScraper';
 import { RetroRegionsPanel } from '../components/RetroVersions';
 import { Modal, TextPad, nav } from '../components/Modal';
@@ -37,7 +41,10 @@ type ModalState =
   | { kind: 'cheevos'; id: string }
   | { kind: 'saves'; id: string; undo: boolean }
   | { kind: 'saves-all' }
+  | { kind: 'pads'; id: string }
   | { kind: 'cloud'; ids?: string[]; back: string }
+  | { kind: 'folders'; id?: string }
+  | { kind: 'store'; system?: string; back: string }
   | { kind: 'detect'; list: DetectCandidate[] }
   | { kind: 'remove'; id: string };
 
@@ -70,6 +77,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
   const emulators = state?.data.emulators;
   const loadHome = useCallback(() => { window.api.saveHome().then(setHome, () => setHome(null)); }, []);
   useEffect(() => { if (view === 'emulators') loadHome(); }, [view, emulators, loadHome]);
+  const pads = useEmulatorPads(emulators, view === 'emulators');
 
   useLayoutEffect(() => { enterScreen('retro-setup-' + view, view === 'systems' ? 'rs-sys-' + SYSTEMS[0].id : view === 'emulators' ? 'rs-tab-emus' : 'rs-tab-sources'); }, [view, !!state]);
 
@@ -113,6 +121,7 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
             Emuladores <small>{emus.length}</small></button>
           <button {...nav('rs-tab-sources')} className={view === 'sources' ? 'active' : ''} onClick={() => setView('sources')}>Fontes de artes e dados</button>
           <button {...nav('rs-second-screen')} onClick={showSecondScreen}>Segunda tela</button>
+          {!window.api.safeMode && <button {...nav('rs-store')} disabled={catalogReadOnly} onClick={() => setModal({ kind: 'store', system: view === 'systems' ? sel : undefined, back: 'rs-store' })}>Baixar emulador</button>}
           <button {...nav('rs-detect')} disabled={catalogReadOnly || busy} onClick={detect}>Detectar emuladores numa pasta</button>
           <button {...nav('rs-scan-all')} disabled={catalogReadOnly || busy} onClick={() => call(() => window.api.retroScan(null), 'Leitura concluída.')}>
             {busy ? 'Lendo…' : 'Escanear tudo'}</button>
@@ -140,10 +149,12 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
         </div>
       ) : (
         view === 'sources' ? <div className="rs-emus"><ArtEngine toast={toast} /><RetroRegionsPanel state={state} /><RetroAchievementSettings /><RetroScraperSettings data={data} /></div> : <div className="rs-emus">
-          {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Adicione pelo detalhe de um console ou use "Detectar".</p>}
-          <EmulatorCloudPanel emulators={emus.length} open={() => setModal({ kind: 'cloud', back: 'rs-cloud-open' })} />
+          {!emus.length && <p className="rs-empty">Nenhum emulador cadastrado. Use "Baixar emulador", adicione pelo detalhe de um console ou use "Detectar".</p>}
+          {!!emus.length && <EmulatorFoldersPanel open={() => setModal({ kind: 'folders' })} />}
           <SaveHomePanel home={home} toast={toast} changed={setHome} busy={busy} all={() => setModal({ kind: 'saves-all' })} />
-          {emus.map(e => <EmulatorCard key={e.id} emu={e} call={call} busy={busy} toast={toast} home={home} changed={setHome}
+          {!!emus.length && <section className="rs-emu"><div className="rs-emu-head"><strong>Controle nos emuladores</strong></div>
+            <p className="rs-note">{pads.error || 'Os botões de cada tipo de controle ficam em Controle, dentro de cada emulador abaixo.'}</p><PadsSwitch pads={pads} /></section>}
+          {emus.map(e => <EmulatorCard key={e.id} emu={e} pads={pads} call={call} busy={busy} toast={toast} home={home} changed={setHome}
             saves={undo => setModal({ kind: 'saves', id: e.id, undo })}
             edit={kind => setModal({ kind, id: e.id })} />)}
         </div>
@@ -156,19 +167,23 @@ export function RetroSetup({ exit, toast }: { exit: () => void; toast: Toast }) 
           closeModal('rs-emu');
           if (r) { sfx.accept(); toast(r.warning ?? (r.folders.length ? `Emulador cadastrado. Já encontrei: ${r.folders.join(' e ')}.` : 'Emulador cadastrado.'), r.warning ? 'warn' : 'ok'); setRetroState(r.state); void offerCloud([r.id], 'rs-emu'); }
         }}
+        store={!window.api.safeMode && storeHas(modal.system) ? () => setModal({ kind: 'store', system: modal.system, back: 'rs-add-emu' }) : undefined}
         detect={() => { setModal(null); void detect(); }} />}
+      {modal?.kind === 'store' && <EmulatorStoreDialog start={modal.system} toast={toast} close={() => closeModal(modal.back)} />}
       {modal?.kind === 'args' && <ArgsEditor emu={emus.find(e => e.id === modal.id)!} call={call}
         close={() => closeModal('rs-args-' + modal.id)} />}
       {modal?.kind === 'systems' && <SystemsPicker emu={emus.find(e => e.id === modal.id)!} call={call}
         close={() => closeModal('rs-systems-' + modal.id)} />}
       {modal?.kind === 'cheevos' && <CheevosModal emu={emus.find(e => e.id === modal.id)!} call={call}
         close={() => closeModal('rs-cheevos-' + modal.id)} />}
+      {modal?.kind === 'pads' && <EmulatorPadsDialog id={modal.id} pads={pads} toast={toast} close={() => closeModal('rs-pads-' + modal.id)} />}
       {modal?.kind === 'saves' && <SaveHomeModal id={modal.id} undo={modal.undo} toast={toast}
         close={() => { closeModal('rs-saves-' + modal.id); loadHome(); }} />}
       {modal?.kind === 'saves-all' && home && <SaveHomeAllModal home={home} names={new Map(emus.map(e => [e.id, e.name]))} toast={toast} changed={setHome}
         close={() => { closeModal('rs-home-open'); loadHome(); }} />}
       {modal?.kind === 'detect' && <DetectList list={modal.list} call={call} close={() => closeModal('rs-detect')} added={before => { closeModal('rs-detect'); void window.api.retroState().then(s => offerCloud(s.data.emulators.filter(e => !before.includes(e.id)).map(e => e.id), 'rs-detect')); }} known={emus.map(e => e.id)} />}
       {modal?.kind === 'cloud' && <EmulatorCloudModal ids={modal.ids} toast={toast} close={() => closeModal(modal.back)} />}
+      {modal?.kind === 'folders' && <EmulatorFoldersDialog start={modal.id} close={() => closeModal(modal.id ? 'rs-folders-' + modal.id : 'rs-folders-open')} />}
       {modal?.kind === 'remove' && (() => {
         const emu = emus.find(e => e.id === modal.id)!;
         return <Modal initial="rs-remove-no" close={() => closeModal('rs-remove-' + modal.id)}>
@@ -416,11 +431,11 @@ function ModelSection({ id, info, call, busy }: { id: string; info?: ModelInfo; 
 }
 
 /** Um emulador cadastrado: comando (prévia), consoles, pasta de trabalho, testar, remover. */
-function EmulatorCard({ emu, call, busy, toast, edit, home, saves, changed }: {
-  changed: (s: SaveHomeState) => void; home: SaveHomeState | null; saves: (undo: boolean) => void; emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove' | 'cheevos') => void;
+function EmulatorCard({ emu, pads, call, busy, toast, edit, home, saves, changed }: {
+  pads: PadsData; changed: (s: SaveHomeState) => void; home: SaveHomeState | null; saves: (undo: boolean) => void; emu: Emulator; call: Call; busy: boolean; toast: Toast; edit: (kind: 'args' | 'systems' | 'remove' | 'cheevos' | 'pads' | 'folders') => void;
 }) {
   const cheevosMenu = emu.preset ? CHEEVOS_MENUS[emu.preset] : undefined;
-  const ro = catalogReadOnly || busy;
+  const ro = catalogReadOnly || busy, mine = pads.view?.emulators.find(e => e.id === emu.id), pad = mine && padsStatus(mine, pads.view!.config.on);
   return (
     <div className="rs-emu">
       <div className="rs-emu-head">
@@ -431,7 +446,10 @@ function EmulatorCard({ emu, call, busy, toast, edit, home, saves, changed }: {
       <p className="rs-note">Pasta de trabalho: {emu.workdir ?? 'a do emulador'}</p>
       <SaveHomeNote home={home} id={emu.id} />
       {cheevosMenu && <p className="rs-note">RetroAchievements: ligue no próprio emulador em {cheevosMenu}.</p>}
+      {pad && <p className="rs-note rs-pads-note">Controle: <b>{pad.title}</b></p>}
       <div className="rs-actions">
+        <button {...nav('rs-pads-' + emu.id)} disabled={busy} onClick={() => edit('pads')}>Controle</button>
+        <button {...nav('rs-folders-' + emu.id)} disabled={busy} onClick={() => edit('folders')}>Pastas de saves</button>
         <ConfigureEmulator id={emu.id} nk={'rs-configure-' + emu.id} name={emu.name} toast={toast} />
         <SaveHomeButtons home={home} id={emu.id} busy={ro} toast={toast} open={saves} changed={changed} />
         {emu.preset === 'retroarch' && <button {...nav('rs-cheevos-' + emu.id)} disabled={busy} onClick={() => edit('cheevos')}>Ligar conquistas no RetroArch</button>}
@@ -496,16 +514,17 @@ function CheevosModal({ emu, call, close }: { emu: Emulator; call: Call; close: 
 }
 
 /** Escolha do emulador a cadastrar: presets que atendem o console, Personalizado ou Detectar numa pasta. */
-function AddEmulator({ system, close, pick, detect }: {
-  system: string; close: () => void; pick: (preset: string | null) => void; detect: () => void;
+function AddEmulator({ system, close, pick, detect, store }: {
+  store?: () => void; system: string; close: () => void; pick: (preset: string | null) => void; detect: () => void;
 }) {
   const presets = EMULATOR_PRESETS.filter(p => p.systems.includes(system));
   return <Modal initial={presets.length ? 'rs-preset-0' : 'rs-preset-custom'} close={close}>
     <h2 id="folder-title">Adicionar emulador — {systemById(system)?.name}</h2>
-    <p>Escolha o emulador e depois o arquivo .exe dele. Nada é baixado.</p>
+    <p>Já tem o emulador? Escolha qual é e depois o arquivo .exe dele. Se não tem, o launcher baixa do site oficial.</p>
     <div className="membership">
       {presets.map((p, i) => <button key={p.id} {...nav('rs-preset-' + i)} onClick={() => pick(p.id)}>
         {p.name}<small>{p.exes[0]}</small></button>)}
+      {store && <button {...nav('rs-preset-store')} onClick={store}>Baixar do site oficial</button>}
       <button {...nav('rs-preset-custom')} onClick={() => pick(null)}>Outro (personalizado)</button>
       <button {...nav('rs-preset-detect')} onClick={detect}>Procurar emuladores numa pasta</button>
     </div>
@@ -582,17 +601,4 @@ function ConsoleSoundSwitch({ toast }: { toast: (text: string, tone?: 'info' | '
     onClick={() => void updateSettings({ consoleSound: !on }).catch(() => toast('Não foi possível salvar a preferência.', 'warn'))}>
     Som ao trocar de console <i />
   </button>;
-}
-
-/** v1.3: abre o emulador sem jogo. O controle vira mouse até apertar Guide ou fechar o emulador. */
-function ConfigureEmulator({ id, nk, name, toast }: { id: string; nk: string; name: string; toast: Toast }) {
-  const [open, setOpen] = useState(false);
-  useEffect(() => window.api.onEmulatorConfig(on => setOpen(on === id)), [id]);
-  if (window.api.safeMode) return null;
-  return <button {...nav(nk)} aria-disabled={open} onClick={() => {
-    if (open) return;
-    void window.api.retroConfigureEmulator(id)
-      .then(() => toast(name + ' aberto. O analógico move o mouse, A clica e Guide sai do modo mouse.', 'info'))
-      .catch(err => toast(ipcMessage(err, 'Não foi possível abrir o emulador.'), 'warn'));
-  }}>{open ? 'Emulador aberto' : 'Configurar emulador'}</button>;
 }

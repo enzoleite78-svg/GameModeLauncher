@@ -5,6 +5,7 @@ import { badgeText, useCloudBadge } from '../lib/cloud';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage } from '../lib/retro';
 import { sfx } from '../lib/sound';
+import { outOfCloud, StoppedFolders, useEmulatorFolders } from './EmulatorFolders';
 import { Modal, nav } from './Modal';
 import { Toggle } from './SettingRows';
 import './cloud.css';
@@ -113,7 +114,7 @@ function ModeModal({ slot, toast, close, choose }: { slot: CloudSlot; toast: Toa
   </Modal>;
 }
 /** O GameModeSync saiu do PC: o launcher assume as pastas dele, só depois do sim. */
-function AdoptModal({ toast, close }: { toast: Toast; close: () => void }) {
+export function AdoptModal({ toast, close }: { toast: Toast; close: () => void }) {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<CloudAdopted>();
   const run = async () => {
@@ -150,6 +151,15 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
     const stop = window.api.onCloudChanged(() => void load());
     return () => { active.current = false; stop(); };
   }, [load]);
+  /** Botão que abriu a janela e ainda está desativado: a pasta trocada pode estar sincronizando. `at` = onde o foco esperou. */
+  const waiting = useRef<{ id: string; at: Element | null } | null>(null);
+  useLayoutEffect(() => {
+    const w = waiting.current;
+    if (!w) return;
+    // Outra janela abriu ou a pessoa já foi para outro item: o foco fica com ela.
+    if (dialog || document.activeElement !== w.at && document.activeElement !== document.body) waiting.current = null;
+    else if (focusByKey(w.id, false)) waiting.current = null;
+  }, [view, dialog]);
   if (!view) return null;
   const run = async (slot: CloudSlot) => {
     try {
@@ -163,7 +173,13 @@ export function CloudPanel({ id, toast }: { id: string; toast: Toast }) {
   const back = () => {
     const key = dialog?.slot.key;
     setDialog(null);
-    requestAnimationFrame(() => { if (![...(dialog?.kind === 'swap' ? ['cloud-swap-'] : dialog?.kind === 'mode' ? ['cloud-mode-'] : []), 'cloud-sync-', 'cloud-solve-', 'cloud-connect-', 'cloud-swap-'].some(k => focusByKey(k + key, false))) focusByKey('game-play', false); });
+    requestAnimationFrame(() => {
+      const ids = [...(dialog?.kind === 'swap' ? ['cloud-swap-'] : dialog?.kind === 'mode' ? ['cloud-mode-'] : []), 'cloud-sync-', 'cloud-solve-', 'cloud-connect-', 'cloud-swap-'].map(k => k + key);
+      const first = ids.find(id => document.querySelector(`[data-nav-key="${CSS.escape(id)}"]`));
+      if (first && focusByKey(first, false)) return;
+      if (!ids.some(id => focusByKey(id, false)) && !focusByKey('cloud-folder-' + key, false)) focusByKey('game-play', false);
+      if (first) waiting.current = { id: first, at: document.activeElement };
+    });
   };
   const steam = view.kind === 'steam' ? STEAM[view.steam ?? 'idle'] : null;
   /** Só com prova: a nuvem da Steam está ligada e já sincronizou este jogo. */
@@ -466,8 +482,11 @@ export function CloudSettings({ toast }: { toast: Toast }) {
   const [adopting, setAdopting] = useState(false);
   const load = useCallback(() => { void window.api.cloudOverview().then(setView).catch(() => {}); }, []);
   useEffect(() => { load(); return window.api.onCloudChanged(load); }, [load]);
+  // Olhar as pastas dos emuladores só interessa quando alguma está ligada.
+  const folders = useEmulatorFolders(!!view?.entries.some(e => e.key.startsWith('emu:'))).view;
   if (!view) return null;
-  const { account, entries, launcher } = view, on = account.state === 'connected';
+  const { account, entries, launcher } = view, on = account.state === 'connected', stopped = on ? outOfCloud(folders, folders?.emulators.map(e => e.id) ?? [], false).filter(i => entries.some(e => e.key === i.folder.key)) : [];
+  const halted = (key: string) => stopped.some(i => i.folder.key === key);
   return <>
     <section className="set-group cloud-panel" aria-label="Conta"><h3>Google Drive</h3>
       {on ? <><p className="setting-note">Conectado{account.name ? ` como ${account.name}` : ''}.{account.free != null ? ` ${size(account.free)} livres.` : ''} {view.folder ? ` Os saves ficam na pasta ${view.folder} do seu Drive.` : ''}</p>
@@ -486,7 +505,8 @@ export function CloudSettings({ toast }: { toast: Toast }) {
     </section>}
     <section className="set-group cloud-panel" aria-label="Jogos na nuvem"><h3>Jogos na nuvem do launcher</h3>
       {entries.length ? <><div className="cloud-list">{entries.map(e => <div key={e.key}><strong>{e.name}</strong><span>{e.at ? 'Última vez: ' + ago(e.at) : 'Ainda não sincronizou'}</span>
-        <span className={`cloud-status ${e.busy ? 'wait busy' : on ? TONE(e.status) : 'wait'}`}>{e.busy ? 'Sincronizando…' : !on ? 'Pausado' : e.status === 'unknown' ? 'Não conferido' : LABEL[e.status]}</span></div>)}</div>
+        <span className={`cloud-status ${e.busy ? 'wait busy' : halted(e.key) ? 'alert' : on ? TONE(e.status) : 'wait'}`}>{e.busy ? 'Sincronizando…' : halted(e.key) ? 'Parou' : !on ? 'Pausado' : e.status === 'unknown' ? 'Não conferido' : LABEL[e.status]}</span></div>)}</div>
+        <StoppedFolders items={stopped} toast={toast} />
         {on && <button className="setup-line" {...nav('cloud-all')} disabled={busy} onClick={() => void act(() => window.api.cloudSyncAll(), 'Nuvem conferida.')}>Sincronizar tudo agora <span>{entries.length} {entries.length === 1 ? 'jogo' : 'jogos'}</span></button>}</>
         : <p className="setting-note">{HOW}</p>}
       {view.syncGone ? <><p className="setting-note cloud-problem" role="alert">O GameModeSync cuidava de {view.syncApp} {view.syncApp === 1 ? 'pasta' : 'pastas'}, mas não está mais neste PC. Esses saves pararam de ir para a nuvem.</p>

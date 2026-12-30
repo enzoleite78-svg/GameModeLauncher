@@ -5,6 +5,7 @@ import type { RetroState } from '../../shared/types';
 import { Modal, nav, TextPad } from './Modal';
 import { focusByKey } from '../lib/nav';
 import { ipcMessage, setRetroState } from '../lib/retro';
+import { playRetro } from '../lib/retroPlay';
 import { catalogReadOnly } from '../lib/store';
 
 const labels = { Brazil: 'Brasil', USA: 'Estados Unidos', World: 'Mundial', Europe: 'Europa', Japan: 'Japão' };
@@ -42,7 +43,7 @@ export function RetroVersionsPanel({ game, state }: { game: RetroGame; state: Re
         (g.size / 1024 ** 2).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' MiB',
         games.some(other => duplicate(g, other, hashes)) && 'Duplicado', g.missing && 'Arquivo indisponível'].filter(Boolean).join(' · ')}</p>
       <div className="rs-tabs">
-        <button {...nav('rv-play-' + g.id)} disabled={busy || g.missing} onClick={() => action(() => window.api.retroLaunch(g.id))}>Jogar esta versão</button>
+        <button {...nav('rv-play-' + g.id)} disabled={busy || g.missing} onClick={() => action(async () => { await playRetro(g.id); })}>Jogar esta versão</button>
         {group?.primary.id !== g.id && <button {...nav('rv-primary-' + g.id)} disabled={busy || catalogReadOnly || g.missing}
           onClick={() => action(() => window.api.retroVersions(g.id, 'primary'))}>Usar como principal</button>}
         {games.length > 1 && <button {...nav('rv-split-' + g.id)} disabled={busy || catalogReadOnly}

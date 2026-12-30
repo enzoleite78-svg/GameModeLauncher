@@ -32,6 +32,9 @@ export function resetArea(current: Catalog, area: RestoreArea) {
   } else if (area === 'controls') {
     previous.controllers = current.controllers;
     delete next.controllers;
+    // Só as escolhas do launcher: os arquivos dos emuladores ficam como estão.
+    previous.emulatorPads = current.emulatorPads;
+    delete next.emulatorPads;
   } else if (area === 'retro' && current.retro) {
     const { profiles, versions, regionOrder, ...retro } = current.retro;
     const shaders: Record<string, string | null> = {};

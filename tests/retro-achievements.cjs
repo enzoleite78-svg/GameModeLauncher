@@ -166,16 +166,27 @@ test('credenciais do RetroAchievements usam o backend seguro e devolvem só fina
     encryptStringAsync: async clear => { encoded = clear; return cipher; },
     decryptStringAsync: async bytes => { assert.deepEqual(bytes, cipher); return { result: encoded }; },
   } };
-  const { saveRaCredentials, readRaCredentials, raUsernameMask } = load('src/main/steamKey.ts', app);
+  const { saveRaCredentials, readRaCredentials, raAccount } = load('src/main/steamKey.ts', app);
   const catalog = { async saveEncryptedRaCredentials(bytes) { this.encryptedRaCredentials = bytes?.toString('base64'); } };
   const values = { username: 'PerfilFicticio', key: randomBytes(16).toString('hex') };
   await assert.rejects(saveRaCredentials(catalog, { username: values.username }), /Não foi possível/);
+  // Senha no lugar da chave e e-mail ou nome que o site não aceita não são salvos.
+  for (const wrong of [{ ...values, key: 'senha-de-exemplo-1' }, { ...values, username: 'a@b.c' }, { ...values, username: 'nome_x' }])
+    await assert.rejects(saveRaCredentials(catalog, wrong), /Não foi possível/);
+  assert.equal(encoded, '');
   await saveRaCredentials(catalog, values);
   assert.equal(catalog.encryptedRaCredentials, cipher.toString('base64'));
   assert.deepEqual(await readRaCredentials(catalog), values);
-  assert.equal(await raUsernameMask(catalog), '••••icio');
+  assert.deepEqual(await raAccount(catalog), { mask: '••••icio' });
+  // Conta antiga com chave fora do formato: a tela sabe que está errada, sem receber a chave.
+  const old = JSON.stringify({ ...values, key: 'senha-de-exemplo-1' });
+  encoded = old; assert.deepEqual(await raAccount(catalog), { mask: '••••icio', wrong: 'key' });
+  // Uma tentativa errada não apaga a antiga; a certa a substitui por inteiro.
+  await assert.rejects(saveRaCredentials(catalog, { ...values, key: 'curta' })); assert.equal(encoded, old);
+  await saveRaCredentials(catalog, values); assert.deepEqual(await readRaCredentials(catalog), values); assert.deepEqual(await raAccount(catalog), { mask: '••••icio' });
+  encoded = JSON.stringify({ ...values, username: 'nome_x' }); assert.equal((await raAccount(catalog)).wrong, 'user');
   await saveRaCredentials(catalog, null);
-  assert.equal(await raUsernameMask(catalog), null);
+  assert.equal(await raAccount(catalog), null);
 });
 
 // Revisão da etapa 5: unidade subst/rede devolve outro realpath e não pode recusar o arquivo; junction continua recusada.
@@ -215,16 +226,72 @@ test('RetroAchievements: a estante recebe tudo da conta, em partes, e só o que 
       return new Response(JSON.stringify({ ID: id, ConsoleID: 21, Title: 'Jogo ' + id, Achievements: { 1: { Title: 'A', BadgeName: '1', DateEarned: '2025-04-09 10:00:00', Points: 5 }, 2: { Title: 'B', BadgeName: '2', ...(row.NumAwarded > 1 && { DateEarned: '2025-05-09 10:00:00' }) } } }));
     } });
   assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: true, more: true }); assert.equal(calls.length, 13);
-  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: true, more: false }); assert.equal(calls.length, 15);
+  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: true, more: false, missed: 1, reason: 'down' }); assert.equal(calls.length, 15);
   const shelf = await ra.cachedShelf(); assert.equal(shelf.length, 13, 'um jogo com erro não derruba os outros'); assert.equal(shelf[0].image, 'gameimg://ra-badge/i0010.png');
   assert.equal((await ra.serve(new URL(shelf[0].image))).status, 200); assert.equal(calls.pop(), '0010.png:'); assert.equal((await ra.serve(new URL('gameimg://ra-badge/i9999.png'))).status, 404);
-  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: false, more: false }); assert.equal(calls.length, 15, 'nada repetido');
+  assert.deepEqual(await ra.syncAccount(), { status: 'ok', changed: false, more: false, missed: 1, reason: 'down' }); assert.equal(calls.length, 16, 'só o que falhou é pedido de novo');
   // Conquista nova: só aquele jogo é consultado (e o que falhou ganha outra chance).
   now += 11 * 60_000; list[3].NumAwarded = 2; calls.length = 0;
   assert.equal((await ra.syncAccount()).changed, true); assert.deepEqual(calls.sort(), ['API_GetGameInfoAndUserProgress.php:103', 'API_GetGameInfoAndUserProgress.php:105', 'API_GetUserCompletionProgress.php:']);
   assert.equal((await ra.cachedShelf()).find(g => g.id === 103).items.filter(i => i.unlocked).length, 2);
-  now += 11 * 60_000; down = true; assert.deepEqual(await ra.syncAccount(), { status: 'error', changed: false, more: false }); assert.equal((await ra.cachedShelf()).length, 13, 'sem internet, vale o salvo');
-  busy = true; calls.length = 0; assert.equal((await ra.syncAccount()).status, 'ok'); assert.equal(calls.length, 0, 'jogando, não usa a rede');
+  now += 11 * 60_000; down = true; assert.deepEqual(await ra.syncAccount(), { status: 'error', changed: false, more: false, reason: 'down' }); assert.equal((await ra.cachedShelf()).length, 13, 'sem internet, vale o salvo');
+  busy = true; calls.length = 0; assert.equal((await ra.syncAccount()).status, 'playing'); assert.equal(calls.length, 0, 'jogando, não usa a rede');
   credentials = null; assert.equal((await ra.syncAccount()).status, 'no-key');
   for (const f of await fs.readdir(path.join(tmp, 'cache'))) assert.ok(!(await fs.readFile(path.join(tmp, 'cache', f), 'utf8')).includes(key));
+});
+
+// "Não foi possível consultar o site agora" escondia a causa: cada uma tem o próprio motivo.
+test('RetroAchievements: cada falha do site diz a causa certa', async t => {
+  const tmp = await folder(t), json = { 'Content-Type': 'application/json' };
+  let answer, sent = 0, accept, key = randomBytes(16).toString('hex'), locked = false;
+  const game = await rom(tmp, 'Jogo.sfc', 'snes', 'jogo de exemplo');
+  const make = name => new RetroAchievements({ root: path.join(tmp, name), imageCache: new ImageCache(path.join(tmp, 'img')), game: () => game,
+    credentials: async () => { if (locked) throw new Error('x'); return { username: 'PerfilA', key }; },
+    transport: async (url, o) => { sent++; accept = o.headers.Accept; return answer(url.pathname.split('/').pop().replace('.php', '')); } });
+  const failed = code => () => { throw Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('x'), { code }) }); };
+  const status = (code, body = '', headers = {}) => () => new Response(body, { status: code, headers });
+  // Corpo real do site para chave recusada (consulta sem credencial em 29/12/2026).
+  const refused = '{"message":"Unauthenticated.","errors":[{"status":"401","code":"unauthorized","title":"Unauthenticated."}]}';
+  const cases = [
+    ['offline', failed('ENOTFOUND')], ['offline', failed('EAI_AGAIN')], ['down', failed('ECONNREFUSED')],
+    ['down', () => { throw new DOMException('tempo', 'TimeoutError'); }], ['key', status(401, refused, json)],
+    ['down', status(403, '<html>', { 'Content-Type': 'text/html' })], ['limit', status(429, '{}', json)], ['down', status(503)],
+    ['user', status(422, '{}', json)], ['answer', status(404)], ['answer', status(200, '<html>manutenção</html>')], ['answer', status(200, '{"success":false}', json)],
+  ];
+  for (const [i, [reason, reply]] of cases.entries()) {
+    answer = reply;
+    assert.deepEqual(await make('c' + i).syncAccount(), { status: 'error', changed: false, more: false, reason }, reason + ' ' + i);
+    if (i < 11) assert.deepEqual(await make('c' + i).forGame(game.id), { status: 'error', reason }, 'página do jogo: ' + reason + ' ' + i);
+  }
+  assert.equal(accept, 'application/json');
+  // O site responde igual para usuário errado e conta sem jogos; o perfil separa os dois.
+  const nothing = JSON.stringify({ Count: 0, Total: 0, Results: [] });
+  answer = e => e === 'API_GetUserProfile' ? new Response('[]', { status: 404 }) : new Response(nothing);
+  assert.equal((await make('u').syncAccount()).reason, 'user');
+  answer = e => new Response(e === 'API_GetUserProfile' ? '{"User":"PerfilA","ID":1}' : nothing);
+  assert.deepEqual(await make('v').syncAccount(), { status: 'empty', changed: false, more: false });
+  // Muitos jogos e o site pede pausa: para na hora e retoma depois.
+  const rows = Array.from({ length: 5 }, (_, i) => ({ GameID: i + 1, ConsoleID: 16, MaxPossible: 1, NumAwarded: 1, NumAwardedHardcore: 0 }));
+  let paused = true;
+  const site = make('l');
+  answer = e => e === 'API_GetUserCompletionProgress' ? new Response(JSON.stringify({ Count: 5, Total: 5, Results: rows })) : paused ? new Response('', { status: 429 }) :
+    new Response(JSON.stringify({ ID: 0, ConsoleID: 16, Achievements: {} }));
+  sent = 0; assert.equal((await site.syncAccount()).reason, 'limit'); assert.equal(sent, 2);
+  paused = false; sent = 0; assert.equal((await site.syncAccount()).reason, 'answer'); assert.equal(sent, 3, 'três falhas seguidas param a busca');
+  // Texto que não é uma chave (talvez a senha) nunca sai do PC.
+  key = 'senha-de-exemplo-1'; sent = 0;
+  assert.equal((await make('k').syncAccount()).reason, 'key'); assert.equal((await make('k').forGame(game.id)).reason, 'key');
+  await assert.rejects(make('k').cachedShelf(), { reason: 'key' });
+  locked = true; assert.equal((await make('k').syncAccount()).reason, 'locked');
+  assert.equal(sent, 0);
+});
+
+test('estante: conta com problema não se passa por "sem conta" e a lista dos outros continua', async () => {
+  const { AchievementShelfService } = load('src/main/achievementShelf.ts');
+  const shelf = ra => new AchievementShelfService({ steamKey: () => true, steam: async () => [{ appId: 10, items: [{ name: 'A', description: '', unlocked: true, icon: null }] }],
+    steamGame: () => undefined, ra, retroGames: () => [], trophies: { configured: false } }).shelf();
+  const broken = await shelf(async () => { throw new Error('x'); });
+  assert.equal(broken.sources.ra, 'locked'); assert.equal(broken.games.length, 1);
+  assert.equal((await shelf(async () => { throw Object.assign(new Error('x'), { reason: 'key' }); })).sources.ra, 'key');
+  assert.equal((await shelf(async () => null)).sources.ra, 'no-key');
 });

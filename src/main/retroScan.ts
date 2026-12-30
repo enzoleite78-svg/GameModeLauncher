@@ -46,6 +46,11 @@ export const AUX = /\.(sav|srm|state\d*|st\d|sta|txt|nfo|xml|dat|ini|cfg|bak|tmp
 export const DISC_TAG = /^(disc|disk|cd)\s*([0-9]+)/i;
 /** "Jogo (USA) (Disc 1)" → "Jogo (USA)". */
 export const undisc = (name: string) => name.replace(/\s*[([](?:disc|disk|cd)\s*[0-9][^)\]]*[)\]]/gi, '').trim() || name;
+/** "Jogo [ABCE01]\\ABCE01.wbfs": o arquivo só tem o código do disco, e o nome está na pasta com o mesmo código. */
+export function codeTitle(title: string, folder: string) {
+  if (!/^(?=.*\d)[A-Z0-9]{6}$/i.test(title) || !folder.toUpperCase().includes('[' + title.toUpperCase() + ']')) return title;
+  return parseTitle(folder + '.x').title;
+}
 /** Tamanho máximo de um .cue, .m3u ou .gdi. */
 export const LIST_LIMIT = 256 * 1024;
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -186,9 +191,8 @@ export async function groupGames(root: string, files: FileInfo[], images: Map<st
     groups.push({ main: set[0].f, files: set.map(d => d.f).slice(0, LIMITS.files) });
   }
   return groups.map(g => {
-    const { title, tags } = parseTitle(path.basename(g.main.path));
+    const dir = path.dirname(g.main.path), { title: named, tags } = parseTitle(path.basename(g.main.path)), title = codeTitle(named, path.basename(dir));
     const base = path.basename(g.main.path, path.extname(g.main.path)).toLowerCase();
-    const dir = path.dirname(g.main.path);
     // capa: mesmo nome (com ou sem as tags) na pasta do jogo ou em covers/
     const cover = images.get((dir + '|' + base).toLowerCase()) ?? images.get((dir + '|' + title).toLowerCase()) ?? null;
     return { path: g.main.path, files: g.files, title, tags: tags.filter(t => !DISC_TAG.test(t)), cover, root };

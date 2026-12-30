@@ -20,12 +20,12 @@ function useSave(toast: Toast) {
 
 const text = (label: string, hint?: string) => hint ? <div className="row-text">{label}<small>{hint}</small></div> : label;
 
-/** Interruptor de uma preferência booleana (só muda após a gravação). */
-export function Toggle({ k, label, hint, toast }: { k: BoolKey; label: string; hint?: string; toast: Toast }) {
+/** Interruptor de uma preferência booleana (só muda após a gravação). `words` escreve o estado ao lado: [ligada, desligada]. */
+export function Toggle({ k, label, hint, words, toast }: { k: BoolKey; label: string; hint?: string; words?: [string, string]; toast: Toast }) {
   const value = useSettings()[k];
   const save = useSave(toast);
   return <button data-nav disabled={catalogReadOnly} data-nav-key={'set-' + k} className="setup-line" role="switch" aria-checked={value}
-    onMouseEnter={hoverFocus} onClick={() => save({ [k]: !value })}>{text(label, hint)} <i /></button>;
+    onMouseEnter={hoverFocus} onClick={() => save({ [k]: !value })}>{text(label, hint)} {words && <span className="switch-word" aria-hidden="true">{words[value ? 0 : 1]}</span>}<i /></button>;
 }
 
 /** Opção de lista: Selecionar avança para a próxima. */

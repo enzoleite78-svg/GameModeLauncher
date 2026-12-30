@@ -19,7 +19,7 @@ import { plainName } from '../shared/driveRoms';
 
 export interface PackedFile { name: string; size: number; folder: boolean }
 interface ZipEntry extends PackedFile { packed: number; method: number; crc: number; at: number }
-export interface Packed { kind: 'zip' | 'tar'; entries: PackedFile[]; total: number }
+export interface Packed { kind: 'zip' | 'tar'; entries: PackedFile[]; total: number; /** Ver looseName. */ loose?: boolean }
 /** `md5`: só quando saiu de graça durante a extração. */
 export interface Unpacked { rel: string; size: number; md5?: string }
 
@@ -28,6 +28,8 @@ type Read = (at: number, size: number) => Promise<Buffer>;
 
 /** ARQUIV~1: nome curto do MS-DOS. No disco, ele pode ser o apelido de outro arquivo. */
 const SHORT = /^(?=[^.]{1,8}(?:\.|$))[^.\s]+~\d+(?:\.[^.\s]{1,3})?$/;
+/** Pacotes de emulador têm nomes que o Windows aceita, mas que uma ROM não teria: espaço na frente ou marca invisível de direção. */
+const looseName = (name: string) => plainName(name.replace(/\p{Cf}/gu, '').replace(/^ +/, ''));
 /** Um arquivo no lugar onde outro precisa de uma pasta: "a" junto com "a/b". */
 export function clash(files: string[]) {
   const dirs = new Set<string>();
@@ -35,14 +37,14 @@ export function clash(files: string[]) {
   return files.some(f => dirs.has(f));
 }
 /** Nomes de dentro: nada que saia da pasta, vire outro lugar no Windows ou troque um arquivo já extraído. */
-function check(entries: PackedFile[], packed: number) {
+function check(entries: PackedFile[], packed: number, loose = false) {
   const seen = new Set<string>(), files: string[] = [];
   let total = 0, short = false;
   if (entries.length > MANY) throw new DriveProblem('bomb');
   for (const e of entries) {
     const parts = e.name.replace(/[/\\]+$/, '').split(/[/\\]/).filter(p => p !== '.');
     if (/^[/\\]/.test(e.name) || parts.includes('..') || /[:\0]/.test(e.name) || !Number.isSafeInteger(e.size) || e.size < 0) throw new DriveProblem('unsafe');
-    if (!parts.every(plainName)) throw new DriveProblem('name');
+    if (!parts.every(loose ? looseName : plainName)) throw new DriveProblem('name');
     const key = parts.join('/').toLowerCase();
     if (!e.folder && seen.has(key)) throw new DriveProblem('unsafe');
     seen.add(key);
@@ -207,7 +209,7 @@ function tar(tool: string, args: string[], cwd: string, signal: AbortSignal, lin
 }
 
 /** Lista e confere, sem extrair nada. `file` fica dentro de `dir`, com um nome simples dado pelo launcher. */
-export async function openPacked(dir: string, name: string, signal: AbortSignal, tool = TAR): Promise<Packed> {
+export async function openPacked(dir: string, name: string, signal: AbortSignal, tool = TAR, loose = false): Promise<Packed> {
   const file = path.join(dir, name), handle = await fs.open(file, 'r');
   try {
     const { size } = await handle.stat(), read: Read = async (at, n) => { signal.throwIfAborted(); const b = Buffer.alloc(Math.max(0, Math.min(n, size - at))); return b.subarray(0, (await handle.read(b, 0, b.length, at)).bytesRead); };
@@ -215,9 +217,9 @@ export async function openPacked(dir: string, name: string, signal: AbortSignal,
     if (/^PK(?:\x03\x04|\x05\x06|\x07\x08)/.test(magic)) {
       const entries = await zipIndex(read, size);
       if (!entries) throw new DriveProblem('archive');
-      const total = check(entries, size);
+      const total = check(entries, size, loose);
       // Compactações raras (LZMA, Zstandard…) ficam para o tar.exe.
-      return { kind: entries.every(plainZip) ? 'zip' : 'tar', entries, total };
+      return { kind: entries.every(plainZip) ? 'zip' : 'tar', entries, total, loose };
     }
     const rar = /^Rar!\x1a\x07(?:\x00|\x01\x00)/.test(magic);
     if (!rar && !magic.startsWith('7z\xbc\xaf\x27\x1c')) throw new DriveProblem('archive');
@@ -230,7 +232,7 @@ export async function openPacked(dir: string, name: string, signal: AbortSignal,
       if (entries.length > MANY) throw new DriveProblem('bomb');
       entries.push({ name: m[3], size: Number(m[2]), folder: m[1] === 'd' });
     } });
-    return { kind: 'tar', entries, total: check(entries, size) };
+    return { kind: 'tar', entries, total: check(entries, size, loose), loose };
   } finally { await handle.close(); }
 }
 /** Extrai para `to`, uma pasta nova dentro de `dir`. `tell` recebe os bytes prontos e pode parar tudo lançando um erro. `floor` = espaço livre que sempre sobra. */
@@ -275,7 +277,7 @@ async function inspect(top: string, list: Packed) {
     for (const name of await fs.readdir(dir)) {
       const file = path.join(dir, name), st = await fs.lstat(file);
       if (st.isSymbolicLink() || !st.isDirectory() && (!st.isFile() || st.nlink > 1)) throw new DriveProblem('unsafe');
-      if (!plainName(name)) throw new DriveProblem('name');
+      if (!(list.loose ? looseName : plainName)(name)) throw new DriveProblem('name');
       if (st.isDirectory()) { await walk(file, rel + name + '\\'); continue; }
       total += st.size;
       out.push({ rel: rel + name, size: st.size });

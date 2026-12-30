@@ -52,7 +52,7 @@ async function setup(t, names, roms) {
   await db.saveRetroGames(games);
   const art = new RetroArtStore(db, path.join(dir, 'retroart')), calls = [];
   const state = { offline: false, auto: true };
-  const engine = new BoxArt(path.join(dir, 'boxart'), { catalog: db, art, playing: () => false, changed() {}, auto: () => state.auto, crop: (bytes, from, to) => { state.crops = [...state.crops ?? [], [from, to]]; return png; }, fetch: async url => {
+  const engine = new BoxArt(path.join(dir, 'boxart'), { catalog: db, art, waits: [30], playing: () => false, changed() {}, auto: () => state.auto, crop: (bytes, from, to) => { state.crops = [...state.crops ?? [], [from, to]]; return png; }, fetch: async url => {
     calls.push(url);
     if (state.offline) throw new Error('offline');
     if (state.down && url.includes('launchbox-app.com')) return new Response('manutenção', { status: 503 });
@@ -65,6 +65,8 @@ async function setup(t, names, roms) {
   } });
   return { db, art, engine, calls, games, state, dir };
 }
+/** A base já foi baixada antes. */
+async function ready(dir) { await fs.mkdir(path.join(dir, 'boxart'), { recursive: true }); await fs.writeFile(path.join(dir, 'boxart/base.json'), JSON.stringify({ v: 1, at: Date.now() })); }
 
 test('títulos comparáveis: acento, artigo, "&" e algarismo romano', () => {
   assert.equal(norm('The Légend & Co. III'), norm('legend and co 3'));
@@ -194,6 +196,37 @@ test('GameTDB: código do disco, verso e lombada recortados', async t => {
   await engine.pick(games[0].id, 'back', items[0].token); assert.equal(db.retro.art[games[0].id].back.locked, true);
 });
 
+test('nome colado, número de lista, nome do console e o outro Game Boy: só com o título inteiro', async t => {
+  const { engine, games, state } = await setup(t, ['Vale Kart Wii (USA)', 'Nova Torre Bros. Wii (USA)', 'Rio Fundo (USA)', 'Graus (USA)', "Vale's Rei (USA)", 'Nave (USA)', 'Nave - Volta (USA)'], [
+    ['wii', 'ValeKartWii.ini.iso'], ['wii', 'Nova TORRE BROS.side.iso'], ['psp', '1378 - Rio Fundo (Europe).iso'], ['psp', '053 Rio Fundo.iso'], ['psp', '720 Graus.iso'], ['psp', 'Vale s Rei.iso'], ['ps2', 'Nova Torre Bros.iso'], ['wii', 'ValeKartOutro.iso']]);
+  const got = []; for (const g of games) got.push((await engine.find(g, 'front'))[0]?.label);
+  assert.deepEqual(got, ['Vale Kart Wii (USA)', 'Nova Torre Bros. Wii (USA)', 'Rio Fundo (USA)', 'Rio Fundo (USA)', undefined, "Vale's Rei (USA)", undefined, undefined]);
+  // Um .gb guardado com os de Game Boy Color, e o contrário.
+  const pair = await setup(t, [], [['gb', 'Lua Nova (USA).zip'], ['gb', 'Sol (USA).zip'], ['snes', 'Lua Nova (USA).sfc']]);
+  const real = pair.engine.list.bind(pair.engine); pair.engine.list = async s => s === 'gbc' ? new Map([['lua nova', ['Lua Nova (USA)']], ['sol', ['Sol (Japan)']]]) : s === 'gb' ? new Map([['sol', ['Sol (USA)']]]) : real(s);
+  const [lua, sol, snes] = await Promise.all(pair.games.map(g => pair.engine.find(g, 'front')));
+  assert.match(lua[0].url, /Game_Boy_Color/); assert.deepEqual(sol.map(x => x.label), ['Sol (USA)'], 'a lista do próprio console vem antes'); assert.equal(snes.length, 0);
+});
+
+test('apelido da base não passa na frente do título de verdade', async t => {
+  const { engine, games, dir } = await setup(t, [], [['gbc', 'Bloco DX.gbc'], ['gbc', 'Pedra DX.gbc']]);
+  await fs.mkdir(path.join(dir, 'boxart'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'boxart/base.json'), JSON.stringify({ v: 1, at: Date.now() }));
+  await fs.writeFile(path.join(dir, 'boxart/base-gbc.json'), JSON.stringify([{ t: 'Bloco', n: ['bloco', 'bloco dx'], i: [['front', 'North America', 'errada.png']] }, { t: 'Bloco DX', n: ['bloco dx'], i: [['front', 'Japan', 'certa.png']] }, { t: 'Pedra', n: ['pedra', 'pedra dx'], i: [['front', 'Japan', 'pedra.png']] }]));
+  assert.match((await engine.find(games[0], 'front'))[0].url, /certa/); assert.match((await engine.find(games[1], 'front'))[0].url, /pedra/, 'só com apelido ainda vale');
+});
+
+test('GameTDB pelo código escrito no nome ou na pasta, quando o arquivo ainda está no Drive', async t => {
+  const { engine, calls, games, state, dir } = await setup(t, ['Nada (USA)'], [['wii', 'Ilha [RABE01].wbfs'], ['wii', 'Praia [RABP01]/RABP01.wbfs'], ['wii', 'Monte [EUROPE].iso'], ['gc', 'Gruta [GABE01].gcz'], ['snes', 'Rio [RABE01].sfc']]);
+  await ready(dir);
+  assert.ok(await engine.cover(games[0])); assert.ok(calls.includes('https://art.gametdb.com/wii/coverHQ/US/RABE01.png'));
+  assert.equal(await engine.cover(games[1]), null, 'nenhuma região tem a imagem: não existe, em vez de erro');
+  assert.ok(calls.filter(u => u.includes('RABP01')).length > 1, 'tenta as outras regiões do mesmo código');
+  assert.ok(await engine.cover(games[3])); assert.equal(await engine.cover(games[2]), null); assert.equal(await engine.cover(games[4]), null);
+  assert.ok(!calls.some(u => u.includes('EUROPE')));
+  state.offline = true; await assert.rejects(engine.cover({ ...games[0], path: games[0].path.replace('RABE01', 'RACE01') }), 'sem rede não vira "não existe"');
+});
+
 test('sem rede a busca termina com aviso e não estraga nada', async t => {
   const { db, engine, state } = await setup(t, [], [['snes', 'A.sfc']]);
   state.offline = true;
@@ -202,4 +235,59 @@ test('sem rede a busca termina com aviso e não estraga nada', async t => {
   engine.start('base'); await engine.idle();
   assert.match((await engine.status()).message, /conexão/);
   assert.deepEqual(db.retro.art ?? {}, {});
+});
+
+test('código do disco, versão, tradução, pontos e "1" do primeiro: vale quando sobra um título inteiro', async t => {
+  const { engine, games } = await setup(t, ['Vale Azul (USA)', 'Rio Fundo - Volta (USA)', 'Nave V3 (USA)', 'Nave (USA)', 'Lua God (USA)', 'Bob e Lia (USA)'], [
+    ['ps2', 'SLUS_200.62.Vale Azul.iso'], ['ps3', 'BLUS30109-[Vale Azul].iso'], ['ps1', 'Vale Azul - SCES-50000.cue'], ['ps3', 'Rio.Fundo.Volta.USA.PS3-GRUPO.iso'], ['gba', 'Vale Azul v3.2 PT-BR.gba'], ['gb', '126 Vale Azul 1.gb'], ['gb', 'Outra ~ Bob e Lia (USA).gb'],
+    ['gb', 'Nave V3 (USA).gb'], ['n3ds', 'Lua God v1.1.3ds'], ['gb', 'Nave V4.gb'], ['n3ds', 'Nave God.3ds'], ['ps2', 'Vale Verde v1.0.iso'], ['gb', 'Vale Azul 2.gb']]);
+  const got = []; for (const g of games) got.push((await engine.find(g, 'front'))[0]?.label.replace(' (USA)', ''));
+  assert.deepEqual(got, ['Vale Azul', 'Vale Azul', 'Vale Azul', 'Rio Fundo - Volta', 'Vale Azul', 'Vale Azul', 'Bob e Lia', 'Nave V3', 'Lua God', undefined, undefined, undefined, undefined]);
+});
+
+test('sem internet a capa volta a ser procurada sozinha; imagem que não existe não é pedida de novo', async t => {
+  const { db, engine, calls, games, state, dir } = await setup(t, ['Vale (USA)'], [['snes', 'Vale.sfc']]);
+  await ready(dir);
+  await engine.list('snes');
+  state.offline = true; engine.auto(games); await engine.idle();
+  assert.equal(db.retro.art?.[games[0].id]?.front, undefined);
+  state.offline = false;
+  for (let i = 0; i < 100 && !db.retro.art?.[games[0].id]?.front; i++) await new Promise(r => setTimeout(r, 20));
+  assert.equal(db.retro.art[games[0].id].front.source, 'auto', 'sem reabrir nem ler as pastas de novo');
+  await engine.idle(); engine.cancel(); const before = calls.length; await new Promise(r => setTimeout(r, 80)); assert.equal(calls.length, before, 'deu certo: para de tentar');
+});
+
+test('lista de capas fora do ar: um pedido só, e não um por jogo', async t => {
+  const { engine, calls, games, state } = await setup(t, ['Vale (USA)'], [['snes', 'Vale.sfc'], ['snes', 'Rio.sfc'], ['snes', 'Lua.sfc']]);
+  state.offline = true;
+  for (const g of games) await assert.rejects(engine.cover(g));
+  assert.equal(calls.filter(u => u.startsWith('https://api.github.com/')).length, 1); engine.cancel();
+});
+
+test('jogo do Drive sem a base: ainda não dá para dizer que a capa não existe, e a base é buscada', async t => {
+  const { engine, games, state } = await setup(t, ['Nada (USA)'], [['snes', 'Torre do Vale.sfc'], ['arcade', 'navaz.zip']]);
+  await assert.rejects(engine.cover(games[1])); await engine.idle();
+  assert.ok(await engine.cover(games[1]), 'o fliperama só tem nome com a base');
+  assert.equal(await engine.cover(games[0]), null, 'com a base, não existe mesmo');
+  state.auto = false;
+});
+
+test('jogo novo não espera a base terminar de baixar', async t => {
+  const { db, engine, games, state } = await setup(t, ['Vale (USA)', 'Rio (USA)'], [['snes', 'Vale.sfc'], ['snes', 'Rio.sfc']]);
+  let open; const gate = new Promise(r => { open = r; }), build = engine.buildBase.bind(engine);
+  engine.buildBase = async () => { engine.state = { ...engine.state, phase: 'base' }; await gate; return build(); };
+  engine.auto([games[0]]);
+  for (let i = 0; i < 100 && engine.state.phase !== 'base'; i++) await new Promise(r => setTimeout(r, 10));
+  engine.auto([games[1]]);
+  for (let i = 0; i < 100 && !db.retro.art?.[games[1].id]?.front; i++) await new Promise(r => setTimeout(r, 10));
+  assert.equal(db.retro.art[games[1].id].front.source, 'auto'); assert.equal(engine.state.phase, 'base');
+  open(); await engine.idle(); assert.ok((await engine.status()).baseAt);
+});
+
+test('um site de capas fora do ar não deixa os outros consoles sem capa', async t => {
+  const { db, engine, games, dir } = await setup(t, ['Vale (USA)'], [...Array.from({ length: 8 }, (_, i) => ['gc', `Jogo${i} [GABE0${i + 1}].rvz`]), ['snes', 'Vale.sfc']]);
+  await ready(dir); const real = engine.io.fetch; let hits = 0;
+  engine.io.fetch = async url => String(url).includes('gametdb') ? (hits++, new Response('x', { status: 503 })) : real(url);
+  engine.auto(games); await engine.idle(); engine.cancel();
+  assert.equal(db.retro.art[games[8].id].front.source, 'auto'); assert.ok(hits <= 5, 'não insiste jogo por jogo');
 });

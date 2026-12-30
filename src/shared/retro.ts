@@ -79,10 +79,11 @@ export interface EmulatorPreset {
 }
 
 // Argumentos conferidos na documentação de cada emulador (linha de comando em modo "abrir e jogar").
-// Quando um emulador muda a linha de comando, ajuste só aqui; perfis já cadastrados guardam a própria cópia.
+// Todos pedem tela cheia. Cada emulador cadastrado guarda a própria cópia: mudar uma lista daqui só vale para os novos,
+// e quem já cadastrou depende de updateArgs().
 export const EMULATOR_PRESETS: EmulatorPreset[] = [
   { id: 'retroarch', name: 'RetroArch', exes: ['retroarch.exe'], systems: Object.keys(RETROARCH_CORES), args: ['-f', '-L', '{core}', '{rom}'] },
-  { id: 'dolphin', name: 'Dolphin', exes: ['dolphin.exe'], systems: ['gc', 'wii'], args: ['-b', '-e', '{rom}'] },
+  { id: 'dolphin', name: 'Dolphin', exes: ['dolphin.exe'], systems: ['gc', 'wii'], args: ['-b', '-C', 'Dolphin.Display.Fullscreen=True', '-e', '{rom}'] },
   { id: 'cemu', name: 'Cemu', exes: ['cemu.exe'], systems: ['wiiu'], args: ['-f', '-g', '{rom}'] },
   { id: 'ryujinx', name: 'Ryujinx', exes: ['ryujinx.exe'], systems: ['switch'], args: ['--fullscreen', '{rom}'] },
   { id: 'azahar', name: 'Azahar', exes: ['azahar.exe', 'lime3ds.exe', 'citra-qt.exe'], systems: ['n3ds'], args: ['-f', '{rom}'] },
@@ -92,13 +93,17 @@ export const EMULATOR_PRESETS: EmulatorPreset[] = [
   { id: 'snes9x', name: 'Snes9x', exes: ['snes9x.exe', 'snes9x-x64.exe'], systems: ['snes'], args: ['-fullscreen', '{rom}'] },
   { id: 'duckstation', name: 'DuckStation', exes: ['duckstation-qt-x64-releaseltcg.exe', 'duckstation.exe'], systems: ['ps1'], args: ['-batch', '-fullscreen', '--', '{rom}'] },
   { id: 'pcsx2', name: 'PCSX2', exes: ['pcsx2-qt.exe', 'pcsx2.exe'], systems: ['ps2'], args: ['-batch', '-fullscreen', '--', '{rom}'] },
-  { id: 'rpcs3', name: 'RPCS3', exes: ['rpcs3.exe'], systems: ['ps3'], args: ['--no-gui', '{rom}'] },
+  { id: 'rpcs3', name: 'RPCS3', exes: ['rpcs3.exe'], systems: ['ps3'], args: ['--no-gui', '--fullscreen', '{rom}'] },
   { id: 'ppsspp', name: 'PPSSPP', exes: ['ppssppwindows64.exe', 'ppssppwindows.exe'], systems: ['psp'], args: ['--fullscreen', '{rom}'] },
   { id: 'vita3k', name: 'Vita3K', exes: ['vita3k.exe'], systems: ['vita'], args: ['-F', '-r', '{rom}'] },
   { id: 'xemu', name: 'xemu', exes: ['xemu.exe'], systems: ['xbox'], args: ['-full-screen', '-dvd_path', '{rom}'] },
   { id: 'xenia', name: 'Xenia', exes: ['xenia_canary.exe', 'xenia.exe'], systems: ['x360'], args: ['--fullscreen', '{rom}'] },
-  { id: 'flycast', name: 'Flycast', exes: ['flycast.exe'], systems: ['dc'], args: ['{rom}'] },
+  { id: 'flycast', name: 'Flycast', exes: ['flycast.exe'], systems: ['dc'], args: ['-config', 'window:fullscreen=yes', '{rom}'] },
 ];
+
+/** Listas de fábrica até a 1.8.8: abriam em janela. */
+const OLD_ARGS: Record<string, string[]> = { dolphin: ['-b', '-e', '{rom}'], rpcs3: ['--no-gui', '{rom}'], flycast: ['{rom}'] };
+const ARGS_VERSION = 1;
 
 export const presetById = (id: unknown) => EMULATOR_PRESETS.find(p => p.id === id);
 
@@ -134,6 +139,8 @@ export interface SystemConfig {
   textures?: string | null;
   /** A pessoa mandou esquecer uma pasta de saves: a busca automática não a põe de volta. */
   ownFolders?: boolean;
+  /** Quem pôs cada pasta: `auto` acompanha o emulador; `person` nunca muda sozinha. Ausente nas antigas. */
+  folderBy?: { saves?: 'auto' | 'person'; states?: 'auto' | 'person' };
   saveAuto?: boolean;
   saveKeep?: number;
   shader?: string | null;
@@ -250,13 +257,24 @@ export interface RetroData {
   regionOrder?: Region[];
   systems: Record<string, SystemConfig>;
   emulators: Emulator[];
+  /** Até onde os argumentos de fábrica já foram atualizados. Ausente nos catálogos antigos. */
+  argsVersion?: number;
   games: RetroGame[];
   play: Record<string, RetroPlay>;
   /** Ports/recomps: .exe que o usuário mandou ignorar na revisão (não voltam a aparecer como "a revisar"). */
   ignored?: string[];
 }
 
-export const emptyRetro = (): RetroData => ({ systems: {}, emulators: [], games: [], play: {} });
+export const emptyRetro = (): RetroData => ({ systems: {}, emulators: [], argsVersion: ARGS_VERSION, games: [], play: {} });
+
+/** Troca uma única vez os argumentos antigos de fábrica pelos atuais. Os que a pessoa mudou ficam. */
+export function updateArgs(d: RetroData): RetroData {
+  if (d.argsVersion !== undefined) return d;
+  return { ...d, argsVersion: ARGS_VERSION, emulators: d.emulators.map(e => {
+    const old = e.preset ? OLD_ARGS[e.preset] : undefined;
+    return old && old.join('\0') === e.args.join('\0') ? { ...e, args: [...presetById(e.preset)!.args] } : e;
+  }) };
+}
 export const emptySystem = (): SystemConfig => ({ dirs: [], recursive: true, emulator: null, alt: null });
 
 // ---- validação ----
@@ -297,6 +315,7 @@ export function validSystemConfig(c: SystemConfig): boolean {
     (c.emulator === null || emulatorId(c.emulator)) && (c.alt === null || emulatorId(c.alt)) &&
     [c.artDir, c.saves, c.states, c.bios, c.textures].every(v => v == null || absPath(v)) && validShader(c.shader) &&
     (c.ownFolders === undefined || typeof c.ownFolders === 'boolean') &&
+    (c.folderBy === undefined || !!c.folderBy && typeof c.folderBy === 'object' && Object.entries(c.folderBy).every(([k, v]) => (k === 'saves' || k === 'states') && (v === undefined || v === 'auto' || v === 'person'))) &&
     (c.saveAuto === undefined || typeof c.saveAuto === 'boolean') &&
     (c.saveKeep === undefined || typeof c.saveKeep === 'number' && Number.isInteger(c.saveKeep) && c.saveKeep >= 1 && c.saveKeep <= 50);
 }
@@ -372,6 +391,7 @@ export function validRetro(d: RetroData): boolean {
       !Object.entries(d.consoleSounds).every(([id, ext]) => validSystem(id) && validConsoleSoundExt(ext)))) return false;
   if (!Array.isArray(d.emulators) || d.emulators.length > LIMITS.emulators || !d.emulators.every(validEmulator) ||
       new Set(d.emulators.map(e => e.id)).size !== d.emulators.length) return false;
+  if (d.argsVersion !== undefined && !Number.isSafeInteger(d.argsVersion)) return false;
   const emus = new Set(d.emulators.map(e => e.id));
   // Referências a emuladores precisam existir (removeEmulator limpa todas).
   if (!Object.values(d.systems).every(c => (!c.emulator || emus.has(c.emulator)) && (!c.alt || emus.has(c.alt)))) return false;
@@ -431,10 +451,18 @@ export function buildArgs(template: string[], rom: string, core: string | null =
 export const PORT_IGNORE = /^(unins.*|.*setup.*|.*install.*|vc_?redist.*|dxsetup|dxwebsetup|directx.*|dotnet.*|ndp\d.*|unitycrashhandler.*|crashpad.*|.*crash_?(handler|report(er)?).*|ue[45]?prereq.*|createdump|notification_helper|.*updater|.*patcher|7za?|python[w\d.]*|cefsharp.*|uninstall.*)\.exe$/i;
 export const PORT_IGNORE_DIR = /^(_?commonredist|redist|redistributables?|directx|vcredist|dotnet|__installer|installers?|support|_?unins.*)$/i;
 
+/** Pontas que não são do título: extensão dupla ("Jogo.nkit.iso", "Jogo.wbfs.zip"), resto de arquivo auxiliar ("Jogo.ini.iso") e ".side". Só coladas ao ponto: "Vol. 2" e "S.T.A.L.K.E.R." ficam. */
+const TAIL = /(?<=[^\s.])\.(?:ini|cfg|txt|nfo|bak|tmp|part\d+|iso|nkit|wbfs|rvz|wia|gcm|gcz|ciso|cso|chd|cue|bin|img|nes|sfc|smc|n64|z64|v64|gbc?|gba|nds|3ds|cia|cci|nsp|nsz|xci|xcz|zip|7z|rar)$/i;
+export function trimTail(name: string) {
+  let out = name.trim(), before;
+  // ".side" também é uma palavra: só sai em minúsculas, de um nome escrito com espaços e sem outros pontos colados.
+  do { before = out; out = out.replace(TAIL, ''); if (/^(?!.*\.\S+\.side$).*\s.*[^\s.]\.side$/.test(out)) out = out.slice(0, -5); } while (out !== before);
+  return out;
+}
 export function parseTitle(fileName: string): { title: string; tags: string[] } {
-  const base = fileName.replace(/\.[^.]+$/, '');
+  const base = trimTail(fileName.replace(/\.[^.]+$/, ''));
   const tags = [...base.matchAll(/[([]([^)\]]{1,40})[)\]]/g)].map(m => m[1].trim()).filter(Boolean).slice(0, 12);
-  const title = base.replace(/\s*[([][^)\]]*[)\]]/g, '').replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
+  const title = trimTail(base.replace(/\s*[([][^)\]]*[)\]]/g, '')).replace(/_/g, ' ').replace(/\s+/g, ' ').trim();
   return { title: (title || base).slice(0, 200), tags };
 }
 

@@ -27,7 +27,7 @@ html.overlay, .overlay body, .overlay #root { background: transparent; }
 .pause button:disabled { opacity: 1; cursor: not-allowed; color: #8995a8; background: #ffffff06; }
 .pause button:enabled:hover { border-color: var(--accent); }
 .pause [data-nav-key="pause-close"], .pause [data-nav-key="pause-confirm"] { color: #ffa5a1; }
-.pause button:enabled:focus { background: var(--accent); color: #062030; box-shadow: 0 0 1.1em #44dfff40; }
+.pause button:enabled:focus { background: var(--accent); color: var(--accent-ink); box-shadow: 0 0 1.1em #44dfff40; }
 .pause-volume { grid-column: 1/-1; display: flex; align-items: center; gap: .55em; }
 .pause-volume > span { flex: 1; padding-left: 1em; }
 .pause-volume button { font-size: .86em; flex: 1; justify-content: center; }

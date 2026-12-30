@@ -3,6 +3,7 @@
 import type { Achievement } from '../shared/types';
 import type { RetroGame } from '../shared/retro';
 import { SHELF_KEY, summarize, totals, type AchievementShelf, type ShelfEntry, type ShelfGame, type ShelfSource } from '../shared/achievementShelf';
+import type { RaError } from './retroAchievements';
 import { joinEntries, type SavedAchievements } from './accountData';
 import { gameTrophyIds, normalTitle, type Rpcs3Trophies, type TrophySet } from './rpcs3Trophies';
 
@@ -64,7 +65,11 @@ export class AchievementShelfService {
           cover: `gameimg://steam/${appId}/capsule`, ...(game ? { gameId: game.id } : {}) }, entries: items.map(entry) });
       }
     } else sources.steam = 'no-key';
-    const ra = !only || only === 'ra' ? await this.deps.ra() : null;
+    let raStatus: 'no-key' | 'key' | 'locked' = 'no-key';
+    const ra = !only || only === 'ra' ? await this.deps.ra().catch(error => {
+      raStatus = (error as Partial<RaError> | null)?.reason === 'key' ? 'key' : 'locked';
+      return null;
+    }) : null;
     if (ra) {
       sources.ra = 'ok';
       const games = this.deps.retroGames(), retro = new Map(games.map(g => [g.id, g] as const));
@@ -75,7 +80,7 @@ export class AchievementShelfService {
           cover: game?.cover ? `gameimg://retro/${game.id}/cover?v=${game.mtime}` : r.image ?? null, ...(game ? { gameId: game.id } : {}) },
         entries: r.items.map(entry) });
       }
-    } else sources.ra = 'no-key';
+    } else sources.ra = raStatus;
     if ((!only || only === 'rpcs3') && this.deps.trophies.configured) {
       sources.rpcs3 = 'ok';
       const sets = await this.deps.trophies.all();

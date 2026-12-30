@@ -8,11 +8,11 @@
 | [`docs/compilar-testar-publicar.md`](docs/compilar-testar-publicar.md) | Comandos, testes e o passo a passo de uma versão nova. |
 | [`docs/roadmap.md`](docs/roadmap.md) | O que já foi feito e **o que falta**. |
 | [`docs/historico.md`](docs/historico.md) | Cada versão, o que foi conferido e os testes físicos pendentes. |
-| [`docs/guia-novidades.md`](docs/guia-novidades.md) | Guia para o dono testar as novidades ainda não publicadas. |
+| [`docs/guia-novidades.md`](docs/guia-novidades.md) | Guia para o dono testar as novidades da 1.9.0. |
 | [`docs/especificacao.md`](docs/especificacao.md) | Ideia original. Onde divergir deste arquivo, vale este. Os desenhos de referência ficam fora do repositório, em `../imagens da interface/` e `../imagens da interface retro/`. |
 
 ## Como está
-- Versão publicada: **1.8.1** (24/12/2026). Instala e atualiza **só pelo GameModeHub**, sem .exe em outro lugar.
+- Versão publicada: **1.9.0** (30/12/2026). Instala e atualiza **só pelo GameModeHub**, sem .exe em outro lugar.
 - O que foi pedido até aqui está pronto. Faltam principalmente os testes no uso real, listados no roadmap.
 - Faz parte de uma família, cada um com repositório e chat próprios: **GameModeHub** (instala e atualiza todos), **GameModeSync** (saves entre PC, Steam Deck, celular, 3DS e Switch) e **GameModeOn** (prepara o PC para jogar). O launcher funciona sem o Sync e sem o On. Não edite os projetos deles daqui: combine com o chat de cada um.
 
@@ -21,14 +21,15 @@
 - **EmuFii (AGPL-3.0)**: só inspiração de ideias. **Não copiar código.**
 - **Nenhuma chave de API no repositório.** Cada usuário informa as suas (Steam Web API, SteamGridDB, ScreenScraper, RetroAchievements) nas configurações.
 - **Não distribuir ROMs, BIOS nem arte de jogos.** Imagens vêm do cache local da Steam/CDN em tempo de execução.
-- **ROMs do Google Drive** (pronto, não publicado): o launcher só copia para o PC as que a própria pessoa guardou no Drive dela. Ligação separada da dos saves (outra permissão e outro login), só leitura e desligada até a pessoa entrar. Usa a chave que vem no launcher; a própria só aparece em cópia sem chave ou para quem já usa a sua.
+- **ROMs do Google Drive** (v1.9): o launcher só copia para o PC as que a própria pessoa guardou no Drive dela. Ligação separada da dos saves (outra permissão e outro login), só leitura e desligada até a pessoa entrar. Usa a chave que vem no launcher; a própria só aparece em cópia sem chave ou para quem já usa a sua.
 - Recomps e ports ficam **só no modo Retrô**. RetroArch também (excluído do modo PC).
 - Não depender do BoxShelf instalado.
 - Entrada híbrida: **controle primeiro**, mas mouse e teclado funcionam. Glyphs se adaptam ao controle conectado.
 - **F11 é reservado** para capturas de tela.
 - **Saves são sagrados.** Nunca apagar, e só trocar um save depois de guardar cópia; conflito sempre pergunta; pasta vazia nunca apaga a nuvem.
 - Arquivos do usuário nunca são apagados: limpeza usa a Lixeira, depois de confirmar. Só as cópias automáticas de saves têm limite e saem sozinhas.
-- Configuração de emulador só muda com revisão na tela, emulador fechado e cópia antes. Exceção: a escolha de uma ou duas telas muda só as linhas de tela e controle durante o jogo e devolve ao fechar.
+- Configuração de emulador só muda com revisão na tela, emulador fechado e cópia antes. Duas exceções: a escolha de uma ou duas telas muda só as linhas de tela e controle durante o jogo e devolve ao fechar; e, ao abrir um jogo, o launcher ajusta sozinho o controle do emulador: só linhas de controle, emulador fechado, com cópia do que havia, e perguntando antes se a pessoa configurou à mão. Dá para desfazer e desligar.
+- **Baixar emulador** só com o sim da pessoa e só do projeto original ou do site oficial. Switch, BIOS e sistema de console, nunca.
 - Sem driver, sem injeção no jogo, sem ler a memória dele e sem hook global de teclado. HID sempre compartilhado, nunca exclusivo.
 - `spawn` sempre sem shell. A interface envia só ids e tokens, nunca caminhos.
 - Senhas são digitadas só no serviço da pessoa, e o launcher nunca pede a do RetroAchievements. Exceção: as do ScreenScraper, que a API exige, ficam cifradas com `safeStorage` e nunca aparecem.
@@ -64,7 +65,7 @@ npm run capture    # telas em .captures/
 - Dados do usuário ficam em `userData/catalog.json` (o `localStorage` antigo é migrado uma única vez).
 - Só se instala pelo GameModeHub, sem versão portátil (v1.8).
 - A chave do Google vai dentro da versão publicada, nunca no código nem no Git (v1.7).
-- O Modo Jogo ficou só no GameModeOn (v1.8). O **Modo Console** é outra coisa e é do launcher: entrar no Windows direto nele, mudando só um ajuste do usuário que se desfaz sozinho (pronto, não publicado nem testado no Windows real).
+- O Modo Jogo ficou só no GameModeOn (v1.8). O **Modo Console** é outra coisa e é do launcher: entrar no Windows direto nele, mudando só um ajuste do usuário que se desfaz sozinho (v1.9; o dono testou e gostou, sem registro de cada passo).
 - Botões extras têm uma configuração só para todos os consoles.
 - As caixas em 3D são do Retrô; no PC as capas são planas, com o 3D opcional.
 

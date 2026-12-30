@@ -349,6 +349,29 @@ test('capa: pelo robô existente, uma vez, e nunca durante um jogo', async t => 
   assert.equal((await c.roms.serve(new URL((await c.rom('Que')).cover))).status, 404, 'sem console, sem capa'); assert.equal((await c.roms.serve(new URL('gameimg://drive/../conta.json'))).status, 404); assert.equal(await c.roms.serve(new URL('gameimg://retro/x')), null);
 });
 
+test('nome do jogo: sem ".side", ".ini" e extensão dupla; a lista já guardada é corrigida sem outra busca', async t => {
+  const c = await setup(t), { g, w } = c, f = g.folder('Wii');
+  g.file(f, 'Vale Azul.side.iso', 'vale'); g.file(f, 'CorridaMaluca.ini.iso', 'corrida'); g.file(f, 'CorridaMaluca.ini', 'x'); g.file(f, 'Dr. Rio.nkit.iso', 'rio');
+  g.file(g.folder('Ilha [RABE01]', f), 'RABE01.wbfs', 'ilha'); await c.choose('Wii');
+  const names = async () => (await c.view()).roms.map(r => r.title).sort(), want = ['CorridaMaluca', 'Dr. Rio', 'Ilha', 'Vale Azul'];
+  assert.deepEqual(await names(), want);
+  // Como a versão anterior guardou.
+  const file = 'roms-drive/lista.json', list = JSON.parse(fs.readFileSync(w.at(file), 'utf8')), ids = (await c.view()).roms.map(r => r.id).sort();
+  for (const r of list.roms) r.title = path.parse(r.files[0].rel).name;
+  await c.roms.stop(); w.put(file, JSON.stringify(list)); const asked = g.log.length; c.open();
+  assert.deepEqual(await names(), want); assert.deepEqual((await c.view()).roms.map(r => r.id).sort(), ids, 'o id não muda'); assert.equal(g.log.length, asked, 'sem falar com o Drive');
+  let seen; c.cover = game => { seen = game; return null; };
+  assert.equal((await c.roms.serve(new URL((await c.rom('Ilha')).cover))).status, 404); assert.deepEqual([seen.title, path.basename(path.dirname(seen.path))], ['Ilha', 'Ilha [RABE01]']);
+});
+
+test('jogo já no PC com ponta no nome: a leitura seguinte corrige o título e mantém o id', async t => {
+  const c = await setup(t, { enter: false }), { w } = c; w.put('jogos/Vale Azul.side.iso', 'vale');
+  await c.catalog.saveRetroSystem('wii', { ...c.catalog.retroSystem('wii'), dirs: [w.at('jogos')] }); await c.scan('wii');
+  const [g] = c.catalog.retro.games; assert.equal(g.title, 'Vale Azul');
+  await c.catalog.saveRetroGames([{ ...g, title: 'Vale Azul.side' }]); await c.scan('wii');
+  assert.deepEqual(c.catalog.retro.games.map(x => [x.id, x.title, x.added]), [[g.id, 'Vale Azul', g.added]]);
+});
+
 // ---- correções da revisão ----
 const GBA = ['Nintendo', 'Game Boy Advance'];
 /** Deixa a fila como uma queda deixaria: pedido no meio da mudança de pasta, com os arquivos onde o teste mandar. */

@@ -32,7 +32,7 @@ async function exercise(win, test, file) {
   };
   // Alimenta a mesma leitura de quadros da Gamepad API usada pelo controle físico.
   const pad = button => js(`(async () => {
-    const controller = { index: 0, id: 'Xbox', connected: true, axes: [], buttons: [] };
+    const controller = { index: 0, id: 'Xbox', connected: true, axes: [], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
     navigator.getGamepads = () => [controller];
     const connected = new Event('gamepadconnected');
     connected.gamepad = controller;

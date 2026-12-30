@@ -1,6 +1,6 @@
 // Vitrine de jogos do Retrô e do PC: fundo do jogo em tela cheia, logo, barra de filtros e a fileira de caixas.
 // Dois desenhos com a mesma lógica: 'classic' (v1.3) e 'vitrine' (v1.4). Só as caixas próximas da seleção são montadas.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { nav } from '../components/Modal';
 import { CardCloud, CloudChip } from '../components/CloudSaves';
@@ -89,6 +89,21 @@ function Box({ view }: { view: PickerView }) {
 function Title({ view }: { view: PickerView }) {
   const [bad, setBad] = useState('');
   return view.logo && bad !== view.logo ? <img src={view.logo} alt={view.title} onError={() => setBad(view.logo!)} /> : <span className="rp-name">{view.title}</span>;
+}
+
+/** Fila que rola para os lados. As pontas só esmaecem quando ainda há o que ver, e a roda do mouse também anda. */
+function Strip({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
+  const ref = useRef<HTMLDivElement>(null);
+  const look = () => {
+    const el = ref.current;
+    if (!el) return;
+    el.toggleAttribute('data-before', el.scrollLeft > 4);
+    el.toggleAttribute('data-after', el.scrollLeft + el.clientWidth < el.scrollWidth - 4);
+  };
+  useLayoutEffect(look);
+  useEffect(() => { const o = new ResizeObserver(look); o.observe(ref.current!); return () => o.disconnect(); }, []);
+  return <div {...rest} className={'rp-strip ' + className} ref={ref} onScroll={look}
+    onWheel={e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollBy({ left: e.deltaY }); }}>{children}</div>;
 }
 
 export function Picker<T extends { id: string }>({ kind, layout, filters, select, view, open, extra, extraLabel, favorite, active, onFilter, tools, flat = false, size = 'medium', became, start, scope = kind }: {
@@ -214,22 +229,22 @@ export function Picker<T extends { id: string }>({ kind, layout, filters, select
     return () => clearTimeout(t);
   }, [backdrop]);
 
-  const tabs = <div className="rp-filters" role="tablist" aria-label="Filtros">
+  const tabs = <Strip className="rp-filters" role="tablist" aria-label="Filtros">
     {filters.map(f => <button key={f.id} role="tab" {...nav('rp-filter-' + f.id)} data-nav-group="rp-filters" aria-current={f.id === current ? 'page' : undefined}
       onClick={() => choose(f.id)}>{f.name} <small>{f.count}</small></button>)}
-  </div>;
+  </Strip>;
   const changeGrid = () => { setGrid(!grid); requestAnimationFrame(() => focusByKey('rp-view', false)); };
   return <div className={`retro-picker is-${layout} kind-${kind}` + (grid ? ' is-grid' : '') + (solid ? ' is-solid' : ' is-flat') + ` box-${size}`} ref={root} style={{ '--hue': now?.hue ?? 210 } as CSSProperties}>
     <div className="rp-backdrop" aria-hidden="true">
       {shown.url && <img key={shown.url} className={shown.soft ? 'soft' : ''} src={shown.url} alt=""
         onError={() => setShown(s => s.back && s.back !== s.url ? { url: s.back, soft: true, back: undefined } : { ...s, url: undefined })} />}
     </div>
-    <div className="rp-bar">
-      {vitrine ? <><div className="rp-pill"><Glyph action="lb" />{tabs}<Glyph action="rb" /></div>
+    <div className="rp-bar" data-nav-line>
+      {vitrine ? <><div className="rp-pill"><Glyph action="lb" />{tabs}<Glyph action="rb" /></div><Strip className="rp-tools">
         {game && <button {...nav('rp-extra')} data-nav-group="rp-tools" className="rp-extra" onClick={() => extra(game.id)}><Glyph action="x" /> {extraLabel}</button>}
         <button {...nav('rp-view')} data-nav-group="rp-tools" className="rp-round" aria-label={grid ? 'Ver em fileira' : 'Ver em grade'} onClick={changeGrid}>
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={grid ? 'M3 7h5v10H3zM10 5h5v14h-5zM17 7h4v10h-4z' : 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z'} /></svg></button>{tools}</>
-        : <>{tabs}<button {...nav('rp-view')} data-nav-group="rp-tools" onClick={changeGrid}>{grid ? 'Fileira' : 'Grade'}</button>{tools}</>}
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={grid ? 'M3 7h5v10H3zM10 5h5v14h-5zM17 7h4v10h-4z' : 'M4 4h4v4H4zM10 4h4v4h-4zM16 4h4v4h-4zM4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4zM4 16h4v4H4zM10 16h4v4h-4zM16 16h4v4h-4z'} /></svg></button>{tools}</Strip></>
+        : <>{tabs}<Strip className="rp-tools"><button {...nav('rp-view')} data-nav-group="rp-tools" onClick={changeGrid}>{grid ? 'Fileira' : 'Grade'}</button>{tools}</Strip></>}
     </div>
     {!game || !now ? <p className="rp-empty">Nenhum jogo aqui ainda.</p> : <>
       <div className="rp-info">

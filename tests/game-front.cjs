@@ -86,6 +86,40 @@ test('congela, registra, descongela e recupera depois de uma queda',()=>{
   assert.ok(!one.active);
   fs.rmSync(dir,{recursive:true});
 });
+test('o que o Windows não retoma fica no registro, é tentado de novo e não solta a pausa atual',t=>{
+  t.mock.timers.enable({apis:['setTimeout']});
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gml-freeze-')),journal=path.join(dir,'j.json'),log=[],created={1:'a',2:'b'};
+  let ok=false,changes=0;
+  const io={journal,created:p=>created[p],suspend:()=>true,resume:p=>{log.push(p);return ok;},changed:()=>changes++},a={pid:1,created:'a',file:''},b={pid:2,created:'b',file:''},saved=()=>JSON.parse(fs.readFileSync(journal)).map(x=>x.pid);
+  try{
+    const one=new GameFreeze(io);
+    assert.ok(one.freeze([a]));assert.ok(!one.released([a]));
+    one.thaw();assert.ok(!one.active);assert.ok(!one.released([a])&&!one.released());assert.deepEqual(saved(),[1]);
+    assert.ok(!one.freeze([a]),'não congela duas vezes o mesmo');
+    // Outro jogo congela por cima: a nova tentativa mexe só no antigo.
+    assert.ok(one.released([b]));assert.ok(one.freeze([b]));assert.deepEqual(saved(),[1,2]);
+    ok=true;log.length=0;const before=changes;t.mock.timers.tick(5001);
+    assert.deepEqual(log,[1]);assert.ok(one.released([a])&&one.active);assert.deepEqual(saved(),[2]);assert.equal(changes,before+1);
+    // O launcher caiu com o jogo preso: a próxima abertura tenta, e a seguinte também.
+    ok=false;const two=new GameFreeze(io);two.recover();assert.ok(!two.released([b]));assert.deepEqual(saved(),[2]);
+    ok=true;const three=new GameFreeze(io);three.recover();assert.ok(three.released());assert.ok(!fs.existsSync(journal));
+    // O número foi para outro programa: nunca mexe nele.
+    one.thaw();one.freeze([a]);created[1]='outro';log.length=0;one.thaw();assert.deepEqual(log,[]);assert.ok(one.released());
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
+test('acesso negado: não conta como jogo preso, mas o próprio jogo nunca é dado como solto',t=>{
+  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'gml-freeze-')),journal=path.join(dir,'j.json'),log=[];
+  t.mock.timers.enable({apis:['setTimeout']});
+  t.mock.method(process,'kill',pid=>{if(pid===1)throw Object.assign(new Error(),{code:'EPERM'});return true;});
+  try{
+    fs.writeFileSync(journal,JSON.stringify([{pid:1,created:'a'},{pid:2,created:'b'}]));
+    const now={};const one=new GameFreeze({journal,created:p=>now[p],suspend:()=>true,resume:p=>log.push(p)>0});one.recover();
+    assert.ok(!one.released(),'o 2 ainda dá para abrir');now[2]='outro';t.mock.timers.tick(5001);assert.ok(one.released(),'só sobrou o negado');
+    // Se for mesmo o nosso jogo, fechar ainda pede o segundo sim, e ele volta quando o acesso voltar.
+    assert.ok(!one.released([{pid:1,created:'a'}]));assert.deepEqual(log,[]);
+    now[1]='a';t.mock.timers.tick(5001);assert.deepEqual(log,[1]);assert.ok(one.released([{pid:1,created:'a'}]));assert.ok(!fs.existsSync(journal));
+  }finally{fs.rmSync(dir,{recursive:true,force:true});}
+});
 test('jogos com antitrapaça ou servidor não congelam',()=>{
   assert.ok(freezable(413150,['Stardew Valley.exe','Content']));
   assert.ok(!freezable(1,['EasyAntiCheat','Jogo.exe']));

@@ -33,6 +33,7 @@ import { DriveSheet, DriveUninstall } from '../components/DriveGame';
 import type { DriveRom } from '../../shared/driveRoms';
 import { toInstall, useDrive } from '../lib/driveRoms';
 import { STATE_LABEL, ipcMessage, setRetroState, useRetro } from '../lib/retro';
+import { emulatorFor, playRetro } from '../lib/retroPlay';
 import { onSettings, useSettings } from '../lib/settings';
 import { sfx } from '../lib/sound';
 import { ConsoleSound } from '../lib/consoleSound';
@@ -54,7 +55,7 @@ export function Retro({ onToast, onSetup, run, onShelf, recent, clearRecent }: {
   if (!hub) shelf.current = !!visible.length || !!roms.length;
   const openHub = () => { sfx.accept(); setHub(true); };
   const closeHub = useCallback(() => { setHub(false); requestAnimationFrame(() => { if (!focusByKey('rp-drive', false)) focusByKey('retro-drive', false); }); }, []);
-  const play = (id: string) => void window.api.retroLaunch(id, null, false).then(() => { sfx.launch(); closeHub(); }, err => { sfx.error(); onToast(ipcMessage(err, 'Não foi possível abrir o jogo.'), 'warn'); });
+  const play = (id: string) => void playRetro(id).then(opened => { if (opened) { sfx.launch(); closeHub(); } }, err => { sfx.error(); onToast(ipcMessage(err, 'Não foi possível abrir o jogo.'), 'warn'); });
   if (state && recent && !recentRetroGames(visible, recent).length) return <EmptyRecent close={clearRecent} />;
   return <>
     {state && shelf.current ? <Shelf state={state} toast={onToast} run={run} onShelf={onShelf} onSetup={onSetup}
@@ -426,10 +427,8 @@ function Summary({ game, state, toast, close, details, art }: {
 }) {
   const [busy, setBusy] = useState(false);
   const sys = systemById(shelfOf(game))!;
-  const cfg = state.data.systems[game.system];
   const serving = state.data.emulators.filter(e => e.systems.includes(game.system));
-  // mesma ordem do main (retroLaunch.resolveEmulator): do jogo → padrão → alternativo
-  const chosen = [game.emulator, cfg?.emulator, cfg?.alt].map(id => serving.find(e => e.id === id)).find(Boolean);
+  const chosen = emulatorFor(state.data, game);
   const others = serving.filter(e => e !== chosen);
   const play = state.data.play[game.id];
   const totalMs = play?.sessions.reduce((n, s) => n + s.durationMs, 0) ?? 0;
@@ -453,7 +452,7 @@ function Summary({ game, state, toast, close, details, art }: {
     if (!port) void window.api.retroResume(game.id).then(s => { if (on) setSaved(s); }, () => {});
     return () => { on = false; };
   }, [game.id, game.emulator]);
-  const launch = (emu?: string, resume = false) => act(() => window.api.retroLaunch(game.id, emu ?? null, resume), () => { sfx.launch(); close(); });
+  const launch = (emu?: string, resume = false) => act(async () => { if (await playRetro(game.id, emu, resume)) { sfx.launch(); close(); } });
 
   // Ficha e página compartilham os dados e as ações para manter o mesmo comportamento.
   return <div className="retro-sheet" style={{ '--hue': sys.hue } as CSSProperties}>
@@ -464,12 +463,12 @@ function Summary({ game, state, toast, close, details, art }: {
         <dt>Tempo jogado</dt><dd>{totalMs ? (totalMs >= 36e5 ? `${(totalMs / 36e5).toFixed(1).replace('.', ',')} h` : `${Math.round(totalMs / 6e4)} min`) : 'Nada ainda'}</dd>
         <dt>Última sessão</dt><dd>{last ? new Date(last.end).toLocaleDateString('pt-BR') : '—'}</dd>
         {!/(?:\.(?:rpx|tmd|xex)|\\eboot\.bin)$/i.test(game.path) && <><dt>Tamanho</dt><dd>{formatSize(game.size)}{game.files.length > 1 ? ` · ${game.files.length} arquivos` : ''}</dd></>}
-        {!port && <><dt>Abre com</dt><dd>{chosen?.name ?? 'Nenhum emulador configurado'}</dd></>}
+        {!port && <><dt>Abre com</dt><dd>{chosen?.name ?? 'Falta o emulador: aperte Jogar para resolver'}</dd></>}
         <dt>Arquivo</dt><dd className="sheet-path">{game.path}</dd>
       </dl>
       {game.system === 'wiiu' && <WiiUPanel id={game.id} toast={toast} />}
       <footer className="sheet-actions">
-        <button {...nav('sheet-play')} className="folder-primary" disabled={busy || game.missing || (!port && !chosen)} onClick={() => launch()}>Jogar</button>
+        <button {...nav('sheet-play')} className="folder-primary" disabled={busy || game.missing || (!port && !chosen && window.api.safeMode)} onClick={() => launch()}>Jogar</button>
         {saved && <button {...nav('sheet-resume')} className="sheet-resume" disabled={busy || game.missing} onClick={() => launch(undefined, true)}>
           {saved.thumb && <img src={saved.thumb} alt="" />}<span>Continuar<small>{new Date(saved.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}</small></span></button>}
         {details && <button {...nav('sheet-details')} onClick={details}>Mais detalhes</button>}

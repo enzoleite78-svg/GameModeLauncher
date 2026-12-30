@@ -14,6 +14,8 @@ import { statSafe } from './retro';
 import { findResume, findRetroArchResume } from './retroResume';
 import fs from 'node:fs/promises';
 import { resolveShader } from './retroRuntime';
+import { vitaArgs } from './vita3k';
+import type { Machine } from './saveLayouts';
 import { RETROARCH_CORES, buildArgs, gameKey, validArgs, type Emulator, type RetroGame } from '../shared/retro';
 import type { RetroRun } from '../shared/types';
 
@@ -30,6 +32,10 @@ export interface LaunchHooks {
   /** Recusa abrir quando a pasta de saves do emulador não está disponível. */
   /** Devolve os argumentos que não valem nesta partida. */
   ready?(emu: Emulator): Promise<readonly string[] | void>;
+  /** Argumentos a mais desta partida, lidos depois de `ready`. */
+  extra?(emu: Emulator, args: readonly string[]): readonly string[];
+  /** Pastas deste PC, para saber o que já está instalado no Vita3K. */
+  machine?: Pick<Machine, 'roaming'>;
   /** Pasta de save states que o emulador usa hoje. */
   statesDir?(emu: Emulator): Promise<string | null>;
   /** Ainda há processo com este nome de exe? Injetável para os testes; padrão usa `tasklist`. */
@@ -123,8 +129,11 @@ export class RetroLauncher {
       shaderArgs = ['--set-shader', file];
       if (!validArgs([...shaderArgs, ...args], emu.preset)) throw new Error('Os argumentos com shader excedem o limite do emulador.');
     }
+    const cwd = emu.workdir ?? path.dirname(emu.exe);
+    const vita = emu.preset === 'vita3k' || path.basename(emu.exe).toLowerCase() === 'vita3k.exe';
+    const run = vita ? await vitaArgs(args, game.path, emu.exe, cwd, this.hooks.machine) : args;
     const drop = await this.hooks.ready?.(emu) ?? [];
-    return { game, exe: emu.exe, args: [...shaderArgs, ...buildArgs(args.filter(a => !drop.includes(a)), game.path, core)], cwd: emu.workdir ?? path.dirname(emu.exe) };
+    return { game, exe: emu.exe, args: [...shaderArgs, ...this.hooks.extra?.(emu, args) ?? [], ...buildArgs(run.filter(a => !drop.includes(a)), game.path, core)], cwd };
   }
 
   /** Save state mais novo do jogo no emulador que ele usa normalmente. */

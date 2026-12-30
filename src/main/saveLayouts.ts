@@ -178,18 +178,23 @@ async function twoFolders(folder: string, root: string, config: string, saves: [
     entries: base => [{ section: saves[0], key: saves[1], raw: path.join(base, 'Memory Cards') }, { section: states[0], key: states[1], raw: path.join(base, 'Save States') }] };
 }
 
+export async function pcsx2Root(exe: string, documents: string) {
+  const app = path.dirname(exe);
+  if (await exists(path.join(app, 'portable.txt'))) return path.resolve(app, (await readText(path.join(app, 'portable.txt')) ?? '').trim());
+  return await exists(path.join(app, 'portable.ini')) ? app : path.join(documents, 'PCSX2');
+}
 const pcsx2: Finder = async (emu, pc) => {
-  const app = path.dirname(emu.exe);
-  let root = path.join(pc.documents, 'PCSX2');
-  if (await exists(path.join(app, 'portable.txt'))) root = path.resolve(app, (await readText(path.join(app, 'portable.txt')) ?? '').trim());
-  else if (await exists(path.join(app, 'portable.ini'))) root = app;
+  const root = await pcsx2Root(emu.exe, pc.documents);
   return twoFolders('PCSX2', root, path.join(root, 'inis', 'PCSX2.ini'), ['Folders', 'MemoryCards', 'memcards'], ['Folders', 'Savestates', 'sstates']);
 };
 
-const duckstation: Finder = async (emu, pc) => {
-  const app = path.dirname(emu.exe), documents = path.join(pc.documents, 'DuckStation');
-  const root = await exists(path.join(app, 'portable.txt')) || await exists(path.join(app, 'settings.ini')) ? app
+export async function duckstationRoot(exe: string, pc: Machine) {
+  const app = path.dirname(exe), documents = path.join(pc.documents, 'DuckStation');
+  return await exists(path.join(app, 'portable.txt')) || await exists(path.join(app, 'settings.ini')) ? app
     : await isDir(documents) ? documents : path.join(pc.local, 'DuckStation');
+}
+const duckstation: Finder = async (emu, pc) => {
+  const root = await duckstationRoot(emu.exe, pc);
   return twoFolders('DuckStation', root, path.join(root, 'settings.ini'), ['MemoryCards', 'Directory', 'memcards'], ['Folders', 'SaveStates', 'savestates']);
 };
 
@@ -349,7 +354,7 @@ const ppsspp: Finder = async (emu, pc) => {
 
 // ---------- Sem opção própria (ou só com a pasta inteira do emulador): atalho para onde os saves moram ----------
 
-export interface LinkOnly { folder: string; links: Link[] }
+export interface LinkOnly { folder: string; links: Link[]; /** Saves e save states na mesma pasta. */ merged?: boolean }
 type LinkFinder = (app: string, pc: Machine) => Promise<LinkOnly>;
 const firstDir = async (...dirs: string[]) => { for (const d of dirs) if (await isDir(d)) return d; return null; };
 const NO_SAVES = 'Ainda não encontrei a pasta de saves. Abra um jogo nele e salve uma vez.';
@@ -361,7 +366,7 @@ const single = (folder: string, name: string, target: string | null): LinkOnly =
 const LINKERS: Record<string, LinkFinder> = {
   ryujinx: async (app, pc) => single('Ryujinx', 'Saves', await firstDir(path.join(app, 'portable', 'bis', 'user', 'save'), path.join(pc.roaming, 'Ryujinx', 'bis', 'user', 'save'))),
   xenia: async (app, pc) => single('Xenia', 'Saves', await firstDir(path.join(app, 'content'), path.join(pc.documents, 'Xenia', 'content'))),
-  flycast: async app => single('Flycast', 'VMU e Save States', await firstDir(path.join(app, 'data'))),
+  flycast: async app => ({ ...single('Flycast', 'VMU e Save States', await firstDir(path.join(app, 'data'))), merged: true }),
   vita3k: async (app, pc) => {
     const saves = ['ux0', 'user', '00', 'savedata'], portable = path.join(app, 'portable');
     const root = await isDir(portable) ? portable : app;
@@ -394,7 +399,7 @@ async function both(folder: string, saves: string, states: string): Promise<Link
   const found = [];
   for (const link of links) if (await isDir(link.target)) found.push(link);
   if (!found.length) throw new Error(NO_SAVES);
-  return { folder, links: found };
+  return { folder, links: found, ...(links.length < 2 && { merged: true }) };
 }
 
 export async function findLinks(emu: Emulator, pc: Machine): Promise<LinkOnly | null> {
@@ -409,9 +414,11 @@ const OVERRIDES: Record<string, RegExp> = {
   retroarch: /^(?:-c|-s|-S|--config|--appendconfig|--save|--savestate)(?:=|$)/, duckstation: /^-{1,2}(?:portable|datadir|settings)$/i,
 };
 
+export const movedByArgs = (emu: Emulator) => emu.args.some(a => OVERRIDES[emu.preset ?? '']?.test(a));
+
 export async function findLayout(emu: Emulator, pc: Machine): Promise<Layout> {
   const find = emu.preset ? FINDERS[emu.preset] : undefined;
   if (!find) throw new Error('Este emulador ainda não tem suporte à pasta única.');
-  if (emu.args.some(a => OVERRIDES[emu.preset!]?.test(a))) throw new Error('Os argumentos deste emulador já escolhem uma pasta. Tire essa opção antes.');
+  if (movedByArgs(emu)) throw new Error('Os argumentos deste emulador já escolhem uma pasta. Tire essa opção antes.');
   return find(emu, pc);
 }

@@ -10,7 +10,7 @@
 .award-totals b { display: block; font-size: 1.55rem; }
 .award-tabs { flex-wrap: wrap; }
 .award-tabs button { font-size: 1rem; padding: 0 .8rem; height: 2.8rem; }
-.award-tabs [aria-pressed=true] { background: var(--accent); color: #051f28; }
+.award-tabs [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 .award-scroll { overflow: auto; min-height: 0; padding: .4rem; flex: 1; }
 /* A virtualização mede o passo da linha incluindo o espaço entre cartões. */
 .award-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 10rem; gap: 1rem; }

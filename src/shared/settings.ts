@@ -26,6 +26,7 @@ export const options = {
   // Fundo da Biblioteca do modo PC: véu por cima dele e som do vídeo.
   libraryDim: ['soft', 'medium', 'strong'],
   libraryVideoVolume: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100],
+  libraryPhotoFit: ['cover', 'contain'],
   hapticStrength: ['low', 'normal', 'high'],
   // v1.4: desenho e cores de cada modo.
   pcLayout: ['classic', 'vitrine'],
@@ -92,11 +93,13 @@ export interface Settings extends MeterSettings {
   soundPack: string;
   music: boolean;
   musicVolume: Choice<'musicVolume'>;
-  /** Fundo da Biblioteca do modo PC. O arquivo do vídeo fica em userData/library-video.json. */
+  /** Fundo da Biblioteca do modo PC. Os arquivos ficam em userData/library-video.json e library-photo.json. */
   libraryBackground: LibraryBackground;
   libraryDim: Choice<'libraryDim'>;
   libraryVideoVolume: Choice<'libraryVideoVolume'>;
   libraryVideoMuted: boolean;
+  /** Foto: preencher a tela ou mostrar inteira. */
+  libraryPhotoFit: Choice<'libraryPhotoFit'>;
   haptics: boolean;
   hapticStrength: Choice<'hapticStrength'>;
   pcLayout: Choice<'pcLayout'>;
@@ -129,7 +132,7 @@ export const defaultSettings: Settings = {
   keyboardTheme: 'Vidro escuro', mouseSpeed: 16, textScale: 100, contrast: false, reduceMotion: false, repeat: 'normal',
   fluidity: 'balanced', trailerAutoplay: true,
   dimAfter: 0, restAfter: 0, hideClock: false, hideHints: false, focusGlow: 'normal', glass: 'normal', pixelShift: false,
-  sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, libraryBackground: 'default', libraryDim: 'soft', libraryVideoVolume: 50, libraryVideoMuted: false, haptics: false, hapticStrength: 'normal',
+  sound: true, consoleSound: true, volume: 70, soundPack: 'default', music: true, musicVolume: 30, libraryBackground: 'default', libraryDim: 'soft', libraryVideoVolume: 50, libraryVideoMuted: false, libraryPhotoFit: 'cover', haptics: false, hapticStrength: 'normal',
   pcLayout: 'classic', retroLayout: 'classic', pcTheme: 'dark', retroTheme: 'dark', menuPlace: 'top', retroBox: 'medium', pcBox3d: false, syncStart: false,
   autoHdr: false, twoScreens: true, extraButtons: true,
   detailsURL: null,

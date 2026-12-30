@@ -48,7 +48,7 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, press, wait, c
     put(name + '/meta/meta.xml', '<menu><product_code type="string">WUP-P-AXYE</product_code></menu>'); for (const [i, b] of body.entries()) put(`${name}/content/${i}.bin`, b); };
   title('roms/Castelo Azul [AXYE01]', '00050000101ABC00', '0010', ['x']); title('roms/Atualização', '0005000E101ABC00', '0020', Array(60).fill(Buffer.alloc(24 * 1024 * 1024, 7))); title('roms/Rio Verde [ABCE01]', '0005000010162D00', '0010', ['x']);
   put('roms/Castelo Azul [AXYE01].png', cover); put('roms/Rio Verde [ABCE01].png', cover);
-  put('Cemu/Cemu.exe'); put('Cemu/settings.xml', '<content><mlc_path></mlc_path><GamePaths></GamePaths></content>'); put('Snes/snes9x.exe'); put('Snes/Saves/a.srm', 'save');
+  put('Cemu/Cemu.exe'); put('Cemu/settings.xml', '<content><mlc_path></mlc_path><GamePaths></GamePaths></content>'); put('Snes/snes9x.exe'); put('Snes/Saves/a.srm', 'save'); /* No Snes9x saves e estados dividem a pasta: só com outra configurada, e que ainda não existe, falta uma. */ put('Snes/snes9x.conf', 'Dir:Savestates = .\\Estados\n');
   put('local-games.json', JSON.stringify({ version: 1, games: [{ id: ID, name: 'Castelo Azul', exe: put('Jogos/Castelo/castelo.exe'), args: [], cwd: at('Jogos/Castelo') }] }));
   const emulators = [{ id: 'emu-0000cemu', preset: 'cemu', name: 'Cemu', exe: at('Cemu/Cemu.exe'), args: ['-f', '-g', '{rom}'], workdir: null, systems: ['wiiu'] }, { id: 'emu-000snes9', preset: 'snes9x', name: 'Snes9x', exe: at('Snes/snes9x.exe'), args: ['{rom}'], workdir: null, systems: ['snes'] }];
   put('catalog.json', JSON.stringify({ version: 1, library: null, migrated: true, onboardingDone: true, userData: { favorites: [], progress: {} },

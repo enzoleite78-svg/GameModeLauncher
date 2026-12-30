@@ -11,7 +11,11 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 
 ## O que falta
 
-**Testar no uso real, com a 1.8.1**
+**A 1.9.0 foi publicada em 30/12/2026.** O dono usou a versão de teste 1.8.10 e escreveu "tudo funcionando". Depois disse que testou o Modo Console e gostou. Não há registro de cada passo. Por isso as listas abaixo continuam: marque só o que for conferido de verdade.
+
+**Ajuste para depois:** na estante clara do Retrô, em Mídias, os botões "Adicionar", "Procurar", "Manual", "Capturas" e "Voltar à estante" ficam sem fundo visível. Dá para ler.
+
+**Testar no uso real, da 1.8.1 e de antes**
 - Conquistas da conta do RetroAchievements, filtro da família Steam e troca da pasta da nuvem no Google Drive.
 - Fechar o jogo pelo botão Home e HDR mostrado certo em TV e monitor.
 - Wii U, 3DS e DS com uma e duas telas, tela virtual e Moonlight.
@@ -19,9 +23,9 @@ Regras que valem em **todas** as versões (seção 6, observação final): segur
 - Saves de PS2 (cartão de memória) e ida e volta com o Steam Deck.
 - Os itens mais antigos estão em cada versão do [histórico](historico.md).
 
-**Roteiro de teste do Modo Console e das ROMs do Drive** (sem versão; nada disso tem prova no uso real)
+**Roteiro de teste do Modo Console e das ROMs do Drive** (entraram na 1.9.0; nenhum passo foi conferido um a um)
 
-Use sempre o instalador de teste **mais novo** que o chefe entregar. A 1.8.1 não tem estas funções.
+A 1.8.1 não tem estas funções: use a 1.9.0.
 
 **Antes:** salve tudo, deixe um teclado por perto e tire uma foto desta parte com o celular.
 
@@ -71,7 +75,7 @@ Antes de voltar para a 1.8.1, escolha **Área de trabalho normal**, cancele o mo
 1. Pausa: cobre a tela toda, inclusive a barra do Windows. Fechar um jogo de PC, um **RetroArch** e um **port** de verdade. Conferir o save, se tudo o que eles abriram fechou e se nada seu fechou junto.
 2. Teclado da tela: só abre com A ou clique.
 3. Retrô: "Últimos jogados", texto sem cobrir a caixa e perfil pelo controle.
-4. Fundos da Biblioteca: um papel, um vídeo com som e a música do launcher voltando depois. Trocar de janela com o launcher à vista: só o vídeo para.
+4. Fundos da Biblioteca: um papel, uma foto (Preencher e Mostrar inteira), um vídeo com e sem som e a música do launcher voltando depois. Trocar de janela com o launcher à vista: só o vídeo para.
 5. Medidor em um jogo de PC e um emulador, comparando com o Gerenciador de Tarefas. Conferir se o jogo não perde fluidez.
 6. FPS: responder Não, depois Sim, sair da conta, medir e remover.
 7. Franquias: ler o aviso, desfazer, e ver se nada volta sozinho.
@@ -84,6 +88,25 @@ Antes de voltar para a 1.8.1, escolha **Área de trabalho normal**, cancele o mo
    - Conferir se o jogo aparece no GameModeSync de verdade.
    - Só então ligar um jogo importante.
 
+**Parte 4: pedidos para a 1.9.** O passo a passo também está no [guia de novidades](guia-novidades.md).
+1. Filtros do Retrô com o controle, na biblioteca real: ir até o fim e voltar.
+2. Nomes e capas dos jogos do Drive, principalmente Game Boy e Game Boy Color.
+3. Tela cheia no Dolphin, RPCS3, Flycast e Vita3K.
+4. **Controle nos emuladores**, com cada emulador de verdade:
+   - Dolphin (GameCube e Wii), Azahar, Cemu, PCSX2, DuckStation e RPCS3: botões, analógicos, gatilhos e vibração.
+   - Trocar de controle entre uma abertura e outra, e jogar com dois.
+   - DualSense, Switch Pro e 8BitDo, por cabo e Bluetooth, com e sem Steam Input ou DS4Windows.
+   - Emulador já configurado à mão: a pergunta, **Deixar como está** e **Desfazer**.
+   - Junto com duas telas no Cemu e no Azahar: as duas configurações precisam voltar.
+   - Depois, abrir a tela de controles do próprio emulador e ver se ele aceita o que foi gravado.
+5. Vita3K: abrir um jogo já instalado e conferir que nada foi apagado; instalar um novo pela primeira vez.
+6. **Pastas de saves**, com jogo sem importância: Arrumar tudo, Escolher pasta, Ligar de novo e um emulador em disco externo desligado.
+7. **Baixar emuladores:** baixar, abrir e jogar em cada um dos 16. Nos testes do projeto, nenhum foi aberto de verdade. Conferir também o antivírus e o SmartScreen.
+8. **Menu Home:** suspender e voltar com jogo aberto; jogo de PC e emulador parando e voltando a rodar.
+9. **RetroAchievements** com a Web API Key do dono: a que estava salva era curta demais.
+10. Tema claro na TV: Controles, Conquistas, página do jogo (também a do Retrô, com a estante 3D) e as outras telas.
+11. **Depois da 1.8.10:** teclado da tela (Espaço e "Enter · Pronto") e o aviso "A Steam precisa da sua atenção", na frente de outra janela e sumindo quando o jogo abre.
+
 Limites conhecidos das ROMs do Drive:
 - Compactado com senha ou dividido em partes não instala. `.rar` e `.7z` com nomes em japonês também não: refaça em `.zip`.
 - `.rar` comprimido de verdade ainda sem prova.
@@ -92,13 +115,26 @@ Limites conhecidos das ROMs do Drive:
 - Drives compartilhados de empresa não aparecem na escolha; só "Meu Drive" e "Compartilhados comigo".
 - O Museu 3D mostra só jogos instalados.
 - Jogo de vários discos em `.cue` solto (sem compactar) e sem um `.m3u` é baixado junto, mas vira dois jogos na biblioteca. É a regra antiga do scanner.
+- Hacks, protótipos e minis de PSP seguem sem capa.
 - `neogeo.zip` é tratado como BIOS e fica fora da lista.
 - Pendrive que volta com outra letra: os jogos dele continuam como "em um disco que não está ligado".
 - Disco que trocou de número e ainda tem os jogos: abrir o Desinstalar pela primeira vez demora em jogo grande, porque o launcher confere o conteúdo inteiro.
 
-Ao publicar: conferir a lista do Google em [Publicar](compilar-testar-publicar.md#publicar), levar o guia de como preparar os jogos para o README e corrigir a frase dele que diz que o launcher não baixa ROMs.
+**Pendente com o dono:** conferir no site do Google, em Google Auth Platform → Público, se o projeto está **Em produção**. Em "Teste", só entra no Google quem está na lista de testadores. O resto da lista está em [Publicar](compilar-testar-publicar.md#publicar).
+
+**Decidir antes de publicar a 1.9:** o GameTDB, o LaunchBox e o libretro-thumbnails, de onde vêm as capas, não têm uma permissão escrita clara para esse uso. Já era assim na 1.8.1. A decisão é do dono.
 
 **Pequenas pendências**
+- 232 de 5.947 jogos não têm nenhuma capa candidata nas fontes atuais.
+- O launcher não atualiza os emuladores que baixou.
+- **Controle no Ryujinx, melonDS e Snes9x:** o launcher não configura. Eles guardam o controle por um código ou número que muda de um aparelho para outro.
+- **Vita3K antigo:** só obedece à tela cheia nas versões de 30/10/2026 em diante.
+- Alguns `.rar` do Drive que são só pacotes aparecem na lista como se fossem um jogo.
+- **Verificação do app no Google**, para tirar o aviso e o limite de 100 pessoas. Depende de um site com política de privacidade em domínio próprio. Os saves usam uma permissão pequena, e neles falta só confirmar a marca do app. Os jogos do Drive usam uma permissão restrita, que o Google só libera para certos tipos de app: pode não ser aceita. Veja [Publicar](compilar-testar-publicar.md#publicar).
+- **Proteção dos saves:** dois pontos de `cloudSync.ts`, a conta trocada e a dúvida, não têm teste que acuse se alguém os quebrar.
+- **Jogo congelado no menu Home:** o código está pronto na 1.9. O launcher confere se o jogo voltou a rodar antes de fechar, suspender ou desligar, e só congela o emulador que ele mesmo abriu. Falta o teste com jogos e emuladores reais.
+- **Esperando o dono:** o texto sobre jogos online, que podem cair se ficarem congelados, e a opção "nunca congelar" por jogo.
+- **Segunda tela com um aparelho conectado:** ela apaga ao fechar o jogo. Está consertado só no ramo da 2.0; falta trazer para cá.
 - A cópia dos saves começa quando o emulador sai, mesmo com um programa filho aberto. Se esse programa ainda gravar, a mudança só vai na cópia seguinte.
 - Vitrine com o texto em 130%: o título fica atrás do seletor PC/Retrô. Já era assim antes destas funções.
 - Consertar `tests/secondary-monitor.cjs` para janelas modais: hoje `console-ask-ui` não roda com `UI_SECONDARY=1`.
@@ -202,6 +238,9 @@ Ao publicar: conferir a lista do Google em [Publicar](compilar-testar-publicar.m
 - Instalação só pelo Hub, duas telas, Menu HOME por console, botões extras, HDR por jogo, Wii U em pasta e robôs de fundos e de saves.
 
 ## ✅ v1.8.1 — Família Steam, conquistas da conta e troca da pasta da nuvem
+
+## ✅ v1.9.0 — Drive, emuladores e Modo Console — publicada em 30/12/2026
+- ROMs do Google Drive, baixar emuladores, controle nos emuladores, Modo Console, medidor e FPS, cópia dos saves com a Steam, pastas de saves, franquias e fundos da Biblioteca. Detalhes no [histórico](historico.md#v190).
 
 ## v1.x — Extensibilidade (Fase 6)
 - API e gerenciador de extensões: temas, Sound Packs, Animation Packs, lojas e emuladores (4.23).

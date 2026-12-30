@@ -4,9 +4,9 @@
 // html[data-theme=light] no seletor (regras assim são ignoradas aqui).
 
 // Ficam escuros nos dois temas: selos sobre as capas, vídeos, leitores, Museu, descanso, teclado e janelas sobre o jogo.
-const KEEP = /data-theme|card-(badge|live|fav|store|cloud)|all-grid|gp-store-cover|\.trailer|viewer|gallery-grid b|idle-|#museum|shelf-|data-shelf|retro-launch|rgrid (img|button > span)|\.rp-|retro-picker|glyph-(xbox|playstation|nintendo)|portrait|overlay|hud|pause|retro-reader-stage|art-preview span|avatar-colors|avatar-playing|mode-indicator|mode-switch button\.active|person i|details-area|discord-call|\.setup-hero|award|btn-play|card-fallback/;
-const KEEP_FILE = /(keyboard|pause|consoleScreens|achievementShelf|controllers)\.css$/;
-const INK = [29, 27, 41], PAPER = [238, 233, 230], TEAL = [20, 153, 143], TEAL_INK = [13, 122, 114];
+const KEEP = /data-theme|card-(badge|live|fav|store|cloud)|all-grid|gp-store-cover|\.trailer|viewer|gallery-grid b|idle-|#museum|shelf-|data-shelf|retro-launch|rgrid (img|button > span)|\.rp-|retro-picker|glyph-(xbox|playstation|nintendo)|portrait|overlay|hud|pause|retro-reader-stage|art-preview span|avatar-colors|avatar-playing|mode-indicator|mode-switch button\.active|person i|details-area|discord-call|\.setup-hero|btn-play|chip-btn\.active|palette|card-fallback/;
+const KEEP_FILE = /(keyboard|pause|consoleScreens)\.css$/;
+const INK = [29, 27, 41], PAPER = [238, 233, 230], DIM = [95, 89, 108], TEAL = [10, 102, 96]; // TEAL = --accent do modo claro em styles.css
 const COLOR = /#[0-9a-f]{3,8}\b|rgba?\([^)]*\)/gi;
 
 function parse(text) {
@@ -28,9 +28,9 @@ function light(text, role) {
   if (!c) return text;
   const [r, g, b] = c.rgb, max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 510, chroma = (max - min) / 255;
   const accent = r < 120 && g > 200 && b > 230 && chroma > .4;
-  if (accent) return write(role === 'text' ? TEAL_INK : TEAL, c.a);
+  if (accent) return write(TEAL, c.a);
   if (role === 'text') {
-    if (l > .55) return write(chroma > .28 ? mix(c.rgb, [0, 0, 0], .55) : mix(INK, [122, 116, 134], Math.min(1, (1 - l) / .32)), c.a);
+    if (l > .55) return write(chroma > .28 ? mix(c.rgb, [0, 0, 0], .62) : mix(INK, DIM, Math.min(1, (1 - l) / .32)), c.a);
     return l < .2 ? write([255, 255, 255], c.a) : text;
   }
   if (role === 'shadow') return l < .3 ? write([60, 40, 90], c.a * .32) : l > .9 && c.a > .8 ? write(INK, c.a) : text;

@@ -1,9 +1,12 @@
 // Estante de conquistas (v1.2): formato único para Steam, RetroAchievements e troféus do RPCS3.
 // O processo principal monta tudo a partir de caches locais; a tela só recebe estes dados.
 
+import type { RaProblem } from './retroAchievements';
+
 export type ShelfSource = 'steam' | 'ra' | 'rpcs3';
 export type TrophyGrade = 'bronze' | 'silver' | 'gold' | 'platinum';
-export type ShelfStatus = 'ok' | 'no-key' | 'not-configured';
+/** `key` e `locked`: há conta do RetroAchievements salva, mas a chave não serve ou não abriu. */
+export type ShelfStatus = 'ok' | 'no-key' | 'not-configured' | 'key' | 'locked';
 
 export interface ShelfEntry {
   name: string;
@@ -48,8 +51,8 @@ export interface AchievementShelf {
   sources: Record<ShelfSource, ShelfStatus>;
 }
 
-/** `changed`: há algo novo no disco. `more`: ainda faltam jogos. */
-export interface ShelfRefresh { status: 'ok' | 'no-key' | 'error'; changed: boolean; more: boolean }
+/** `changed`: há algo novo no disco. `more`: ainda faltam jogos. `missed`: jogos que não vieram, por causa de `reason`. `empty`: a conta existe, sem conquistas. */
+export interface ShelfRefresh { status: 'ok' | 'no-key' | 'error' | 'empty' | 'playing'; changed: boolean; more: boolean; missed?: number; reason?: RaProblem }
 
 export const SHELF_KEY: Record<ShelfSource, RegExp> = {
   steam: /^[1-9]\d{0,9}$/,

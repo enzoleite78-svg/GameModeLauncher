@@ -177,6 +177,13 @@ require('./electron-ui.cjs')(__filename, async ({ js, key, click, pad, wait, cap
   // Já ligado no modo normal, com a nuvem da Steam ligada: só oferece.
   asked.length = 0; show({ offer: 'mirror' }, steam); await again(); await until(has('cloud-mode-' + ID), 'oferta da cópia'); assert.doesNotMatch(await js(panel), /A Steam manda/);
   await click('cloud-mode-' + ID); await until(has('cloud-mode-ok'), 'explica'); await wait(300); await capture('nuvem-steam-modo'); await views('nuvem-steam-modo'); await click('cloud-mode-ok'); await until("!document.querySelector('.folder-dialog')", 'mudou'); assert.deepEqual(asked.filter(Boolean), ['mirror-on']);
+  // A janela fecha com a pasta ainda sincronizando: o foco espera no painel e volta ao botão quando ele reativa. Se a pessoa já saiu dali, fica onde ela está.
+  const syncing = async busy => { show({ offer: 'mirror', busy }, steam); require('electron').BrowserWindow.getAllWindows().find(w => /index\.html$/.test(w.webContents.getURL())).webContents.send('cloud:changed'); await until(`document.querySelector('[data-nav-key="cloud-mode-${ID}"]')?.disabled === ${busy}`, 'sincronizando: ' + busy); await wait(100); };
+  for (const moved of [false, true]) {
+    await syncing(false); await click('cloud-mode-' + ID); await until(has('cloud-mode-ok'), 'janela'); await syncing(true); await pad(1); await until("!document.querySelector('.folder-dialog')", 'fechou'); await wait(100); assert.equal(await key(), 'cloud-folder-' + ID, 'espera no painel');
+    if (moved) await js("document.querySelector('[data-nav-key=game-play]').focus()");
+    await syncing(false); assert.equal(await key(), moved ? 'game-play' : 'cloud-mode-' + ID);
+  }
   restore('view'); restore('sync');
 
   // Jogo que o GameModeSync já cuida: só mostra.

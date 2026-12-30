@@ -13,12 +13,13 @@ import { useSettings } from '../lib/settings';
 import { catalogReadOnly } from '../lib/store';
 import { Modal,TextPad } from '../components/Modal';
 import { ExtraButtonsPanel } from '../components/Gameplay';
+import { EmulatorPadsTab } from '../components/EmulatorPads';
 import { Cycle,Toggle } from '../components/SettingRows';
 import './controllers.css';
 
-export type ControlTab = 'profiles'|'tester'|'remap'|'extras';
+export type ControlTab = 'profiles'|'tester'|'remap'|'extras'|'emulators';
 const labels:Record<Family,string>={xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo',generic:'Genérico'};
-const tabs:Record<ControlTab,string>={profiles:'Perfis',tester:'Testador',remap:'Remapeamento',extras:'Botões extras'};
+const tabs:Record<ControlTab,string>={profiles:'Perfis',tester:'Testador',remap:'Remapeamento',extras:'Botões extras',emulators:'Emuladores'};
 const buttonNames=['Confirmar','Voltar','Ação X','Ação Y','Ombro esquerdo','Ombro direito','Selecionar','Iniciar'];
 const shortcuts={pause:'Menu de pause',quick:'Acesso rápido',mouse:'Modo mouse'};
 const strength={low:'Baixa',normal:'Normal',high:'Alta'};
@@ -162,7 +163,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
       }}/>
     </Modal>}
     {error&&<p role="alert" className="control-error">{error}</p>}
-    {tab==='extras'?window.api.safeMode?<p className="setting-note">Indisponível no modo seguro.</p>:<><div className="extras-switch"><Toggle k="extraButtons" label="Usar os botões extras nos jogos do Retrô" hint="A função é gravada no controle só durante o jogo. Antes da primeira vez, a configuração inteira dele é copiada." toast={setError}/></div>
+    {tab==='emulators'?<EmulatorPadsTab toast={setError}/>:tab==='extras'?window.api.safeMode?<p className="setting-note">Indisponível no modo seguro.</p>:<><div className="extras-switch"><Toggle k="extraButtons" label="Usar os botões extras nos jogos do Retrô" hint="A função é gravada no controle só durante o jogo. Antes da primeira vez, a configuração inteira dele é copiada." toast={setError}/></div>
       <ExtraButtonsPanel/></>:tab==='tester'?<><section className="control-card control-tester">
       <h2>Testador · P{selected+1}</h2>
       <div className="control-sticks">
@@ -194,7 +195,7 @@ export function ControllerScreen({tab,changeTab,back,demo}:{
           <button data-nav data-nav-key="control-confirm" disabled={catalogReadOnly} onClick={()=>patch({confirm:profile.confirm==='xbox'?'nintendo':'xbox'})}>
             Selecionar / Voltar <b>{physicalLabel(family,physicalButton(profile,'accept'))} / {physicalLabel(family,physicalButton(profile,'back'))}</b>
           </button>
-          <Toggle k="haptics" label="Vibração" toast={setError}/>
+          <Toggle k="haptics" label="Vibração" words={['Ligada','Desligada']} toast={setError}/>
           <Cycle k="hapticStrength" label="Força" values={options.hapticStrength} names={strength} toast={setError}/>
         </section>
       </div>:<div className="control-columns">
@@ -262,7 +263,7 @@ function DirectSection({demo,toast}:{demo:boolean;toast:(text:string)=>void}) {
     <h2>Leitura direta · DualSense e Switch Pro</h2>
     <p>Com a opção ligada, esses controles abrem o pause e o painel por cima do jogo, como os de Xbox, e mostram o giroscópio aqui.
       O Switch Pro recebe dois comandos para ligar os sensores; se a Steam também estiver usando o controle, desligue se algo estranhar.</p>
-    <Toggle k="hidDirect" label="Leitura direta de DualSense e Switch" toast={toast}/>
+    <Toggle k="hidDirect" label="Leitura direta de DualSense e Switch" words={['Ligada','Desligada']} toast={toast}/>
     {(hidDirect||demo)&&(!list.length?<p className="control-direct-empty">Nenhum DualSense ou Switch Pro encontrado. Conecte por USB ou Bluetooth.</p>:<>
       <div className="control-direct-pads">{list.map((p,i)=><button key={p.key} data-nav data-nav-key={'control-direct-'+i} aria-pressed={p===pad}
         onClick={()=>{choose(i);setNote('');}}>

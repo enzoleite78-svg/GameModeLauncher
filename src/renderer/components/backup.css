@@ -9,7 +9,7 @@
 .backup-card [role=switch] i::before{content:'';display:block;width:1.35rem;height:1.35rem;border-radius:50%;background:white}
 .backup-card [role=switch][aria-checked=true] i{background:var(--accent)}
 .backup-card [role=switch][aria-checked=true] i::before{transform:translateX(1.47rem);background:#09212c}
-.setup .backup-review button.folder-primary,.setup .backup-review button.folder-primary:focus{background:var(--accent);color:#051f28}
+.setup .backup-review button.folder-primary,.setup .backup-review button.folder-primary:focus{background:var(--accent);color:var(--accent-ink)}
 .backup-actions,.mod-setting{display:flex;gap:.5rem}
 .backup-actions button{justify-content:center;text-align:center}
 .mod-setting .mod-forget{width:auto}

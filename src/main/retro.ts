@@ -36,6 +36,8 @@ export function statSafe(file: string, ms = 3000) {
   ]);
 }
 
+/** A pasta sumiu de verdade: o disco dela está ligado. */
+const gone = async (folder: string) => !(await statSafe(folder))?.isDirectory() && !!(await statSafe(path.parse(folder).root));
 const newId = (prefix: string) => prefix + randomBytes(4).toString('hex');
 
 export class RetroService {
@@ -170,7 +172,7 @@ export class RetroService {
       if (!folder) throw new Error('Não encontrei mais essa pasta. Escolha a pasta à mão.');
     } else if (action !== 'clear') throw new Error('Ação indisponível.');
     await this.catalog.saveRetroSystem(id, { ...this.system(id), [kind]: folder,
-      ...((kind === 'saves' || kind === 'states') && { ownFolders: action === 'clear' }) });
+      ...((kind === 'saves' || kind === 'states') && { ownFolders: action === 'clear', folderBy: { ...this.system(id).folderBy, [kind]: action === 'clear' ? undefined : 'person' } }) });
     if (kind === 'artDir') this.scanSoon(id);
     return this.done();
   }
@@ -190,19 +192,50 @@ export class RetroService {
    * Preenche as pastas de saves vazias com as que o emulador já usa. Só guarda a referência: nada é movido, e uma pasta
    * escolhida pela pessoa (ou que ela mandou esquecer) fica como está. Devolve o que achou.
    */
-  async fillFolders(ids: string[] = Object.keys(this.catalog.retro.systems)): Promise<string[]> {
-    const found = new Set<string>();
+  async fillFolders(ids?: string[]): Promise<string[]> {
+    const { filled, moved, kinds } = await this.repairFolders(ids);
+    return filled.length || moved.length ? kinds : [];
+  }
+  /**
+   * O mesmo, e ainda conserta a referência que ficou para trás quando o emulador mudou a pasta de lugar.
+   * Sozinho, só preenche as vazias. A pedido (`asked`), as que o robô pôs passam para a do emulador, e as antigas, sem dono anotado,
+   * só se a pasta não existe mais, com o disco dela ligado. A escolhida pela pessoa nunca muda.
+   */
+  async repairFolders(ids: string[] = Object.keys(this.catalog.retro.systems), asked = false) {
+    const filled: string[] = [], moved: string[] = [], kinds = new Set<string>();
     for (const id of ids) {
-      const empty = (['saves', 'states'] as const).filter(k => !this.system(id)[k]);
-      if (!empty.length || this.system(id).ownFolders) continue;
+      if (this.system(id).ownFolders) continue;
       const hints = await this.folderHints(id).catch(() => null);
+      if (!hints) continue;
+      const seen = this.system(id), patch: Partial<Record<'saves' | 'states', string>> = {};
+      for (const k of ['saves', 'states'] as const) {
+        const now = seen[k], next = hints[k], by = seen.folderBy?.[k];
+        if (!absPath(next) || now?.toLowerCase() === next.toLowerCase()) continue;
+        if (!now || asked && (by === 'auto' || !by && await gone(now))) patch[k] = next;
+      }
       // Lido de novo: a pessoa pode ter mudado algo enquanto o disco respondia.
-      const cfg = this.system(id), patch = Object.fromEntries(empty.filter(k => !cfg[k] && absPath(hints?.[k])).map(k => [k, hints![k]]));
-      if (cfg.ownFolders || !Object.keys(patch).length) continue;
-      await this.catalog.saveRetroSystem(id, { ...cfg, ...patch });
-      for (const k of Object.keys(patch)) found.add(RETRO_FOLDERS[k as RetroFolder]);
+      const cfg = this.system(id), keys = (Object.keys(patch) as (keyof typeof patch)[]).filter(k => (cfg[k] ?? null) === (seen[k] ?? null) && cfg.folderBy?.[k] === seen.folderBy?.[k]);
+      if (cfg.ownFolders || !keys.length || cfg.emulator !== seen.emulator) continue;
+      await this.catalog.saveRetroSystem(id, { ...cfg, ...Object.fromEntries(keys.map(k => [k, patch[k]])), folderBy: { ...cfg.folderBy, ...Object.fromEntries(keys.map(k => [k, 'auto'])) } });
+      for (const k of keys) kinds.add(RETRO_FOLDERS[k]);
+      (keys.some(k => cfg[k]) ? moved : filled).push(id);
     }
-    return [...found];
+    if (asked && (filled.length || moved.length)) this.changed();
+    return { filled, moved, kinds: [...kinds] };
+  }
+  /** Pasta mostrada pela pessoa em "Pastas de saves": vale para os consoles que usam este emulador, menos os que ela mandou esquecer e os que já têm outra escolhida à mão (devolvidos em `kept`). */
+  async adoptFolder(emulator: string, slug: string, folder: string) {
+    const kind = slug === 'states' ? 'states' : 'saves', emu = this.catalog.retro.emulators.find(e => e.id === emulator);
+    if (!emu || !absPath(folder)) throw new Error('Pasta inválida.');
+    const kept: string[] = [], mine = Object.entries(this.catalog.retro.systems).filter(([id, cfg]) => !(cfg.ownFolders || (cfg.emulator ?? cfg.alt) !== emulator || !emu.systems.includes(id) || slug === 'wii' && id !== 'wii' || slug === 'gamecube' && id !== 'gc'));
+    for (const [id, cfg] of mine) {
+      const now = cfg[kind];
+      // Com um console só, a escolha é para ele. As antigas, sem dono anotado, também podem ser da pessoa.
+      if (mine.length > 1 && now && now.toLowerCase() !== folder.toLowerCase() && cfg.folderBy?.[kind] !== 'auto' && !await gone(now)) { kept.push(id); continue; }
+      await this.catalog.saveRetroSystem(id, { ...cfg, [kind]: folder, folderBy: { ...cfg.folderBy, [kind]: 'person' } });
+    }
+    this.changed();
+    return { kept };
   }
   /** Depois de abrir o launcher e de fechar um jogo: o emulador pode ter acabado de criar as pastas. */
   async refreshFolders() { if ((await this.fillFolders()).length) await this.done(); }
@@ -272,7 +305,7 @@ export class RetroService {
     if (next.emulator !== cfg.emulator) {
       next.ownFolders = undefined;
       // A pasta era a do emulador anterior: dá lugar à do novo. Uma escolhida à mão continua.
-      for (const k of ['saves', 'states'] as const) if (before?.[k] && next[k]?.toLowerCase() === before[k].toLowerCase()) next[k] = null;
+      for (const k of ['saves', 'states'] as const) if (before?.[k] && next[k]?.toLowerCase() === before[k].toLowerCase()) { next[k] = null; next.folderBy = { ...next.folderBy, [k]: undefined }; }
     }
     await this.catalog.saveRetroSystem(system as string, next);
     if (next.emulator !== cfg.emulator) await this.fillFolders([system as string]);
@@ -317,6 +350,20 @@ export class RetroService {
       if (!cfg.emulator && (s === system || !system)) await this.catalog.saveRetroSystem(s, { ...cfg, emulator: emu.id });
     }
     return emu.id;
+  }
+
+  /** Emulador que o launcher baixou, ou que já estava na pasta dele (emulatorStore.ts). Vira o padrão só nos consoles sem nenhum. */
+  async adopt(preset: string, exe: string, systems: readonly string[]) {
+    const mine = this.catalog.retro.emulators.find(e => e.exe.toLowerCase() === exe.toLowerCase());
+    const id = mine?.id ?? await this.register(preset, exe, systems[0] ?? null);
+    const serves = this.catalog.retro.emulators.find(e => e.id === id)!.systems;
+    for (const s of systems) {
+      const cfg = this.catalog.retroSystem(s);
+      if (!cfg.emulator && serves.includes(s)) await this.catalog.saveRetroSystem(s, { ...cfg, emulator: id });
+    }
+    await this.fillFolders([...systems]);
+    this.changed();
+    return id;
   }
 
   /** Muda nome, argumentos (texto digitado, dividido sem shell) e sistemas atendidos. */

@@ -1,0 +1,58 @@
+/* Baixar emuladores: só variáveis do tema, para o claro sair certo sozinho. */
+.folder-dialog.es-dialog { width: min(66rem, 95vw); max-height: 94vh; }
+.folder-dialog.es-store { width: min(82rem, 96vw); max-width: none; max-height: 94vh; }
+:is(.es-dialog, .es-store) button:not(:focus) { box-shadow: none; }
+/* No botão da cor do destaque, o anel da mesma cor sumia. */
+.folder-dialog:is(.es-dialog, .es-store) button:not(.folder-primary) { background: var(--glass-strong); }
+.folder-dialog:is(.es-dialog, .es-store) .folder-primary:focus { box-shadow: 0 0 0 .22rem var(--strong); }
+:is(.es-dialog, .es-store) [aria-disabled=true] { opacity: .55; }
+.folder-dialog:is(.es-dialog, .es-store) p { margin: 0 0 .9rem; color: var(--text); line-height: 1.4; }
+.folder-dialog:is(.es-dialog, .es-store) .rs-note { color: var(--muted); font-size: 1.05rem; }
+.folder-dialog .es-body .es-lead { font-size: 1.4rem; }
+.folder-dialog .es-message:empty { display: none; }
+.folder-dialog .es-message { margin: .9rem 0 0; font-weight: 700; }
+.es-dialog footer { flex-wrap: wrap; }
+.es-body { padding: .3rem; }
+.es-body dl { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: .45rem 1.2rem; margin: 0 0 1rem; font-size: 1.15rem; }
+.es-body dt { color: var(--muted); }
+.es-body dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.es-body dd small { display: block; font-size: 1rem; font-weight: 400; color: var(--muted); }
+.folder-dialog .es-cycle { display: flex; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; margin-bottom: .9rem; }
+.es-cycle b { color: var(--accent); }
+.es-notes { display: grid; gap: .5rem; margin: 0 0 .9rem; padding: 0; list-style: none; }
+.es-notes li { padding: .8rem 1.1rem; border-radius: .9rem; background: var(--glass-strong); font-size: 1.12rem; line-height: 1.4; outline: none; overflow-wrap: anywhere; }
+.es-notes li:focus { box-shadow: 0 0 0 .15rem var(--accent); }
+.es-links { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: .7rem; }
+.folder-dialog .es-links button { height: auto; min-height: 2.9rem; padding: .4rem 1.1rem; }
+.es-others { display: grid; gap: .6rem; padding: .3rem; }
+.folder-dialog .es-others button { text-align: left; }
+.es-progress { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .4rem 1.2rem; margin-bottom: 1rem; font-variant-numeric: tabular-nums; }
+.es-progress b { font-size: 1.4rem; }
+.es-progress span:not(.drive-bar) { color: var(--muted); font-size: 1.1rem; }
+.es-progress :is(.drive-bar, p) { flex: 1 0 100%; }
+.es-progress .drive-bar { height: .7rem; background: var(--glass-strong); }
+
+.es-shop { display: grid; grid-template-columns: minmax(18rem, 5fr) minmax(0, 8fr); gap: 1.8rem; align-items: start; padding: .3rem; }
+.es-systems { display: grid; gap: .5rem; }
+.folder-dialog .es-systems button { display: flex; align-items: center; justify-content: space-between; gap: 1rem; height: auto; min-height: 3.4rem; padding: .5rem 1.1rem; text-align: left; border: 2px solid transparent; }
+.folder-dialog .es-systems [aria-current=true]:not(:focus) { border-color: var(--muted); }
+.es-systems span { font-size: 1rem; font-weight: 400; color: var(--muted); text-align: right; }
+.es-shop > section { position: sticky; top: 0; padding: 1.2rem 1.4rem; border-radius: 1.2rem; background: var(--glass-strong); }
+.folder-dialog .es-shop h3 { margin: 0 0 .6rem; font-size: 1.45rem; }
+.es-shop article { display: flex; align-items: center; justify-content: space-between; gap: 1.2rem; padding: .9rem 0; border-top: 1px solid var(--glass-border); }
+.es-shop article > div { min-width: 0; }
+.es-shop article b { font-size: 1.2rem; }
+.es-shop article em { margin-left: .7rem; font-style: normal; font-weight: 700; color: var(--accent); }
+.es-shop article span { display: block; margin-top: .2rem; font-size: 1.02rem; color: var(--muted); overflow-wrap: anywhere; }
+.es-shop article button { flex: none; }
+
+.es-job { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.6rem; align-items: center; margin-bottom: .8rem; padding: 1.4rem 1.8rem; }
+.es-job h3 { margin: 0; font-size: 1.6rem; }
+.es-job p { margin: .2rem 0 .7rem; color: var(--muted); font-size: 1.1rem; }
+.es-job .es-links button { min-height: 2.9rem; padding: .4rem 1.1rem; border-radius: .8rem; background: var(--glass-strong); font-size: 1.05rem; font-weight: 600; }
+@media (orientation: portrait) {
+  .es-shop, .es-job { grid-template-columns: minmax(0, 1fr); }
+  .es-shop > section { position: static; order: -1; }
+  /* A lista rola sozinha: o quadro do console escolhido fica sempre à vista. */
+  .es-systems { max-height: 52vh; padding: .3rem; overflow-y: auto; }
+}

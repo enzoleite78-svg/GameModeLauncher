@@ -32,11 +32,11 @@ html[data-theme=light] .drive-cover b { color: #fff; }
 .drive-stages li:last-child { flex-grow: .8; }
 .drive-stages li:not(:last-child)::after { content: ''; position: absolute; left: 2.4rem; right: 0; top: .9rem; height: .16rem; border-radius: 1rem; background: #ffffff2b; }
 .drive-stages li.is-past::after { background: var(--accent); }
-.drive-stages i { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #ffffff1c; font-size: 1rem; font-style: normal; font-weight: 700; }
+.drive-stages i { display: grid; place-items: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: #ffffff1c; color: var(--text); font-size: 1rem; font-style: normal; font-weight: 700; }
 .drive-stages svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .drive-stages .is-past i { background: #5ce4ff22; }
 .drive-stages [aria-current] { color: var(--text); font-weight: 700; }
-.drive-stages [aria-current] i { background: var(--accent); color: #06222c; animation: drive-step .28s var(--ease); }
+.drive-stages [aria-current] i { background: var(--accent); color: var(--accent-ink); animation: drive-step .28s var(--ease); }
 .drive-stages.is-still [aria-current] i { background: #ffffff3d; color: var(--text); }
 .drive-stages.is-stuck [aria-current] i { background: #ffb347; color: #2c1a00; }
 .is-big .drive-stages { font-size: 1.12rem; }
@@ -99,7 +99,7 @@ html[data-theme=light] .drive-top { background: #fff; }
 .drive-hub .rg-heading h1 { font-size: 3rem; }
 .drive-hub .rg-tabs button { min-height: 3.2rem; padding: .6rem 1.2rem; font-size: 1.15rem; font-weight: 600; }
 .drive-hub .rg-tabs em { margin-left: .6rem; }
-.drive-hub .rg-tabs [aria-current] em { background: #ffffff2e; color: inherit; }
+.drive-hub .rg-tabs [aria-current] em { background: #ffffff1f; color: inherit; }
 .drive-part { margin-bottom: 1.8rem; }
 .drive-part > h2 { margin: 0 0 .8rem; font-size: 1.35rem; color: var(--muted); font-weight: 650; }
 .drive-lead { margin: 0 0 1.2rem; max-width: 60rem; font-size: 1.25rem; line-height: 1.45; color: var(--muted); }

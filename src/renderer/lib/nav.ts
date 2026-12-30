@@ -2,6 +2,8 @@
 // usando a geometria na tela. Elementos focáveis têm o atributo `data-nav`.
 // `data-nav-group="x"` agrupa itens (ex.: uma fileira); ao entrar num grupo,
 // o foco volta para o último item focado nele.
+// `data-nav-line` marca uma barra: para os lados, o foco passa por todos os botões dela, na ordem,
+// mesmo os que estão fora da parte visível da fila.
 // `data-nav-layer` marca uma camada modal: só o que está na última camada navega.
 
 export type Dir = 'up' | 'down' | 'left' | 'right';
@@ -54,6 +56,9 @@ export function enterScreen(screen: string, fallbackKey?: string) {
   focusFirst(undefined, false);
 }
 
+/** O foco se perdeu (a janela onde ele estava sumiu): volta ao último item da tela atual. */
+export const restoreFocus = () => enterScreen(activeScreen);
+
 document.addEventListener('focusin', (e) => {
   if ((e.target as HTMLElement).closest('dialog')) return;
   const key = (e.target as HTMLElement)?.dataset?.navKey;
@@ -83,6 +88,37 @@ export function rememberedKey(screen: string) {
   return screenMemory.get(screen);
 }
 
+type Box = Pick<DOMRect, 'left' | 'right' | 'top' | 'bottom'>;
+interface Scroller { el: HTMLElement; x: boolean; y: boolean }
+
+/** Áreas roláveis em volta de um elemento, da mais próxima à mais distante. Só as que têm mesmo o que rolar. */
+function scrollFinder() {
+  const known = new Map<HTMLElement, Scroller[]>();
+  const around = (el: HTMLElement): Scroller[] => {
+    const parent = el.parentElement;
+    if (!parent) return [];
+    const old = known.get(parent);
+    if (old) return old;
+    const x = parent.scrollWidth > parent.clientWidth + 2, y = parent.scrollHeight > parent.clientHeight + 2;
+    const style = x || y ? getComputedStyle(parent) : null, rolls = (v?: string) => v === 'auto' || v === 'scroll';
+    const here = { el: parent, x: x && rolls(style?.overflowX), y: y && rolls(style?.overflowY) };
+    const all = here.x || here.y ? [here, ...around(parent)] : around(parent);
+    known.set(parent, all);
+    return all;
+  };
+  return around;
+}
+
+/** O que aparece da caixa dentro das áreas roláveis. null = está todo escondido pela rolagem. */
+function clip(box: Box, areas: Scroller[]): Box | null {
+  let { left, right, top, bottom } = box;
+  for (const { el } of areas) {
+    const a = el.getBoundingClientRect();
+    left = Math.max(left, a.left); right = Math.min(right, a.right); top = Math.max(top, a.top); bottom = Math.min(bottom, a.bottom);
+  }
+  return right - left > 1 && bottom - top > 1 ? { left, right, top, bottom } : null;
+}
+
 export function move(dir: Dir): boolean {
   const cur = current();
   const gridMove = gridMoves.at(-1);
@@ -101,17 +137,36 @@ export function move(dir: Dir): boolean {
   const cx = r.left + r.width / 2;
   const cy = r.top + r.height / 2;
   const horizontal = dir === 'left' || dir === 'right';
+  const line = horizontal && cur.closest('[data-nav-line]');
+  if (line) {
+    const items = list.filter(el => line.contains(el)), next = items[items.indexOf(cur) + (dir === 'right' ? 1 : -1)];
+    if (next) return focusEl(next);
+  }
   const sign = dir === 'right' || dir === 'down' ? 1 : -1;
 
   let best: HTMLElement | null = null;
   let bestScore = Infinity;
+  // O próximo da mesma área rolável, mesmo ainda escondido pela rolagem.
+  let inside: HTMLElement | null = null;
+  let insideScore = Infinity;
 
-  for (const el of list) {
-    if (el === cur) continue;
+  // O que outra área rolável esconde não conta: na conta da geometria, estaria por baixo dos botões vizinhos.
+  // Se ela não mostra nenhum botão, contam os escondidos, para dar para entrar nela.
+  const around = scrollFinder();
+  const own = around(cur).find(s => horizontal ? s.x : s.y)?.el;
+  const showing = new Set<HTMLElement>();
+  const places = list.filter(el => el !== cur).map(el => {
+    const areas = around(el).filter(s => !s.el.contains(cur)), full = el.getBoundingClientRect(), box = clip(full, areas);
+    if (box) for (const s of areas) showing.add(s.el);
+    return { el, areas, full, box };
+  });
+
+  for (const { el, areas, full, box } of places) {
     if (horizontal && cur.dataset.navGroup?.startsWith('home-') && cur.dataset.navGroup !== el.dataset.navGroup) continue;
-    const b = el.getBoundingClientRect();
-    const bx = b.left + b.width / 2;
-    const by = b.top + b.height / 2;
+    if (!box && areas.some(s => showing.has(s.el))) continue;
+    const b = box ?? full;
+    const bx = (b.left + b.right) / 2;
+    const by = (b.top + b.bottom) / 2;
     // O candidato precisa começar depois do centro do item atual. Usar a borda
     // (e não o centro) evita erro quando o item focado está ampliado (scale).
     const ahead =
@@ -128,7 +183,13 @@ export function move(dir: Dir): boolean {
       bestScore = score;
       best = el;
     }
+    if (!gap && score < insideScore && own?.contains(el)) {
+      insideScore = score;
+      inside = el;
+    }
   }
+  // Só se sai de uma lista ou fila rolável depois do último item dela.
+  if (inside && !own?.contains(best)) best = inside;
   if (!best) return false;
 
   // Entrando num grupo vindo de fora: volta para o item lembrado

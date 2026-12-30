@@ -8,9 +8,10 @@ const own: readonly string[] = ['wiiu', 'nes', 'snes', 'n64', 'gc', 'gba', 'ps1'
 export const pauseSkin = (system: string): PauseSkin => system === 'n3ds' ? '3ds' : own.includes(system) ? system as PauseSkin : 'universal';
 export interface PauseInfo { title: string; cover: string; start: number; source: string;
   /** Os jogos do Retrô têm o Menu HOME, com o visual do console (v1.8). */
-  home?: { kind: PauseSkin; background: string; paused: boolean; /** Há um controle ligado: o rodapé já começa com os botões dele. */ pad?: boolean } }
+  home?: { kind: PauseSkin; background: string; /** Sem valor: ainda não se sabe, ou a pausa está desligada. */ paused?: boolean; /** Há um controle ligado: o rodapé já começa com os botões dele. */ pad?: boolean } }
 export interface PauseReply {
   panel?: boolean;
+  /** Aviso solto: o jogo parou ou voltou a rodar com o menu aberto. */ paused?: boolean;
   mode?: "keyboard" | "mouse"; title?: string; theme?: string;
   game?: PauseInfo;
   error?: string;
